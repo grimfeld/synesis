@@ -3,24 +3,33 @@
 // (`dashboardTimeline.ts`). The main Timeline's filters (Period, Places, Tags,
 // Kinds, Dates, title) plus Characters; never the main Timeline's or the
 // Map's filters, nor another card's, nor what is hidden by hand on the main
-// Timeline. The Timeline itself is the main Timeline's code (`TimelineView`
-// in card mode, drawing the card's match from `useTimelineCardMatch` and the
-// Dashboard's one read, `timelineCardData`). The card shows its chosen
+// Timeline. The Timeline itself is the main Timeline's drawing (`TimelineBody`)
+// from a source of the card's own (`useCardTimelineSource`): the card's match
+// from `useTimelineCardMatch` and the Dashboard's one read, `timelineCardData`,
+// and a pick and folded sections that live as long as it is shown. The card shows its chosen
 // filters on a line of small chips above the Timeline, which fills the rest.
 // On the page (ticket #633): on a touch screen it rests until tapped, so the
 // page scrolls over it, and Enlarge fills the screen with it (`EnlargedCard`,
 // shared with the Map card).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Hand } from "lucide-react";
-import { anyTimelineChosen, dashboardTimelineFiltersOf, type DashboardTimelineFilters } from "@/lib/dashboardTimeline";
-import type { DocType } from "@/lib/api";
+import { Hand, Maximize2 } from "lucide-react";
+import {
+  anyTimelineChosen,
+  dashboardTimelineFiltersOf,
+  type DashboardTimelineFilters,
+  type DashboardTimelineMatch,
+} from "@/lib/dashboardTimeline";
+import type { DatedProperty, DocType } from "@/lib/api";
 import { formatPeriod, ordered } from "@/lib/period";
-import { propertyNames } from "@/lib/timeline";
+import { NO_FILTERS, propertyNames } from "@/lib/timeline";
+import type { TimelineData } from "@/lib/timelineData";
+import type { TimelinePick } from "@/lib/timelinePick";
 import { TIMELINE_TYPES } from "@/lib/timelineFilters";
 import { useStore } from "@/lib/store";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { propertyLabel, useT } from "@/i18n";
-import { TimelineView } from "@/views/TimelineView";
+import { TimelineBody, type TimelineChromeProps, type TimelineSource } from "@/views/TimelineView";
+import { useFadeIds } from "@/components/CertaintyShapes";
 import { Chips } from "@/components/FilterChips";
 import { DocChoiceList, PeriodYears } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
@@ -56,7 +65,6 @@ export function TimelineCardView({ card }: CardViewProps) {
   const filters = useCardFilters(card.choices);
   const data = useTimelineCardData();
   const match = useTimelineCardMatch(filters, data);
-  const timeline = useMemo(() => ({ data, match }), [data, match]);
   const { enlarged, button: enlarge, open, close } = useEnlarge();
   const box = useRef<HTMLDivElement>(null);
   // Something drawn to move: not while it waits, nor when nothing matches.
@@ -68,7 +76,7 @@ export function TimelineCardView({ card }: CardViewProps) {
       {/* A usable height whatever the chips above it take; the card's box, drawn or not. */}
       <div ref={box} className="relative isolate min-h-24 min-w-0 flex-1">
         <div className="absolute inset-0" inert={resting.on}>
-          <TimelineView card={timeline} />
+          <CardTimeline data={data} match={match} />
         </div>
         {resting.on && <TimelineCardWake ref={resting.wakeButton} onWake={resting.wake} />}
         {/* Gone while enlarged: its tooltip, left open, would take the Escape meant for a pick. */}
@@ -76,9 +84,94 @@ export function TimelineCardView({ card }: CardViewProps) {
       </div>
       {enlarged && (
         <EnlargedCard testid="timeline-card" title={card.title || t.dashboard.kinds.timeline} busy={timelineBusy} onClose={close}>
-          <TimelineView card={timeline} />
+          <CardTimeline data={data} match={match} />
         </EnlargedCard>
       )}
+    </div>
+  );
+}
+
+/** A card's Timeline: the one Timeline drawing, from the card's own source. */
+function CardTimeline({ data, match }: { data: TimelineData | null; match: DashboardTimelineMatch | null }) {
+  return <TimelineBody source={useCardTimelineSource(data, match)} />;
+}
+
+const NO_ROWS: DatedProperty[] = [];
+const noPeriod = () => null;
+
+/**
+ * A card's Timeline source (spec #628): drawn from the card's match and the
+ * Dashboard's one read, never from the shared filters, Period or pick, nor
+ * what is hidden by hand. Its filters are its match's, finished by the
+ * Timeline's own rule (Kinds, Dates, title); the Period, Places and Tags are
+ * already weighed by the card's rule. Everything is what it shows: its extent,
+ * and what may be picked on it. Its pick and folded sections are its own, for
+ * as long as it is shown; nothing is added from it, nor hidden by hand.
+ */
+function useCardTimelineSource(data: TimelineData | null, match: DashboardTimelineMatch | null): TimelineSource {
+  const t = useT();
+  const [pick, setPick] = useState<TimelinePick | null>(null);
+  const [folded, setFolded] = useState<DocType[]>([]);
+  const ids = useFadeIds();
+  const rows = match?.rows ?? NO_ROWS;
+  const perioded = useMemo(() => ({ rows, undated: 0 }), [rows]);
+  return {
+    data,
+    filters: match?.filters ?? NO_FILTERS,
+    perioded,
+    lanesOf: "matched",
+    pick,
+    setPick,
+    goTo: null,
+    usePeriod: noPeriod,
+    folded,
+    onFold: (kind, fold) => setFolded((k) => (fold ? [...k.filter((x) => x !== kind), kind] : k.filter((x) => x !== kind))),
+    canAdd: false,
+    hide: null,
+    clipId: `${ids}-plot`,
+    plotLabel: t.tl_plot_label,
+    sheetClass: "max-h-[50%]",
+    hintClass: "right-2",
+    chrome: { Empty: CardTimelineEmpty, NothingShown: CardTimelineOutOfView },
+  };
+}
+
+/** Nothing to draw: not yet drawn (it keeps its box, so the page does not jump), or nothing matches. */
+function CardTimelineEmpty({ data }: TimelineChromeProps) {
+  const t = useT();
+  if (!data)
+    return (
+      <div data-testid="timeline-card-waiting" className="flex size-full min-w-0 items-center justify-center p-3 text-center text-xs text-muted-foreground">
+        <p className="min-w-0">{t.dashboard.timeline_drawing}</p>
+      </div>
+    );
+  return (
+    <div className="flex size-full min-w-0 items-center justify-center p-3 text-center">
+      <p data-testid="dashboard-timeline-empty" className="min-w-0 text-xs text-muted-foreground">
+        {t.dashboard.timeline_empty}
+      </p>
+    </div>
+  );
+}
+
+/** Only its years left what a card shows: the way back to all of it. */
+function CardTimelineOutOfView({ controls }: TimelineChromeProps) {
+  const t = useT();
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-1/3 flex min-w-0 flex-col items-center gap-2 px-3 text-center">
+      <p data-testid="tl-empty" className="min-w-0 text-xs text-muted-foreground">
+        {t.dashboard.timeline_out_of_view}
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        className="pointer-events-auto h-auto min-h-8 whitespace-normal"
+        data-testid="timeline-card-fit-all"
+        onClick={() => controls.move(null)}
+      >
+        <Maximize2 />
+        <span className="min-w-0">{t.dashboard.timeline_fit_all}</span>
+      </Button>
     </div>
   );
 }

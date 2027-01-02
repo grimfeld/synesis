@@ -203,6 +203,16 @@ describe("Timeline card", () => {
         cardEl("c1").find("[data-testid=tl-pick]").should("have.attr", "data-lane", id.David);
         cardEl("c1").find("[data-testid=tl-pick-hide]").should("not.exist");
         cardEl("c2").find("[data-testid=tl-pick]").should("not.exist");
+        // Folding on a card folds there only.
+        const characters = "[data-testid=tl-section][data-kind=character] [data-testid=tl-section-title]";
+        cardEl("c1").find(characters).click();
+        cardEl("c1").find(characters).should("have.attr", "aria-expanded", "false");
+        cardEl("c2").find(characters).should("have.attr", "aria-expanded", "true");
+        // The main Timeline's pick and folded sections are as they were.
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-testid=timeline] [data-testid=tl-section]").should("exist");
+        cy.get("[data-testid=tl-pick]").should("not.exist");
+        cy.get("[data-testid=tl-section-title][aria-expanded=false]").should("not.exist");
       });
     });
   });

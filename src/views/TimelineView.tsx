@@ -27,12 +27,15 @@
 // with a margin, are drawn (`rowsWindow`), so a Vault of thousands of dated
 // Subjects stays smooth.
 //
-// The same Timeline is a Dashboard's Timeline card (spec #628, `card`): drawn
-// from the card's own match (`dashboardTimelineMatch`) and the Dashboard's one
-// read, never from the shared filters, Period or pick, nor what is hidden by
-// hand; with no header, filter row or Overview strip, and its pick, folded
-// sections and view its own.
+// The same drawing (`TimelineBody`) is a Dashboard's Timeline card (spec
+// #628). What it draws, its filters, pick and folding and which chrome it has
+// come from a source chosen once by the component that draws it
+// (`TimelineSource`): the main Timeline's reads the store
+// (`useMainTimelineSource`); a card's (`TimelineCard.tsx`) is its own match
+// and state, never the shared filters, Period or pick, nor what is hidden by
+// hand, with no header, filter row or Overview strip.
 import {
+  type ComponentType,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
@@ -55,8 +58,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { api, type DocType } from "@/lib/api";
-import type { DashboardTimelineMatch } from "@/lib/dashboardTimeline";
+import { api, type DatedProperty, type DocType } from "@/lib/api";
 import { fetchTimelineData, type TimelineData } from "@/lib/timelineData";
 import {
   activeCount,
@@ -80,10 +82,12 @@ import {
   rangeBar,
   spanParts,
   type EventLine,
+  type Filters,
   type Lane,
   type LaneInput,
   type Mark,
   type Placed,
+  type View,
 } from "@/lib/timeline";
 import { writtenRange } from "@/lib/overviewStrip";
 import {
@@ -128,8 +132,8 @@ import { useClearTimelineFilters } from "@/lib/useClearTimelineFilters";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
 import { hideLane } from "@/lib/timelineFilters";
-import { filterByPeriod, isFiltered, itemsOf, NO_PERIOD_FILTER, ordered, tiesOf } from "@/lib/period";
-import { useTimelinePeriod } from "@/lib/useTimelinePeriod";
+import { filterByPeriod, isFiltered, itemsOf, ordered, tiesOf } from "@/lib/period";
+import { useTimelinePeriod, type TimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { useQuery } from "@/lib/useQuery";
 import { TimelineFilterRow } from "@/components/TimelineFilterRow";
@@ -275,7 +279,7 @@ function EventLinesLayer({
 }
 
 /** An open Cluster card: where it was opened, and from what. */
-type CardState = { p: Placed; x: number; y: number; on: Emphasis; el?: Element; keyboard?: boolean };
+type ClusterState = { p: Placed; x: number; y: number; on: Emphasis; el?: Element; keyboard?: boolean };
 
 /**
  * The members of a Cluster, listed where the pointer met it (PLAN §16.7): a
@@ -288,7 +292,7 @@ function ClusterCard({
   onPick,
   onClose,
 }: {
-  state: CardState;
+  state: ClusterState;
   onZoom: () => void;
   onPick: (pick: TimelinePick) => void;
   /** `escaped` when Escape closed it, so the focus goes back to the Cluster. */
@@ -368,67 +372,132 @@ function emptySpot(target: EventTarget | null): Element | null {
   return target.closest("svg[data-plot]");
 }
 
-/** What a Timeline card hands the Timeline (spec #628). */
-export interface TimelineCard {
-  /** The Dashboard's one read for its Timeline cards (`timelineCardData`); null until read. */
+/** The years on screen and every way to move them (`useTimelineView`). */
+export type TimelineControls = ReturnType<typeof useTimelineView>;
+
+/**
+ * What the Timeline's own chrome (its header, filter row, Overview strip and
+ * empty states) is handed by the one drawing: what it draws, and how to
+ * move it.
+ */
+export interface TimelineChromeProps {
+  /** Null until read. */
   data: TimelineData | null;
-  /** The card's match (`dashboardTimelineMatch`); null until worked out. */
-  match: DashboardTimelineMatch | null;
+  filters: Filters;
+  /** Every Date, whatever the filters. */
+  rows: DatedProperty[];
+  /** The Lanes the extent and the pick are worked out over (`TimelineSource.lanesOf`). */
+  lanes: Lane[];
+  /** The Lanes the filters match. */
+  matched: Lane[];
+  /** The Lanes the filters would match with nothing hidden by hand, culled to the years on screen when only those show. */
+  unhidden: () => Lane[];
+  /** Characters and Events the Period hides for having no Date. */
+  undated: number;
+  /** The Period's moves (`TimelineSource.usePeriod`); null where there is none. */
+  period: TimelinePeriod | null;
+  /** The Timeline is phone-wide. */
+  phone: boolean;
+  /** Lanes to draw, but none left by the filters and the years on screen. */
+  nothing: boolean;
+  extent: View;
+  view: View;
+  /** The Overview's width, as drawn. */
+  width: number;
+  controls: TimelineControls;
+  /** Pick a Subject or an Event; `focus` takes the focus to what it opened. */
+  choose: (p: TimelinePick, focus?: boolean) => void;
 }
 
-export function TimelineView({ card }: { card?: TimelineCard } = {}) {
+/**
+ * Where one Timeline's data, filters, pick and folding come from, and which of
+ * its chrome it draws, chosen once by the component that draws it: the main
+ * Timeline's from the store (`useMainTimelineSource`), a Dashboard's Timeline
+ * card's of its own (`TimelineCard.tsx`, spec #628). `TimelineBody` reads
+ * nothing of the Timeline's from anywhere else, so what the store holds for
+ * the main Timeline never reaches a card.
+ */
+export interface TimelineSource {
+  /** Null until read. */
+  data: TimelineData | null;
+  /** The Timeline's own filters (Kinds, Dates, title, display options, what is hidden by hand). */
+  filters: Filters;
+  /** The rows left by the Period, Places and Tags, and how many Characters and Events they hide for having no Date. */
+  perioded: { rows: DatedProperty[]; undated: number };
+  /**
+   * What the extent, the opening view and a pick are worked out over: every
+   * Lane whatever the filters, or only the Lanes the filters match.
+   */
+  lanesOf: "all" | "matched";
+  pick: TimelinePick | null;
+  setPick: (p: TimelinePick | null) => void;
+  /** The Subject or Event asked to be shown ("Open in Timeline", the search); null for none. */
+  goTo: string | null;
+  /**
+   * What moves the view besides the reader's gestures (`useTimelinePeriod`),
+   * or nothing. A hook: one Timeline is handed the same one on every render.
+   */
+  usePeriod: (args: Parameters<typeof useTimelinePeriod>[0]) => TimelinePeriod | null;
+  /** The kinds whose section is folded; missing means none. */
+  folded: readonly DocType[] | undefined;
+  onFold: (kind: DocType, fold: boolean) => void;
+  /** Whether a double-click or a hold on an empty spot opens New Event. */
+  canAdd: boolean;
+  /** Hide a picked Subject by hand; null where nothing is hidden by hand. */
+  hide: ((id: string) => void) | null;
+  /** The plot clips' id, unique in the page. */
+  clipId: string;
+  /** What a screen reader names the plot. */
+  plotLabel: string;
+  /** The classes that cap the phone's pick sheet's height. */
+  sheetClass: string;
+  /** The classes that place the wheel hint in the pinned header. */
+  hintClass: string;
+  chrome: {
+    /** Above the Timeline: its header and filter row. */
+    Top?: ComponentType<TimelineChromeProps>;
+    /** Beside the years written out. */
+    RangeNote?: ComponentType<TimelineChromeProps>;
+    /** Under the years written out: the Overview strip. */
+    Strip?: ComponentType<TimelineChromeProps>;
+    /** No Lane to draw at all. */
+    Empty: ComponentType<TimelineChromeProps>;
+    /** Lanes to draw, but none left in view (`TimelineChromeProps.nothing`). */
+    NothingShown: ComponentType<TimelineChromeProps>;
+  };
+}
+
+const NO_TAGS: never[] = [];
+
+/** The main Timeline's source: the store's filters, Period, pick and folding. */
+function useMainTimelineSource(): TimelineSource {
   const s = useStore();
   const t = useT();
-  const lang = useLang();
-  const host = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(900);
-  const fadeIds = useFadeIds();
-  const fmt = useFormat();
-  const clearAll = useClearTimelineFilters();
   // Any Subject may carry a Date and any document may Tag one, so the Lanes
-  // move with the whole vault (`fetchTimelineData`). A card reads none of it:
-  // the Dashboard reads it once for all its cards.
-  const { data: own } = useQuery({
+  // move with the whole vault (`fetchTimelineData`).
+  const { data: read } = useQuery({
     key: [],
     deps: { any: true },
-    enabled: !card,
     fetch: fetchTimelineData,
   });
-  const data = card ? (card.match ? card.data : null) : own;
+  const data = read ?? null;
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  const links = useMemo(() => data?.links ?? [], [data]);
-  const docTags = useMemo(() => data?.docTags ?? [], [data]);
+  const f = s.timelineFilters;
+  const pf = s.periodFilter;
   // Who is where, and which Place each Event names: the shared Places keep
   // what is tied to them (CONTEXT.md: Character, Period).
   const ties = useMemo(
     () => tiesOf(data?.placeTies ?? [], data?.links ?? []),
     [data],
   );
-
-  useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
-    ro.observe(el);
-    setWidth(el.clientWidth);
-    return () => ro.disconnect();
-  }, []);
-
-  // A card's filters are its match's, finished by the Timeline's own rule
-  // (Kinds, Dates, title); the shared Period, Places and Tags are not its own.
-  const f = card ? (card.match?.filters ?? NO_FILTERS) : s.timelineFilters;
-  const pf = card ? NO_PERIOD_FILTER : s.periodFilter;
-  const cardRows = card?.match?.rows;
   // The Tags the Lanes carry come with the Dates; an undated Character or
   // Event only matters to the "undated not shown" count, and only when it
   // carries a chosen Tag, so those are asked for by Tag.
-  const tagsByDoc = useTagsByDoc(pf.tags, docTags);
+  const tagsByDoc = useTagsByDoc(pf.tags, data?.docTags ?? NO_TAGS);
   // The Period filter decides per document, before the Timeline's own filters
   // narrow the rows: every Character and Event is an item, dated or not, so
   // the ones the Period hides for having no Date can be counted.
   const perioded = useMemo(() => {
-    // A card's rule already weighed its Period, Places and Tags.
-    if (card) return { rows: cardRows ?? [], undated: 0 };
     // Undated Places too: a chosen one, or one a Tag keeps, is no Lane, but
     // it is what Characters and Events are tied to.
     const undatedDocs = s.docs.filter(
@@ -442,7 +511,258 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
     const { visible, undated } = filterByPeriod(items, pf, ties, data?.members ?? []);
     const keep = new Set(visible.map((it) => it.doc.id));
     return { rows: rows.filter((r) => keep.has(r.doc.id)), undated };
-  }, [card, cardRows, rows, s.docs, tagsByDoc, f.hiddenTypes, pf, ties, data]);
+  }, [rows, s.docs, tagsByDoc, f.hiddenTypes, pf, ties, data]);
+  return {
+    data,
+    filters: f,
+    perioded,
+    lanesOf: "all",
+    pick: s.timelinePick,
+    setPick: s.setTimelinePick,
+    goTo: s.timelineGoTo,
+    usePeriod: useTimelinePeriod,
+    // The sections folded on this Device keep their title only, with the
+    // count of what they hold (spec #384).
+    folded: s.settings?.timeline_folded_sections,
+    onFold: s.foldTimelineSection,
+    canAdd: true,
+    // An update, not `f`: a burst of hides all sticks.
+    hide: (id) => s.setTimelineFilters(hideLane(id)),
+    clipId: "tl-plot",
+    plotLabel: t.tl_plot_label,
+    sheetClass: "max-h-[50dvh]",
+    hintClass: "right-2",
+    chrome: { Top: MainTop, RangeNote: MainOutsideDates, Strip: MainStrip, Empty: MainEmpty, NothingShown: MainNothingShown },
+  };
+}
+
+/** The main Timeline: the Timeline drawn from the store (PLAN §14). */
+export function TimelineView() {
+  return <TimelineBody source={useMainTimelineSource()} />;
+}
+
+/** The main Timeline's header and filter row. */
+function MainTop({ data, rows, lanes, matched, undated, period, phone, nothing, controls, choose }: TimelineChromeProps) {
+  const s = useStore();
+  const t = useT();
+  const { canUndo, undo, zoom, move } = controls;
+  const tagChips = useMemo(
+    () => [...new Set((data?.docTags ?? []).map((d) => d.tag))],
+    [data],
+  );
+  const propChips = useMemo(() => propertyNames(rows), [rows]);
+  return (
+    <>
+      <ViewHeader
+        title={t.views.timeline}
+        icon={<CalendarRange />}
+        tutorials={{ kind: "timeline" }}
+        // Tighter below 360px, so six buttons and the Tutorials' "?" stay
+        // on one row on a 320px phone.
+        className="max-[359px]:gap-1 max-[359px]:px-2"
+      >
+        {/* Only the room the title and the buttons leave, so the longer
+            gesture hint never cuts the title short. */}
+        <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">
+          {nothing ? t.no_timeline : t.timeline_hint(MOD)}
+        </span>
+        <div className="ml-auto flex items-center gap-1">
+          {/* Icon-only, so the row still fits a 320px phone in French. */}
+          <Button
+            size="icon-sm"
+            variant="outline"
+            data-testid="tl-undo"
+            aria-label={t.tl_undo}
+            title={t.tl_undo}
+            disabled={!canUndo}
+            onClick={undo}
+          >
+            <Undo2 />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            data-testid="tl-zoom-in"
+            aria-label={t.zoom_in}
+            onClick={() => zoom(0.5)}
+          >
+            <ZoomIn />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            data-testid="tl-zoom-out"
+            aria-label={t.zoom_out}
+            onClick={() => zoom(2)}
+          >
+            <ZoomOut />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            data-testid="tl-fit"
+            aria-label={t.zoom_fit}
+            onClick={() => move(null)}
+          >
+            <Maximize2 />
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={t.types.event}
+            title={t.types.event}
+            onClick={() => s.setDialog({ kind: "new", type: "event" })}
+          >
+            <Plus />
+            {/* Icon-only in a header under 420px, on a phone or in a Pane
+                beside another: beside the icon buttons (Back and Undo zoom or
+                move among them), "Événement" pushes the row past its end. */}
+            <span className="hidden @min-[420px]/view-header:inline">{t.types.event}</span>
+          </Button>
+        </div>
+      </ViewHeader>
+      {period && (
+        <TimelineFilterRow
+          phone={phone}
+          rows={rows}
+          lanes={lanes}
+          matched={matched}
+          loaded={!!data}
+          tags={tagChips}
+          dates={propChips}
+          undated={undated}
+          period={period}
+          onPick={(p) => {
+            choose(p, true);
+            s.setTimelineGoTo(p.id);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** The Dates nothing draws, whatever the filters: the note counts and lists them. */
+function MainOutsideDates({ rows }: TimelineChromeProps) {
+  const outside = useMemo(() => outsideLimits(rows), [rows]);
+  return outside.length > 0 ? <OutsideDates rows={outside} /> : null;
+}
+
+/** The Overview strip, over the Vault extent whatever the filters. */
+function MainStrip({ extent, view, rows, width, controls }: TimelineChromeProps) {
+  const s = useStore();
+  return (
+    <OverviewStrip
+      extent={extent}
+      view={view}
+      rows={rows}
+      period={ordered(s.periodFilter.period)}
+      width={width}
+      onMove={controls.move}
+      nextGesture={controls.nextGesture}
+      onZoom={controls.zoomGesture}
+    />
+  );
+}
+
+/** Nothing in the Vault to draw. */
+function MainEmpty(props: TimelineChromeProps) {
+  const t = useT();
+  return (
+    <div className="flex flex-col items-start gap-2 p-8">
+      <p data-testid="tl-empty" className="text-sm text-muted-foreground">
+        {t.no_timeline}
+      </p>
+      {/* Every Date outside the limits: nothing is drawn, but they can be found. */}
+      <MainOutsideDates {...props} />
+    </div>
+  );
+}
+
+/**
+ * Nothing left by the filters and the years on screen: why, with the way
+ * back (the hidden Lanes the other filters would show, Clear filters).
+ */
+function MainNothingShown({ filters: f, unhidden }: TimelineChromeProps) {
+  const s = useStore();
+  const t = useT();
+  const clearAll = useClearTimelineFilters();
+  // The hidden Lanes the other filters would show, for "N matching Lanes are hidden".
+  const hiddenMatched = f.hiddenLanes.length === 0 ? [] : hiddenMatches(unhidden(), f.hiddenLanes);
+  const filtered = isFiltered(s.periodFilter, activeCount(f));
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center gap-3 px-8 text-center">
+      <p
+        data-testid="tl-empty"
+        className="text-sm text-muted-foreground"
+      >
+        {hiddenMatched.length > 0
+          ? t.tl_hidden_matches(hiddenMatched.length)
+          : filtered
+            ? t.tl_filtered_empty
+            : t.tl_filter_in_view}
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {hiddenMatched.length > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="pointer-events-auto h-auto min-h-8"
+            data-testid="tl-empty-show-hidden"
+            onClick={() => {
+              const back = new Set(hiddenMatched);
+              s.setTimelineFilters({
+                ...f,
+                hiddenLanes: f.hiddenLanes.filter((id) => !back.has(id)),
+              });
+            }}
+          >
+            {t.tl_hidden_show}
+          </Button>
+        )}
+        {filtered && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="pointer-events-auto h-auto min-h-8"
+            data-testid="tl-empty-clear"
+            onClick={clearAll}
+          >
+            {t.tl_filter_clear}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The one Timeline drawing, of the main Timeline and of every Timeline card:
+ * what it draws, its filters, pick and folding, and its chrome are all its
+ * `source`'s. Of the store it reads only the documents, opening one, New
+ * Event's dialog and the Device's wheel hint, which are nobody's Timeline.
+ */
+export function TimelineBody({ source }: { source: TimelineSource }) {
+  const s = useStore();
+  const t = useT();
+  const lang = useLang();
+  const host = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(900);
+  const fadeIds = useFadeIds();
+  const fmt = useFormat();
+  const { data, filters: f, perioded, pick, setPick, chrome } = source;
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const links = useMemo(() => data?.links ?? [], [data]);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+
   const label = useCallback((name: string) => propertyLabel(name, t), [t]);
   // What the Lanes are built from; `matchedLanes` applies the filters and the
   // Lane rule (ADR 0028): an Event naming one Character shows on that
@@ -463,17 +783,16 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
     () => drawableLanes(matchedLanes(input(perioded.rows), f)),
     [input, perioded.rows, f],
   );
-  // On a card, everything is what it shows: its extent, and what may be picked on it.
-  const unfiltered = useMemo(
-    () => (card ? null : drawableLanes(matchedLanes(input(rows), NO_FILTERS))),
-    [card, input, rows],
+  // What the extent and a pick are worked out over: every Lane whatever the
+  // filters, or only what the filters match (a card, where everything is
+  // what it shows). The pick is a view of one thing, not a filter: its Lane
+  // is built with no filter, so it shows whatever the filters leave out.
+  const lanesOf = source.lanesOf;
+  const allLanes = useMemo(
+    () => (lanesOf === "matched" ? matched : drawableLanes(matchedLanes(input(rows), NO_FILTERS))),
+    [lanesOf, matched, input, rows],
   );
-  const allLanes = unfiltered ?? matched;
-  // The pick is a view of one thing, not a filter: its Lane is built with no
-  // filter, so it shows whatever the filters leave out. A card's is its own.
-  const [cardPick, setCardPick] = useState<TimelinePick | null>(null);
-  const pick = card ? cardPick : s.timelinePick;
-  const setPick = card ? setCardPick : s.setTimelinePick;
+  const anyLanes = allLanes.length > 0;
   const picked = useMemo(() => (pick ? pickedLane(allLanes, pick) : null), [allLanes, pick]);
   const pickYears = useMemo(() => (picked ? laneYears(picked) : null), [picked]);
   // The picked Event: its mark, and what its card lists, from every Date
@@ -505,28 +824,12 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
   // The years it opens on: the earliest Date to about 100 CE (PLAN §16).
   const opening = useMemo(() => openingView(allLanes), [allLanes]);
-  // The Dates nothing draws, whatever the filters: the note counts and lists them.
-  const outside = useMemo(() => outsideLimits(rows), [rows]);
   const plotW = Math.max(200, width - GUTTER - RIGHT_PAD);
-  const {
-    from,
-    to,
-    packYpp,
-    zoomGesture,
-    move,
-    zoom,
-    undo,
-    canUndo,
-    nextGesture,
-    onKeyDown,
-    plotHandlers,
-    wheelHint,
-    closeWheelHint,
-  } = useTimelineView({
+  const controls = useTimelineView({
     host,
     extent,
     opening,
-    enabled: allLanes.length > 0,
+    enabled: anyLanes,
     gutter: GUTTER,
     plotW,
     laneH: ROW_H,
@@ -534,21 +837,21 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
     onHintShown: s.markWheelHintSeen,
     onHold: (at) => addAt(at.target, at.clientX),
   });
+  const { from, to, packYpp, move, nextGesture, onKeyDown, plotHandlers, wheelHint, closeWheelHint } = controls;
   const x = useCallback(
     (y: number) => GUTTER + ((y - from) / (to - from)) * plotW,
     [from, to, plotW, GUTTER],
   );
   // "Open in Timeline" or the search asked for the picked Subject's years, or
   // the picked Event's: the view Zoom to its years shows (`useTimelinePeriod` moves to it).
-  const goTo = card ? null : s.timelineGoTo;
+  const goTo = source.goTo;
   let asked = goTo != null && picked?.id === goTo ? pickYears : null;
   if (goTo != null && eventMark?.doc.id === goTo) asked = [eventMark.from, markEnd(eventMark)];
   const goToView = asked && pickZoomView(asked);
   const view: [number, number] = [from, to];
-  // The shared Period and "Open in Timeline" never move a card.
-  const period = useTimelinePeriod({ loaded: !card && !!data, ready: allLanes.length > 0, extent, view, goToView, move, nextGesture });
+  const period = source.usePeriod({ loaded: !!data, ready: anyLanes, extent, view, goToView, move, nextGesture });
   // Cluster members shown on hover, or on tap where there is no hover.
-  const [cluster, setCluster] = useState<CardState | null>(null);
+  const [cluster, setCluster] = useState<ClusterState | null>(null);
   // The mark a mouse is over, for its Event line's emphasis; never remembered.
   const [hover, setHover] = useState<{ key: string; on: Emphasis } | null>(
     null,
@@ -607,16 +910,10 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   const ypp = yearsPerPx([from, to], plotW);
   const items = useMemo(() => rowSubjects(subjectLanes, labelWidth), [subjectLanes]);
   const sections = useMemo(() => packRows(items, packYpp), [items, packYpp]);
-  // The sections folded on this Device keep their title only, with the
-  // count of what they hold (spec #384); missing means none folded.
-  // A card's are its own, for as long as it is shown.
-  const [cardFolded, setCardFolded] = useState<DocType[]>([]);
-  const foldedKinds = card ? cardFolded : s.settings?.timeline_folded_sections;
+  // The sections folded keep their title only, with the count of what they
+  // hold (spec #384).
+  const foldedKinds = source.folded;
   const folded = useMemo(() => new Set(foldedKinds ?? []), [foldedKinds]);
-  const onFold = (kind: DocType, fold: boolean) => {
-    if (!card) return s.foldTimelineSection(kind, fold);
-    setCardFolded((k) => (fold ? [...k.filter((x) => x !== kind), kind] : k.filter((x) => x !== kind)));
-  };
   // The cull comes last, so it narrows what the other filters already
   // matched: a row with nothing on screen goes, the rest keep their rows.
   // A folded section shows when it would unfolded, so folding moves nothing.
@@ -803,13 +1100,12 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   }, [matched, f.inView, from, to]);
   // Every section folded still shows their titles: that is not nothing.
   const nothing = eventsLane == null && layout.sections.length === 0;
-  // The hidden Lanes the other filters would show: only asked for when
-  // nothing shows, for the empty state's "N matching Lanes are hidden".
-  const hiddenMatched = useMemo(() => {
-    if (!nothing || f.hiddenLanes.length === 0) return [];
-    const unhidden = matchedLanes(input(perioded.rows), { ...f, hiddenLanes: [] });
-    return hiddenMatches(f.inView ? cullToView(unhidden, from, to) : unhidden, f.hiddenLanes);
-  }, [nothing, f, perioded.rows, input, from, to]);
+  // The Lanes the other filters would show with nothing hidden by hand: only
+  // asked for by the chrome, when nothing shows.
+  const unhidden = () => {
+    const lanes = matchedLanes(input(perioded.rows), { ...f, hiddenLanes: [] });
+    return f.inView ? cullToView(lanes, from, to) : lanes;
+  };
   // Placed once per render: the Events Lane's marks are also where its lines go.
   const placed = eventsLane ? placedFor(eventsLane) : [];
   const dimmed = useMemo(
@@ -846,12 +1142,6 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
     eventsLane ? eventLines(placed, x, [GUTTER, GUTTER + plotW]) : [],
     { all: f.eventLines, active, picked: pick?.kind === "event" ? pick.id : null },
   );
-  const filtered = isFiltered(pf, activeCount(f));
-  const tagChips = useMemo(
-    () => [...new Set(docTags.map((d) => d.tag))],
-    [docTags],
-  );
-  const propChips = useMemo(() => propertyNames(rows), [rows]);
 
   const ticks = yearTicks(from, to, plotW);
   // The pinned header: the year axis, and the Events Lane when the filters
@@ -879,7 +1169,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   useLayoutEffect(measureWindow, [measureWindow, hasHead, layout.height, headPx]);
   // The plot clips, unique in the page: two cards, or a card and the main
   // Timeline beside it, must not draw in each other's.
-  const clipId = card ? `${fadeIds}-plot` : "tl-plot";
+  const clipId = source.clipId;
   const clipBelow = `${clipId}-below`;
   const clipPick = `${clipId}-pick`;
   const plotClass = "block touch-pan-y cursor-grab select-none active:cursor-grabbing";
@@ -937,7 +1227,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   // picks): the focus goes to what it opened, the picked Lane or the Event's
   // card, its actions next.
   const pickEl = useRef<HTMLElement>(null);
-  const cardEl = useRef<HTMLElement>(null);
+  const eventCardEl = useRef<HTMLElement>(null);
   const focusPick = useRef(false);
   // What a click just picked with the mouse: a double-click opens its Hub,
   // though the pick opening moved what is under the pointer.
@@ -950,7 +1240,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   };
   useEffect(() => {
     if (!focusPick.current) return;
-    const el = pick?.kind === "event" ? (eventMark ? cardEl.current : null) : picked ? pickEl.current : null;
+    const el = pick?.kind === "event" ? (eventMark ? eventCardEl.current : null) : picked ? pickEl.current : null;
     if (!el) return;
     focusPick.current = false;
     el.focus({ preventScroll: true });
@@ -975,7 +1265,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   };
   useEffect(() => {
     const dir = stepFocus.current;
-    const box = cardEl.current;
+    const box = eventCardEl.current;
     if (!dir || !box || box.dataset.event !== (pick?.kind === "event" ? pick.id : null)) return;
     stepFocus.current = null;
     const other = dir === "next" ? "previous" : "next";
@@ -985,9 +1275,8 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
   }, [pick, eventMark]);
   /** Hide the picked Subject, and close the pick; the filter row lists it, with Show. */
   const hidePick = () => {
-    if (!picked) return;
-    // An update, not `f`: a burst of hides all sticks.
-    s.setTimelineFilters(hideLane(picked.id));
+    if (!picked || !source.hide) return;
+    source.hide(picked.id);
     closePick();
   };
   // On a phone the picked Lane opens in a sheet from the bottom instead.
@@ -1135,8 +1424,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
         <Scan />
         {t.tl_pick_zoom}
       </Button>
-      {/* Nothing is hidden by hand on a card (spec #628). */}
-      {!card && (
+      {source.hide && (
         <Button
           size="sm"
           variant="ghost"
@@ -1197,7 +1485,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
       mark={eventMark}
       details={eventCard.details}
       alive={eventCard.alive}
-      sectionRef={cardEl}
+      sectionRef={eventCardEl}
       onClose={closeEvent}
       actions={
         <>
@@ -1260,8 +1548,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
    * the gesture: not on a mark, nor where no Date can be aimed at.
    */
   function addAt(target: EventTarget | null, clientX: number): boolean {
-    // A card only shows: no Event is added from it.
-    if (card) return false;
+    if (!source.canAdd) return false;
     const plot = emptySpot(target);
     if (!plot) return false;
     const left = plot.getBoundingClientRect().left;
@@ -1291,6 +1578,24 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
     addOpen.current = false;
     refocusIfLost({ preventScroll: true });
   }, [s.dialog]);
+
+  const chromeProps: TimelineChromeProps = {
+    data,
+    filters: f,
+    rows,
+    lanes: allLanes,
+    matched,
+    unhidden,
+    undated: perioded.undated,
+    period,
+    phone: sheet,
+    nothing,
+    extent,
+    view,
+    width: svgW - 16,
+    controls,
+    choose,
+  };
 
   return (
     <div
@@ -1322,97 +1627,14 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
         else closePick();
       }}
     >
-      {!card && (
-        <ViewHeader
-          title={t.views.timeline}
-          icon={<CalendarRange />}
-          tutorials={{ kind: "timeline" }}
-          // Tighter below 360px, so six buttons and the Tutorials' "?" stay
-          // on one row on a 320px phone.
-          className="max-[359px]:gap-1 max-[359px]:px-2"
-        >
-          {/* Only the room the title and the buttons leave, so the longer
-              gesture hint never cuts the title short. */}
-          <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">
-            {nothing ? t.no_timeline : t.timeline_hint(MOD)}
-          </span>
-          <div className="ml-auto flex items-center gap-1">
-            {/* Icon-only, so the row still fits a 320px phone in French. */}
-            <Button
-              size="icon-sm"
-              variant="outline"
-              data-testid="tl-undo"
-              aria-label={t.tl_undo}
-              title={t.tl_undo}
-              disabled={!canUndo}
-              onClick={undo}
-            >
-              <Undo2 />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="outline"
-              data-testid="tl-zoom-in"
-              aria-label={t.zoom_in}
-              onClick={() => zoom(0.5)}
-            >
-              <ZoomIn />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="outline"
-              data-testid="tl-zoom-out"
-              aria-label={t.zoom_out}
-              onClick={() => zoom(2)}
-            >
-              <ZoomOut />
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="outline"
-              data-testid="tl-fit"
-              aria-label={t.zoom_fit}
-              onClick={() => move(null)}
-            >
-              <Maximize2 />
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label={t.types.event}
-              title={t.types.event}
-              onClick={() => s.setDialog({ kind: "new", type: "event" })}
-            >
-              <Plus />
-              {/* Icon-only in a header under 420px, on a phone or in a Pane
-                  beside another: beside the icon buttons (Back and Undo zoom or
-                  move among them), "Événement" pushes the row past its end. */}
-              <span className="hidden @min-[420px]/view-header:inline">{t.types.event}</span>
-            </Button>
-          </div>
-        </ViewHeader>
-      )}
-      {!card && (
-        <TimelineFilterRow
-          phone={sheet}
-          rows={rows}
-          lanes={allLanes}
-          matched={matched}
-          loaded={!!data}
-          tags={tagChips}
-          dates={propChips}
-          undated={perioded.undated}
-          period={period}
-          onPick={(p) => { choose(p, true); s.setTimelineGoTo(p.id); }}
-        />
-      )}
+      {chrome.Top && <chrome.Top {...chromeProps} />}
       <div
         ref={host}
         data-testid="timeline"
         // Focusable, so ← → ↑ ↓ + − 0 work on it (`timelineKey`).
         tabIndex={0}
         role="region"
-        aria-label={t.tl_plot_label}
+        aria-label={source.plotLabel}
         onKeyDown={onKeyDown}
         // What in it holds the focus, for when it goes (`focusedEl`). Off
         // only when the focus went to something else: one removed with the
@@ -1429,25 +1651,8 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
         // the rows again. Not `scrollbar-gutter`: macOS 15.0's WebKit lacks it.
         className="thin-scroll relative min-h-0 flex-1 overflow-x-auto overflow-y-scroll outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        {card && !data ? (
-          // A card not yet drawn: it keeps its box, so the page does not jump.
-          <div data-testid="timeline-card-waiting" className="flex size-full min-w-0 items-center justify-center p-3 text-center text-xs text-muted-foreground">
-            <p className="min-w-0">{t.dashboard.timeline_drawing}</p>
-          </div>
-        ) : card && allLanes.length === 0 ? (
-          <div className="flex size-full min-w-0 items-center justify-center p-3 text-center">
-            <p data-testid="dashboard-timeline-empty" className="min-w-0 text-xs text-muted-foreground">
-              {t.dashboard.timeline_empty}
-            </p>
-          </div>
-        ) : allLanes.length === 0 ? (
-          <div className="flex flex-col items-start gap-2 p-8">
-            <p data-testid="tl-empty" className="text-sm text-muted-foreground">
-              {t.no_timeline}
-            </p>
-            {/* Every Date outside the limits: nothing is drawn, but they can be found. */}
-            {outside.length > 0 && <OutsideDates rows={outside} />}
-          </div>
+        {!anyLanes ? (
+          <chrome.Empty {...chromeProps} />
         ) : (
           <>
             {/* The pinned header: the axis and the Events Lane stay in
@@ -1471,20 +1676,9 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
                       years: t.tl_range_years,
                     })}
                   </span>
-                  {!card && outside.length > 0 && <OutsideDates rows={outside} />}
+                  {chrome.RangeNote && <chrome.RangeNote {...chromeProps} />}
                 </div>
-                {!card && (
-                  <OverviewStrip
-                    extent={extent}
-                    view={view}
-                    rows={rows}
-                    period={ordered(pf.period)}
-                    width={svgW - 16}
-                    onMove={move}
-                    nextGesture={nextGesture}
-                    onZoom={zoomGesture}
-                  />
-                )}
+                {chrome.Strip && <chrome.Strip {...chromeProps} />}
               </div>
               <div className="relative">
                 <svg
@@ -1551,7 +1745,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
                     when it appears in the live region. */}
                 <div
                   role="status"
-                  className="absolute right-2 top-1 z-20 min-w-0 max-w-[calc(100%-1rem)] sm:max-w-sm"
+                  className={`absolute ${source.hintClass} top-1 z-20 min-w-0 max-w-[calc(100%-1rem)] sm:max-w-sm`}
                 >
                   {wheelHint && (
                     <div
@@ -1629,7 +1823,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
                 fadeId={`${fadeIds}-row`}
                 sectionTitle={(k) => t.types_plural[k] ?? k}
                 count={fmt.number}
-                onFold={onFold}
+                onFold={source.onFold}
                 widthOf={labelWidth}
                 dimmed={dimmed}
                 pickedId={picked?.id ?? null}
@@ -1642,68 +1836,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
             </svg>
           </>
         )}
-        {card && allLanes.length > 0 && nothing && (
-          // Only its years left what a card shows: the way back to all of it.
-          <div className="pointer-events-none absolute inset-x-0 top-1/3 flex min-w-0 flex-col items-center gap-2 px-3 text-center">
-            <p data-testid="tl-empty" className="min-w-0 text-xs text-muted-foreground">
-              {t.dashboard.timeline_out_of_view}
-            </p>
-            <Button
-              size="sm"
-              variant="outline"
-              className="pointer-events-auto h-auto min-h-8 whitespace-normal"
-              data-testid="timeline-card-fit-all"
-              onClick={() => move(null)}
-            >
-              <Maximize2 />
-              <span className="min-w-0">{t.dashboard.timeline_fit_all}</span>
-            </Button>
-          </div>
-        )}
-        {!card && allLanes.length > 0 && nothing && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center gap-3 px-8 text-center">
-            <p
-              data-testid="tl-empty"
-              className="text-sm text-muted-foreground"
-            >
-              {hiddenMatched.length > 0
-                ? t.tl_hidden_matches(hiddenMatched.length)
-                : filtered
-                  ? t.tl_filtered_empty
-                  : t.tl_filter_in_view}
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {hiddenMatched.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="pointer-events-auto h-auto min-h-8"
-                  data-testid="tl-empty-show-hidden"
-                  onClick={() => {
-                    const back = new Set(hiddenMatched);
-                    s.setTimelineFilters({
-                      ...f,
-                      hiddenLanes: f.hiddenLanes.filter((id) => !back.has(id)),
-                    });
-                  }}
-                >
-                  {t.tl_hidden_show}
-                </Button>
-              )}
-              {filtered && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="pointer-events-auto h-auto min-h-8"
-                  data-testid="tl-empty-clear"
-                  onClick={clearAll}
-                >
-                  {t.tl_filter_clear}
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
+        {anyLanes && nothing && <chrome.NothingShown {...chromeProps} />}
       </div>
       {/* The pick on a phone: a sheet from the bottom, at most half the
           screen, the Timeline above it still scrolling, moving and zooming.
@@ -1711,7 +1844,7 @@ export function TimelineView({ card }: { card?: TimelineCard } = {}) {
       {sheet && pickEls && (
         <div
           data-testid="tl-pick-sheet"
-          className={`thin-scroll ${card ? "max-h-[50%]" : "max-h-[50dvh]"} shrink-0 overflow-auto rounded-t-xl border-t bg-background shadow-[0_-4px_12px_rgb(0_0_0/0.08)]`}
+          className={`thin-scroll ${source.sheetClass} shrink-0 overflow-auto rounded-t-xl border-t bg-background shadow-[0_-4px_12px_rgb(0_0_0/0.08)]`}
         >
           {pickEls}
         </div>
