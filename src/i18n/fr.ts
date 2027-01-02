@@ -521,6 +521,9 @@ export const fr: Dict = {
     start: "Début",
     url: "URL",
   },
+  property_labels_by_type: {
+    artifact: { cover: "Image" },
+  },
   date_placeholder: "vers 1513 av. n. è.",
   calendar_placeholder: "AAAA-MM-JJ",
   calendar_picker: {
@@ -716,6 +719,8 @@ export const fr: Dict = {
     card_move: "Déplacer la carte",
     card_arrange: "Disposer la carte",
     card_resize: "Redimensionner la carte",
+    card_pin: "Épingler la carte en haut",
+    card_fold: "Contenu de la carte",
     card_remove: "Retirer la carte",
     card_removed: "Carte retirée.",
     cards_save_failed: "Les cartes n’ont pas pu être enregistrées.",
@@ -865,6 +870,21 @@ export const fr: Dict = {
     url_placeholder: "https://…",
     holds_hint: "Une chose par ligne, comme Ésaïe ou Exode 20:2–17.",
     holds_unread: "Pas lu comme un Passage",
+    picture: {
+      add: "Ajouter une image",
+      change: "Changer l’image",
+      remove: "Retirer l’image",
+      device: "Depuis cet appareil",
+      url_placeholder: "https://… l’adresse web de l’image",
+      use: "Utiliser",
+      cancel: "Annuler",
+      save_copy: "En garder une copie",
+      missing: (path: string) => `L’image ${path} n’est pas dans le coffre.`,
+      unreachable: (url: string) =>
+        `L’image à l’adresse ${url} n’a pas pu être chargée. Elle a peut-être changé d’adresse, ou vous êtes hors ligne.`,
+      not_saved: (why: string) => `L’image n’a pas pu être enregistrée : ${why}`,
+      open_fullscreen: "Voir l’image en plein écran",
+    },
   },
   descent: {
     made_from_empty: "Faite à partir d’aucune autre Traduction pour l’instant.",

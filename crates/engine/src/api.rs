@@ -586,15 +586,13 @@ pub fn attach_picture(
 /// A Picture's file as a data URL, or `None` when the vault does not hold it
 /// (the editor draws "Picture not found" rather than failing).
 pub fn read_picture(root: &std::path::Path, target: &str) -> crate::Result<Option<String>> {
-    use base64::Engine as _;
     let Some(rel) = crate::attachments::locate_picture(root, target) else {
         return Ok(None);
     };
     let media = crate::attachments::media_type(&rel)
         .ok_or_else(|| crate::Error::Invalid(format!("not an image: {rel}")))?;
     let bytes = std::fs::read(crate::attachments::safe_relative(root, &rel)?)?;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    Ok(Some(format!("data:{media};base64,{b64}")))
+    Ok(Some(crate::attachments::data_url(media, &bytes)))
 }
 
 /// The Place a Border command acts on, with its text and current Border file.

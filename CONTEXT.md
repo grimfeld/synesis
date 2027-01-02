@@ -35,7 +35,7 @@ A Clipping shown live inside a Composition. The Composition displays the Clippin
 _Avoid_: Transclusion, include
 
 **Picture**:
-An image kept in the vault's Attachments and shown where it is named in a document's text. Any document can hold Pictures. A Picture is not a document: it has no Hub, no backlinks, and is never searched.
+An image kept in the vault's Attachments and shown where it is named in a document's text. Any document can hold Pictures. A Picture is not a document: it has no Hub, no backlinks, and is never searched. An Artifact's main picture, its `cover` (a path in the vault or a web address, shown large across the top of its page), is also called its Picture in the UI.
 _Avoid_: Image, attachment, Embed (an Embed is a live Clipping)
 
 **Version**:

@@ -94,6 +94,18 @@ describe("propertyLabel", () => {
     expect(propertyLabel("year2", en)).toBe("Year2");
   });
 
+  it("calls an Artifact's cover its Picture, and a Source's its Cover", () => {
+    // One Property, two pages (spec #668): a Cover stands for a Source in the
+    // Library; on an Artifact the same `cover` is the thing's main picture.
+    expect(propertyLabel("cover", en, "artifact")).toBe("Picture");
+    expect(propertyLabel("cover", fr, "artifact")).toBe("Image");
+    expect(propertyLabel("cover", en, "source")).toBe("Cover");
+    expect(propertyLabel("cover", fr, "source")).toBe("Couverture");
+    expect(propertyLabel("cover", en)).toBe("Cover");
+    // Only what a page renames changes on it.
+    expect(propertyLabel("made", en, "artifact")).toBe("Made");
+  });
+
   it("does not mistake a Property for something inherited from Object", () => {
     // `"constructor" in dict.property_labels` is true for every object, so a
     // Property so named must still fall through to its own (humanized) name.
