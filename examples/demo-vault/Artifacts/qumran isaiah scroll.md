@@ -10,7 +10,7 @@ found: "1947"
 found_at: ""
 kept_at: "Shrine of the Book, Israel Museum, Jerusalem"
 holds: ["Isaiah"]
-url: "http://dss.collections.imj.org.il/isaiah"
+url: "https://dss.collections.imj.org.il/isaiah"
 aliases: ["1QIsa-a"]
 tags: ["dead-sea-scrolls"]
 ---
