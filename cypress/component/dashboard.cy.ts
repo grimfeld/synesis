@@ -1331,6 +1331,25 @@ describe("Pinned card", () => {
     atTheEnd("l").then(({ page, pinned }) => expect(pinned.top).to.be.closeTo(page.top, 1));
   });
 
+  it("keeps one column on a tablet held upright while a box is typed in, though the keyboard leaves the page wider than tall", () => {
+    touch(true);
+    cy.viewport(1024, 1366);
+    openWithCards("Tablet keyboard", (page) => ({ page, pinned: "a", cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2)] }));
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cardEl("b").find("[data-testid=card-title-input]").focus();
+    // The keyboard takes the bottom of the page: 1024 wide, 700 tall.
+    cy.viewport(1024, 700);
+    // Once the window reads as sideways, and the page had two frames to follow it.
+    cy.window().should((w) => expect(w.matchMedia("(orientation: portrait)").matches).to.equal(false));
+    cy.window().then((w) => new Promise((done) => w.requestAnimationFrame(() => w.requestAnimationFrame(done))));
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+    cardEl("b").find("[data-testid=card-title-input]").should("have.focus");
+    // The box left, the page is what the window says again: a tablet held sideways.
+    cy.get("[data-testid=dashboard-edit]").focus();
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+  });
+
   /** A phone with a pinned card "p" at the top, and cards "a" to "f" under it. */
   const phonePinned = (title: string) => {
     cy.viewport(390, 844);

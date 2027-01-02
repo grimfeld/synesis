@@ -210,7 +210,9 @@ export function isOneColumn({ phone, handheld = false, width }: { phone: boolean
 /**
  * A touch screen held in the hand (`isOneColumn`'s `handheld`): a tablet held
  * upright, up to the widest tablet's width, or any touch screen too short for
- * the grid, a phone held sideways.
+ * the grid, a phone held sideways. `orientation` follows the window, which a
+ * tablet's keyboard shrinks: the page keeps its layout while a box has the
+ * focus (`DashboardCards.tsx`).
  */
 export const HANDHELD_QUERY =
   "(pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (max-height: 500px)";

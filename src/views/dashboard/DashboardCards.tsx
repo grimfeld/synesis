@@ -13,7 +13,8 @@
 //
 // One card can be pinned in Edit (spec #636, `src/lib/dashboardPin.ts`). In
 // one column, which a tablet held upright and a phone held either way get too
-// (`HANDHELD_QUERY`), it is drawn first and sticks to the top of the page's
+// (`HANDHELD_QUERY`, kept while a box in the grid has the focus, as the
+// keyboard shrinks the window), it is drawn first and sticks to the top of the page's
 // scrolling box while the others scroll under it, no taller than
 // `pinnedMaxPx`, its content scrolling inside it; the others move up and
 // down among themselves, stepping over it (`moveInColumn`). In the grid it
@@ -219,12 +220,29 @@ function inOtherCard(el: EventTarget | null): el is HTMLElement {
   return el instanceof HTMLElement && !!el.closest("[data-testid=dashboard-card]") && !el.closest("[data-stuck=true]");
 }
 
+/** Whether `el` is a box to type in, which brings up a phone's or a tablet's keyboard. */
+function isTypedIn(el: EventTarget | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  const field = el instanceof HTMLInputElement ? !el.matches(NOT_TYPED) : el instanceof HTMLTextAreaElement;
+  return field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled;
+}
+
 /** The box being typed in, when `el` is one inside a card other than the stuck one. */
 function typedIn(el: EventTarget | null): HTMLElement | null {
-  if (!inOtherCard(el)) return null;
-  if (el.isContentEditable) return el;
-  const field = el instanceof HTMLInputElement ? !el.matches(NOT_TYPED) : el instanceof HTMLTextAreaElement;
-  return field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled ? el : null;
+  return inOtherCard(el) && isTypedIn(el) ? el : null;
+}
+
+/**
+ * `now`, except that it keeps what it was while `held`: a tablet's keyboard
+ * shrinks the window, which can then read as sideways (`orientation` follows
+ * the window, not the screen), and the cards would switch to the grid under
+ * the box typed in.
+ */
+function useKeptWhile(now: boolean, held: boolean) {
+  const kept = useRef(now);
+  if (!held) kept.current = now;
+  return kept.current;
 }
 
 /** How long after a press is let go its click may still come (a tap's, on a touch screen). */
@@ -338,7 +356,10 @@ export function CardGrid({
 }) {
   const t = useT();
   const grid = useRef<HTMLDivElement>(null);
-  const column = isOneColumn({ phone: useIsMobile(), handheld: useMedia(HANDHELD_QUERY), width: useWidth(grid) });
+  // A box in the grid has the focus, the keyboard may be up.
+  const [boxFocused, setBoxFocused] = useState(false);
+  const handheld = useKeptWhile(useMedia(HANDHELD_QUERY), boxFocused);
+  const column = isOneColumn({ phone: useIsMobile(), handheld, width: useWidth(grid) });
   const scroller = usePageScroller();
   const box = useBoxSize(scroller);
   const seen = useSeenHeight(scroller);
@@ -379,10 +400,12 @@ export function CardGrid({
         className="grid min-w-0"
         onFocus={(e) => {
           followFocus(typedIn(e.target));
+          setBoxFocused(isTypedIn(e.target));
           setKeyFocus(inOtherCard(e.target) && e.target.matches(":focus-visible") ? e.target : null);
         }}
         onBlur={(e) => {
           followFocus(typedIn(e.relatedTarget));
+          setBoxFocused(!!grid.current?.contains(e.relatedTarget as Node | null) && isTypedIn(e.relatedTarget));
           if (!grid.current?.contains(e.relatedTarget as Node | null)) setKeyFocus(null);
         }}
         style={{
