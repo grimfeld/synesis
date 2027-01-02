@@ -1,6 +1,8 @@
 // The Translations around the app (spec #685, ticket #691): their group in
 // the sidebar, and their own section on the Timeline, below the others, which
-// folds and can be hidden under Kinds.
+// folds and can be hidden under Kinds. On the demo vault's Translations
+// (ticket #692): the undated Masoretic Text, the Septuagint ("3rd century
+// BCE" to "1st century BCE") and the Vulgate (382 CE to c. 405 CE).
 import { fitAll, laneOf, ownMark } from "../support/timeline";
 
 type Doc = { id: string; title: string };
@@ -11,20 +13,17 @@ const title = `${section} [data-testid=tl-section-title]`;
 const OTHERS = ["character", "place", "journey", "concept"];
 
 describe("The sidebar's Translations group", () => {
-  beforeEach(() => {
-    cy.bridge("create_document", { docType: "translation", title: "Vulgate", fields: { language: "Latin" } });
-    cy.bridge("create_document", { docType: "translation", title: "Septuagint", fields: { language: "Greek" } });
-    cy.openApp();
-  });
+  beforeEach(() => cy.openApp());
 
   it("lists the Translations under their own group, with their count, and opens one", () => {
-    cy.get(group).should("contain", "Translations").and("contain", "2").click();
+    cy.get(group).should("contain", "Translations").and("contain", "3").click();
     cy.get(group)
       .closest("[data-sidebar=group]")
       .find("[data-testid=doc-item]")
-      .should("have.length", 2)
+      .should("have.length", 3)
       .and("contain", "Vulgate")
-      .and("contain", "Septuagint");
+      .and("contain", "Septuagint")
+      .and("contain", "Masoretic Text");
     cy.get(group).closest("[data-sidebar=group]").find("[data-testid=doc-item]").contains("Vulgate").click();
     cy.hubTitle("Vulgate");
   });
@@ -39,9 +38,6 @@ describe("The sidebar's Translations group", () => {
 
 describe("The Timeline's Translations section", () => {
   beforeEach(() => {
-    cy.bridge("create_document", { docType: "translation", title: "Vulgate", fields: { start: "382 CE", end: "405 CE" } });
-    cy.bridge("create_document", { docType: "translation", title: "Septuagint", fields: { start: "250–150 BCE" } });
-    cy.bridge("create_document", { docType: "translation", title: "Undated", fields: {} });
     // The other kinds folded, so the Translations' rows are in sight.
     cy.bridge("set_timeline_folded_sections", { kinds: OTHERS });
     cy.openApp();
@@ -65,7 +61,8 @@ describe("The Timeline's Translations section", () => {
     cy.docByTitle<Doc>("Vulgate").then((vulgate) => {
       cy.docByTitle<Doc>("Septuagint").then((septuagint) => {
         held().should("have.members", [vulgate.id, septuagint.id]);
-        // A start that is a range draws as one (spec #657); a start and an end, as a bar.
+        // A start that is a range, here a century, draws as one (spec #657); a
+        // start and an end, as a bar.
         fitAll();
         cy.get(ownMark(septuagint.id)).should("have.attr", "data-range", "true");
         cy.get(ownMark(vulgate.id)).should("not.have.attr", "data-range");

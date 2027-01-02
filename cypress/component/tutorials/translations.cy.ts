@@ -1,0 +1,133 @@
+// Walks the Translations Tutorial (docs/tutorials/translations.en.md) step by
+// step, from the demo vault's Vulgate, so a change to a Translation's page,
+// its sidebar group or its Timeline section that outdates the Tutorial fails
+// here (PLAN §25.13, §60, spec #685).
+import { vaultFile } from "../../support/vault";
+
+type Doc = { id: string; path: string; title: string };
+
+const typeLine = "[data-testid=hub-header] [data-testid=hub-type-line]";
+const underTitle = "[data-testid=hub-translation-line]";
+const language = "[data-testid=hub-translation-language-input]";
+const mark = "[data-testid=hub-translation-original]";
+const section = "[data-testid=tl-section][data-kind=translation]";
+const sectionTitle = `${section} [data-testid=tl-section-title]`;
+// The other kinds folded, so the Translations' rows are in sight.
+const OTHERS = ["character", "place", "journey", "concept"];
+
+/** Until the file holds what the page wrote: the save is not instant. */
+const writtenMatches = (title: string, re: RegExp) =>
+  cy.docByTitle<Doc>(title).then((d) => {
+    const check = (tries: number): Cypress.Chainable =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        if (re.test(text) || tries === 0) {
+          expect(text).to.match(re);
+          return;
+        }
+        cy.wait(200);
+        return check(tries - 1);
+      });
+    return check(30);
+  });
+
+/** Every Subject the Translations section holds, drawn or off screen. */
+const held = () =>
+  cy.get(`${section} [data-testid=tl-row]`).then(($rows) => [...$rows].flatMap((r) => r.getAttribute("data-subjects")!.split(" ")));
+
+describe("Tutorial: Translations", () => {
+  beforeEach(() => {
+    cy.viewport(1400, 900);
+    cy.bridge("set_timeline_folded_sections", { kinds: OTHERS });
+    cy.openApp();
+  });
+  // The folded sections and the kinds are Device settings, which outlive a test.
+  afterEach(() => {
+    cy.bridge("set_timeline_folded_sections", { kinds: [] });
+    cy.resetTimelineFilters();
+  });
+
+  it("can be followed to the end", () => {
+    // The demo vault's Vulgate lists the Tutorial first.
+    cy.openDoc("Vulgate");
+    cy.hubTitle("Vulgate");
+    cy.get(underTitle).should("contain", "382 CE – c. 405 CE").and("contain", "Latin");
+    cy.openTutorial("translations");
+
+    // 1. New Translation: a page saying Translation, with nothing under its title.
+    cy.tutorialStep(0);
+    cy.tutorialCommand("create.translation");
+    cy.get("[data-testid=new-doc-title]").type("Peshitta");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.hubTitle("Peshitta");
+    cy.get(typeLine).should("have.text", "Translation");
+    cy.get(underTitle).should("not.exist");
+    cy.get(language).should("have.value", "");
+    cy.get(mark).should("not.be.checked");
+    cy.docByTitle<Doc & { type: string }>("Peshitta").then((d) => {
+      expect(d.type).to.eq("translation");
+      expect(d.path).to.match(/^Translations\//);
+    });
+    cy.tutorialNext();
+
+    // 2. Its Language in the user's words, and Dates with an era, one a century.
+    cy.tutorialStep(1);
+    cy.get(language).type("Syriac{enter}");
+    cy.get(`${underTitle} [data-testid=hub-translation-language]`).should("have.text", "Syriac");
+    writtenMatches("Peshitta", /^language: Syriac$/m);
+    cy.get("[data-testid=date-input-start]").type("5th century CE");
+    cy.focused().blur();
+    cy.get("[data-testid=date-start]").should("have.attr", "data-valid", "true");
+    cy.get("[data-testid=date-input-end]").type("c. 616 CE");
+    cy.focused().blur();
+    cy.get("[data-testid=date-end]").should("have.attr", "data-valid", "true");
+    cy.get(underTitle).should("contain", "5th century CE").and("contain", "c. 616 CE").and("contain", "Syriac");
+    writtenMatches("Peshitta", /^start: "?5th century CE"?$/m);
+    cy.tutorialNext();
+
+    // 3. The original-language mark changes what the page says, and back.
+    cy.tutorialStep(2);
+    cy.get(mark).click();
+    cy.get(mark).should("be.checked").and("have.focus");
+    cy.get(typeLine).should("have.text", "Original-language text");
+    writtenMatches("Peshitta", /^original_text: true$/m);
+    cy.get(mark).click();
+    cy.get(mark).should("not.be.checked");
+    cy.get(typeLine).should("have.text", "Translation");
+    writtenMatches("Peshitta", /^original_text: false$/m);
+    cy.tutorialNext();
+
+    // 4. The sidebar's group, the Timeline's section below the others, folded
+    // and hidden under Kinds, and the Graph's own colour.
+    cy.tutorialStep(3);
+    cy.get("[data-testid=group-translation]").should("contain", "Translations").and("contain", "4");
+    cy.tutorialCommand("nav.timeline");
+    cy.get(section).should("exist");
+    cy.get("[data-testid=tl-section]").last().should("have.attr", "data-kind", "translation");
+    // The undated Masoretic Text has no Lane: three dated Translations.
+    cy.get(sectionTitle).should("have.attr", "aria-expanded", "true").click();
+    cy.get(sectionTitle).should("have.text", "Translations · 3").and("have.attr", "aria-expanded", "false");
+    cy.get(sectionTitle).click();
+    cy.get(sectionTitle).should("have.attr", "aria-expanded", "true");
+    cy.get("[data-testid=tl-kinds]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=translation]").should("contain", "Translations").click();
+    cy.closePopover();
+    cy.get(section).should("not.exist");
+    cy.get("[data-testid=tl-kinds]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=translation]").click();
+    cy.closePopover();
+    cy.get(section).should("exist");
+    cy.tutorialCommand("nav.graph");
+    cy.get("[data-testid=graph-type-translation]").should("contain", "Translations").and("have.attr", "data-state", "on");
+    cy.tutorialNext();
+
+    // 5. Try it once: the new Translation is in the Timeline's section.
+    cy.tutorialStep(4);
+    cy.tutorialCommand("nav.timeline");
+    cy.docByTitle<Doc>("Peshitta").then((peshitta) => {
+      cy.docByTitle<Doc>("Vulgate").then((vulgate) => {
+        held().should("include.members", [peshitta.id, vulgate.id]);
+      });
+    });
+    cy.tutorialDone();
+  });
+});
