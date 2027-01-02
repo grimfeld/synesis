@@ -124,7 +124,7 @@ export function TabRow() {
                 onClick={() => show(i, false)}
               >
                 {titles.map((name, n) => (
-                  <span key={n} className="flex min-w-0 items-center gap-1.5" style={{ flex: "1 1 0" }}>
+                  <span key={n} className="flex min-w-0 flex-1 items-center gap-1.5">
                     {n > 0 && (
                       <span aria-hidden className="shrink-0 text-muted-foreground">
                         |

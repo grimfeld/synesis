@@ -166,10 +166,6 @@ export function tabCommands(
   t: Pick<Dict, "tab_new" | "tab_next" | "tab_previous" | "tab_close">,
 ): Command[] {
   if (!s.twoPanesFit) return [];
-  // Going round the tabs: Ctrl on every system, as browsers do (⌘+Tab is
-  // the system's own app switcher on macOS). Caught before the editor, so it
-  // works while typing; offered only with two tabs, so with one the key goes
-  // where it went before tabs.
   // Each change first takes the focus from what holds it (`leaveFocus`), so
   // a title being typed is kept.
   const cycle = (step: 1 | -1) => () => {
@@ -177,31 +173,6 @@ export function tabCommands(
     s.dispatchPanes({ type: "cycleTab", step });
     focusOpenedPane(from);
   };
-  const going: Command[] =
-    s.tabs.tabs.length < 2
-      ? []
-      : [
-          {
-            id: "tab.next",
-            title: t.tab_next,
-            group: "navigate",
-            icon: ArrowRightToLine,
-            shortcut: "Ctrl+Tab",
-            overEditor: true,
-            keywords: "tab next switch cycle",
-            run: cycle(1),
-          },
-          {
-            id: "tab.previous",
-            title: t.tab_previous,
-            group: "navigate",
-            icon: ArrowLeftToLine,
-            shortcut: "Ctrl+Shift+Tab",
-            overEditor: true,
-            keywords: "tab previous switch cycle back",
-            run: cycle(-1),
-          },
-        ];
   const list: Command[] = [
     {
       id: "tab.new",
@@ -216,25 +187,50 @@ export function tabCommands(
         focusOpenedPane(from);
       },
     },
-    ...going,
   ];
-  // Closing: only with a tab to close. With one left, Cmd+W on macOS closes
-  // the Window (the app menu, `useAppMenu`) and Ctrl+W elsewhere does nothing.
+  // Going round the tabs and closing one: only with two tabs or more, so with
+  // one the keys go where they went before tabs. Going round: Ctrl on every
+  // system, as browsers do (⌘+Tab is the system's own app switcher on macOS),
+  // caught before the editor so it works while typing. Closing: with one tab
+  // left, Cmd+W on macOS closes the Window (the app menu, `useAppMenu`) and
+  // Ctrl+W elsewhere does nothing.
   if (s.tabs.tabs.length > 1)
-    list.push({
-      id: "tab.close",
-      title: t.tab_close,
-      group: "navigate",
-      icon: X,
-      shortcut: "Mod+W",
-      inAppMenu: true,
-      keywords: "tab close remove",
-      run: () => {
-        const fromRow = !!leaveFocus()?.closest("[data-testid=tab-row]");
-        s.dispatchPanes({ type: "closeTab" });
-        focusShownTab(fromRow);
+    list.push(
+      {
+        id: "tab.next",
+        title: t.tab_next,
+        group: "navigate",
+        icon: ArrowRightToLine,
+        shortcut: "Ctrl+Tab",
+        overEditor: true,
+        keywords: "tab next switch cycle",
+        run: cycle(1),
       },
-    });
+      {
+        id: "tab.previous",
+        title: t.tab_previous,
+        group: "navigate",
+        icon: ArrowLeftToLine,
+        shortcut: "Ctrl+Shift+Tab",
+        overEditor: true,
+        keywords: "tab previous switch cycle back",
+        run: cycle(-1),
+      },
+      {
+        id: "tab.close",
+        title: t.tab_close,
+        group: "navigate",
+        icon: X,
+        shortcut: "Mod+W",
+        inAppMenu: true,
+        keywords: "tab close remove",
+        run: () => {
+          const fromRow = !!leaveFocus()?.closest("[data-testid=tab-row]");
+          s.dispatchPanes({ type: "closeTab" });
+          focusShownTab(fromRow);
+        },
+      },
+    );
   return list;
 }
 

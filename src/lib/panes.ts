@@ -259,15 +259,15 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
     case "newTab":
       return { tabs: [...s.tabs, newTab()], shown: s.tabs.length };
     case "showTab":
-      return a.index === s.shown || !Number.isInteger(a.index) || a.index < 0 || a.index >= s.tabs.length
+      return a.index === s.shown || !s.tabs[a.index]
         ? s
         : { ...s, shown: a.index };
     case "closeTab": {
       const index = a.index ?? s.shown;
-      if (s.tabs.length < 2 || !Number.isInteger(index) || index < 0 || index >= s.tabs.length) return s;
+      if (s.tabs.length < 2 || !s.tabs[index]) return s;
       const tabs = s.tabs.filter((_, i) => i !== index);
       // The one after slides into the closed one's place; the last has none after it.
-      const shown = index < s.shown ? s.shown - 1 : index > s.shown ? s.shown : Math.min(index, tabs.length - 1);
+      const shown = Math.min(index < s.shown ? s.shown - 1 : s.shown, tabs.length - 1);
       return { tabs, shown };
     }
     case "cycleTab":

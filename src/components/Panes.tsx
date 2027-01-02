@@ -21,7 +21,7 @@ import { SquareSplitHorizontal, X } from "lucide-react";
 import { useT } from "@/i18n";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PaneScope, usePane, useStore } from "@/lib/store";
-import { activePane, shownPanes, type PaneIndex, type View } from "@/lib/panes";
+import { activePane, shownPanes, shownTab, type PaneIndex, type View } from "@/lib/panes";
 import { keepScroll, restoreScroll } from "@/lib/paneScroll";
 import { TAB_PANEL_ID, useTabRowShown } from "@/components/Tabs";
 import { clampRatio, splitFits } from "@/lib/split";
@@ -80,7 +80,7 @@ export function Panes({ view }: { view: ReactNode }) {
         data-count={shown.length}
         // With the row of tabs on screen, the Panes are what its tab shows.
         {...(tabRow
-          ? { id: TAB_PANEL_ID, role: "tabpanel", "aria-labelledby": `tab-${s.tabs.tabs[s.tabs.shown]?.key}` }
+          ? { id: TAB_PANEL_ID, role: "tabpanel", "aria-labelledby": `tab-${shownTab(s.tabs).key}` }
           : {})}
       >
         {shown.map((i, n) => (

@@ -64,7 +64,7 @@ export function keepScroll(key: number, view: unknown, root: HTMLElement) {
 export function restoreScroll(key: number, view: unknown, root: HTMLElement): () => boolean {
   const k = kept.get(key);
   if (!k || k.view !== JSON.stringify(view)) return () => false;
-  let left = k.at;
+  let pending = k.at;
   let frame = 0;
   let done = false;
   const start = performance.now();
@@ -77,19 +77,19 @@ export function restoreScroll(key: number, view: unknown, root: HTMLElement): ()
   };
   for (const type of ["wheel", "pointerdown", "keydown"]) root.addEventListener(type, stop, { capture: true, passive: true });
   const step = () => {
-    const last = performance.now() - start > RESTORE_MS;
+    const timedOut = performance.now() - start > RESTORE_MS;
     const byClass = new Map<string, HTMLElement[]>();
     for (const el of scrollers(root)) byClass.set(el.className, [...(byClass.get(el.className) ?? []), el]);
-    left = left.filter((a) => {
+    pending = pending.filter((a) => {
       const el = byClass.get(a.cls)?.[a.nth];
-      if (!el) return !last;
+      if (!el) return !timedOut;
       const room = el.scrollHeight - el.clientHeight >= a.top && el.scrollWidth - el.clientWidth >= a.left;
-      if (!room && !last) return true;
+      if (!room && !timedOut) return true;
       el.scrollTop = a.top;
       el.scrollLeft = a.left;
       return false;
     });
-    if (left.length && !last) frame = requestAnimationFrame(step);
+    if (pending.length && !timedOut) frame = requestAnimationFrame(step);
     else stop();
   };
   step();
