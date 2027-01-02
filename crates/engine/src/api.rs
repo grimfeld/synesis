@@ -447,6 +447,38 @@ fn fields(fm: &str) -> serde_json::Map<String, Value> {
     yaml.map(parse_frontmatter).unwrap_or_default()
 }
 
+/// One item of an Artifact's Holds as its page shows it: the text as typed,
+/// the Passages it reads as, and whether it was read at all.
+#[derive(Debug, Clone, Serialize)]
+pub struct HeldInfo {
+    pub text: String,
+    pub read: bool,
+    pub passages: Vec<PassageInfo>,
+}
+
+/// The facts of an Artifact the engine reads for its page (ADR 0038).
+#[derive(Debug, Clone, Serialize)]
+pub struct ArtifactFacts {
+    pub holds: Vec<HeldInfo>,
+}
+
+/// What the Artifact with this front matter (as [`place_sites`] takes it)
+/// Holds, its Passages named in `lang`. The open page's live front
+/// matter, so an edit not saved yet is already in the answer.
+pub fn artifact_facts(fm: &str, lang: Lang) -> ArtifactFacts {
+    let fields = fields(fm);
+    ArtifactFacts {
+        holds: crate::artifact::holds(&fields)
+            .into_iter()
+            .map(|h| HeldInfo {
+                read: !h.passages.is_empty(),
+                passages: h.passages.iter().map(|p| passage_info(p, lang)).collect(),
+                text: h.text,
+            })
+            .collect(),
+    }
+}
+
 /// What one linking edit restored, so a batch can be undone.
 #[derive(Serialize)]
 pub struct LinkedEdit {
@@ -824,6 +856,7 @@ pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
         "Events",
         "Journeys",
         "Translations",
+        "Artifacts",
         // Pictures the vault owns (ADR 0012, 0019). Referenced by `cover` or
         // `![[…]]`, never indexed: the scanner still reads `.md` only.
         "Attachments",

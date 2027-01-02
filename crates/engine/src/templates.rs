@@ -83,6 +83,21 @@ pub fn default_fields(doc_type: DocType) -> Vec<(&'static str, Value)> {
             f.push(("original_text", Value::Bool(false)));
             f.push(("aliases", Value::Array(vec![])));
         }
+        // A physical thing from the past (CONTEXT.md, ADR 0038): its kind,
+        // then when and where it was made, when and where it was found, where
+        // it is kept, the Passages it Holds and a web address. All empty until
+        // the user says; `made`/`made_at` and `found`/`found_at` are pairs.
+        DocType::Artifact => {
+            f.push(("kind", Value::String(String::new())));
+            f.push(("made", Value::String(String::new())));
+            f.push(("made_at", Value::String(String::new())));
+            f.push(("found", Value::String(String::new())));
+            f.push(("found_at", Value::String(String::new())));
+            f.push(("kept_at", Value::String(String::new())));
+            f.push(("holds", Value::Array(vec![])));
+            f.push(("url", Value::String(String::new())));
+            f.push(("aliases", Value::Array(vec![])));
+        }
         _ => {}
     }
     f
@@ -259,6 +274,7 @@ mod tests {
             DocType::Event,
             DocType::Journey,
             DocType::Translation,
+            DocType::Artifact,
         ] {
             let t = new_document("ID1", ty, &Map::new(), "");
             assert!(t.contains("\naliases: []\n"), "{ty:?}: {t}");

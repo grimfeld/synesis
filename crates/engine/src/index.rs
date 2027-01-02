@@ -11,7 +11,7 @@ use crate::unlinked;
 use crate::Result;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -187,6 +187,16 @@ pub struct SearchHit {
     /// A few words around the match, each matched term between U+0002 and
     /// U+0003: control characters no Note contains, unlike brackets.
     pub snippet: String,
+    /// Where `snippet` comes from: the page's text, or an Artifact's Kept at
+    /// when only that matched.
+    pub field: SearchField,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchField {
+    Text,
+    KeptAt,
 }
 
 /// One Date-typed Property on a document (ADR 0005). `date` is `None` when the
@@ -646,7 +656,9 @@ CREATE TABLE IF NOT EXISTS region_borders(region TEXT PRIMARY KEY, polygons TEXT
 CREATE TABLE IF NOT EXISTS in_region(place TEXT NOT NULL, region TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS in_region_place ON in_region(place);
 CREATE INDEX IF NOT EXISTS in_region_region ON in_region(region);
-CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(id UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2');
+-- `kept_at` is an Artifact's Kept at, searched apart from its text: features
+-- that read `body`, such as unlinked mentions, never see it (ADR 0038).
+CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(id UNINDEXED, title, body, kept_at, tokenize='unicode61 remove_diacritics 2');
 "#;
 
 /// Bring an index written by an older build up to the current schema.
@@ -716,7 +728,52 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has_fts_rowid {
         conn.execute_batch("ALTER TABLE documents ADD COLUMN fts_rowid INTEGER")?;
     }
+    let has_kept_at = conn
+        .prepare("SELECT 1 FROM pragma_table_info('docs_fts') WHERE name = 'kept_at'")?
+        .exists([])?;
+    if !has_kept_at {
+        rebuild_search_rows(conn)?;
+    }
     link_search_rows(conn)
+}
+
+/// Remake the search table in the current shape from the documents' rows.
+/// FTS5 has no ALTER TABLE, and every column it holds is already here, so
+/// nothing is read from the Vault again.
+fn rebuild_search_rows(conn: &Connection) -> Result<()> {
+    // One transaction: a Vault's worth of rows, written once, or not at all.
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "DROP TABLE docs_fts;
+         CREATE VIRTUAL TABLE docs_fts USING fts5(id UNINDEXED, title, body, kept_at, tokenize='unicode61 remove_diacritics 2');
+         UPDATE documents SET fts_rowid = NULL;",
+    )?;
+    let rows: Vec<(String, String, String, String, i64, String)> = tx
+        .prepare("SELECT id, title, type, text, body_offset, frontmatter FROM documents")?
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut insert =
+        tx.prepare("INSERT INTO docs_fts(id, title, body, kept_at) VALUES(?1, ?2, ?3, ?4)")?;
+    for (id, title, ty, text, body_offset, fm) in rows {
+        let body = text.get(body_offset.max(0) as usize..).unwrap_or("");
+        let fm: Map<String, Value> = serde_json::from_str(&fm).unwrap_or_default();
+        let kept_at = DocType::parse(&ty)
+            .map(|t| searched_kept_at(t, &fm))
+            .unwrap_or_default();
+        insert.execute(params![id, title, body, kept_at])?;
+    }
+    drop(insert);
+    tx.commit()?;
+    Ok(())
 }
 
 /// Give every document without one the `fts_rowid` of its search row: all of
@@ -1023,7 +1080,9 @@ pub(crate) fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Op
 /// 6 — a Date may be a range or a century (ADR 0036).
 /// 7 — `type: translation` and the `Translations` folder make a Translation
 /// (ADR 0037).
-pub const PARSER_VERSION: i64 = 7;
+/// 8 — `type: artifact` and the `Artifacts` folder make an Artifact
+/// (ADR 0038).
+pub const PARSER_VERSION: i64 = 8;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {
@@ -1151,8 +1210,8 @@ impl Index {
         let body = &text[doc.body_offset.min(text.len())..];
         let label = label_for(doc.doc_type, &doc.title, body);
         tx.execute(
-            "INSERT INTO docs_fts(id, title, body) VALUES(?1, ?2, ?3)",
-            params![id, doc.title, body],
+            "INSERT INTO docs_fts(id, title, body, kept_at) VALUES(?1, ?2, ?3, ?4)",
+            params![id, doc.title, body, searched_kept_at(doc.doc_type, fm)],
         )?;
         let fts_rowid = tx.last_insert_rowid();
         tx.execute(
@@ -1979,12 +2038,25 @@ impl Index {
             format!(" AND d.type IN ({})", list.join(", "))
         };
         let mut st = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLS}, snippet(docs_fts, 2, char(2), char(3), '…', 14) AS snip FROM docs_fts f JOIN documents d ON d.id = f.id WHERE docs_fts MATCH ?1{only} ORDER BY bm25(docs_fts, 0, 5.0, 1.0) LIMIT ?2"
+            "SELECT {SUMMARY_COLS}, snippet(docs_fts, 2, char(2), char(3), '…', 14) AS snip,
+                    snippet(docs_fts, 3, char(2), char(3), '…', 14) AS kept_snip
+               FROM docs_fts f JOIN documents d ON d.id = f.id WHERE docs_fts MATCH ?1{only}
+              ORDER BY bm25(docs_fts, 0, 5.0, 1.0, 1.0) LIMIT ?2"
         ))?;
         let rows = st.query_map(params![q, limit as i64], |r| {
+            let text: String = r.get("snip")?;
+            let kept: String = r.get("kept_snip")?;
+            // The text's words when they matched, else Kept at's: the
+            // result shows why it was found.
+            let (snippet, field) = if !text.contains('\u{2}') && kept.contains('\u{2}') {
+                (kept, SearchField::KeptAt)
+            } else {
+                (text, SearchField::Text)
+            };
             Ok(SearchHit {
                 doc: row_summary(r)?,
-                snippet: r.get("snip")?,
+                snippet,
+                field,
             })
         })?;
         let mut out = Vec::new();
@@ -3740,6 +3812,16 @@ impl Index {
         }
         out.sort_by(|a, b| natural_cmp(&a.title, &b.title));
         Ok(out)
+    }
+}
+
+/// The Kept at search reads for a document: an Artifact's, and nothing for
+/// any other type, whose `kept_at` is not that fact.
+fn searched_kept_at(ty: DocType, fm: &Map<String, Value>) -> String {
+    if ty == DocType::Artifact {
+        crate::artifact::kept_at(fm)
+    } else {
+        String::new()
     }
 }
 
@@ -6109,6 +6191,50 @@ tags: [judgment]
         put(&mut idx, "b", "two");
         idx.remove_id("c").unwrap();
         assert_eq!(search_rows(&idx), vec![row("b", "two")]);
+    }
+
+    /// The search table as every release before Kept at was searched wrote
+    /// it: title and body only.
+    fn drop_kept_at_column(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TEMP TABLE was AS SELECT id, title, body FROM docs_fts;
+             DROP TABLE docs_fts;
+             CREATE VIRTUAL TABLE docs_fts USING fts5(id UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2');
+             INSERT INTO docs_fts(id, title, body) SELECT id, title, body FROM was;
+             UPDATE documents SET fts_rowid = (SELECT rowid FROM docs_fts f WHERE f.id = documents.id);",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_index_predating_kept_at_search_gains_it_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        let mut idx = Index::open(&path).unwrap();
+        put(&mut idx, "a", "one");
+        let scroll = "---\ntype: artifact\nkept_at: Shrine of the Book\n---\nA scroll.";
+        let p = "Artifacts/scroll.md";
+        idx.upsert("s", p, 1, scroll, &document::parse(p, scroll), &[])
+            .unwrap();
+        drop(idx);
+        drop_kept_at_column(&path);
+
+        let mut idx = Index::open(&path).unwrap();
+        // Rebuilt in place: nothing is read from the Vault again for it.
+        assert!(!idx.parser_stale().unwrap());
+        assert_linked(&idx);
+        assert_eq!(idx.search("shrine", &[], 10).unwrap()[0].doc.id, "s");
+        assert_eq!(idx.search("scroll", &[], 10).unwrap()[0].doc.id, "s");
+        assert_eq!(
+            search_rows(&idx),
+            vec![row("a", "one"), row("s", "A scroll.")]
+        );
+        put(&mut idx, "a", "two");
+        assert_eq!(
+            search_rows(&idx),
+            vec![row("a", "two"), row("s", "A scroll.")]
+        );
     }
 
     /// An older build given the index back (a downgrade) writes documents

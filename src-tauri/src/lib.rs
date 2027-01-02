@@ -1471,6 +1471,14 @@ fn edit_place_sites(
     api::edit_place_sites(&fm, &edit)
 }
 
+/// What the Artifact with this front matter is and Holds, its Passages named
+/// in the app language (ADR 0038).
+#[tauri::command]
+fn artifact_facts(state: State<AppState>, fm: String) -> CmdResult<api::ArtifactFacts> {
+    let lang = state.settings.lock().map_err(err)?.lang;
+    Ok(api::artifact_facts(&fm, lang))
+}
+
 /// A Composition's Board, or null when it has none yet (ADR 0009).
 #[tauri::command]
 fn get_board(state: State<AppState>, id: String) -> CmdResult<Option<Canvas>> {
@@ -1983,6 +1991,7 @@ pub fn run() {
             place_verses,
             place_sites,
             edit_place_sites,
+            artifact_facts,
             versions,
             save_version,
             delete_version,

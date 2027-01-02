@@ -4,6 +4,7 @@
 
 pub mod announce;
 pub mod api;
+pub mod artifact;
 pub mod attachments;
 pub mod border;
 pub mod canvas;

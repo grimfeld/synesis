@@ -19,6 +19,7 @@ export type DocType =
   | "event"
   | "journey"
   | "translation"
+  | "artifact"
   | "dashboard"
   | "other";
 
@@ -391,6 +392,8 @@ export interface Graph {
 export interface SearchHit {
   doc: DocSummary;
   snippet: string;
+  /** Where `snippet` comes from: the page's text, or an Artifact's Kept at when only that matched. */
+  field: "text" | "kept_at";
 }
 
 /**
@@ -901,6 +904,21 @@ export type SiteEdit =
   | { kind: "update"; site: SiteRef; name: string; lat: number; lon: number }
   /** Never the main one. */
   | { kind: "remove"; site: SiteRef };
+
+/** One item of an Artifact's Holds (`HeldInfo` in crates/engine/src/api.rs). */
+export interface HeldInfo {
+  /** The item as typed; shown as is when it is not read. */
+  text: string;
+  /** Whether the whole item reads as Passages. */
+  read: boolean;
+  /** Empty when the item is not read. */
+  passages: PassageInfo[];
+}
+
+/** What the engine reads of an Artifact's front matter (`ArtifactFacts` in crates/engine/src/api.rs). */
+export interface ArtifactFacts {
+  holds: HeldInfo[];
+}
 
 /** Which site an edit is about, as `api.placeSites` gave it. */
 export type SiteRef = Pick<PlaceSite, "name" | "lat" | "lon" | "main">;
@@ -1745,6 +1763,8 @@ export const api = {
   placeSites: (fm: string) => invoke<PlaceSites>("place_sites", { fm }),
   /** What an edit of its sites changes in that front matter. Writes nothing. */
   editPlaceSites: (fm: string, edit: SiteEdit) => invoke<PropertyChange[]>("edit_place_sites", { fm, edit }),
+  /** The kind and the Holds of the Artifact with this live front matter, fences included (ADR 0038). */
+  artifactFacts: (fm: string) => invoke<ArtifactFacts>("artifact_facts", { fm }),
   candidates: (id: string) => query<CandidateList>({ kind: "candidates", id }),
   getBoard: (id: string) => invoke<Board | null>("get_board", { id }),
   /** A Dashboard's cards, from the file beside its page (ADR 0035). Throws

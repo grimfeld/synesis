@@ -153,6 +153,40 @@ describe("Locale layout", () => {
         });
       }
 
+      // An Artifact's page (spec #667): a long title, a long kept-at and a
+      // long Holds list wrap, in one column, at 390px and on the narrowest
+      // phone, 320px; the empty facts' Add buttons stay inside it too.
+      for (const width of [390, 320]) {
+        it(`keeps an Artifact's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Great Isaiah Scroll from the first cave at Qumran, with its corrections in a second hand";
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title,
+            fields: {
+              kind: "manuscript",
+              kept_at: "The Shrine of the Book, Israel Museum, Jerusalem, in a facsimile under glass",
+              url: "https://www.imj.org.il/en/wings/shrine-book/the-great-isaiah-scroll-and-its-many-corrections",
+              holds: [
+                "Isaiah 1:1-31, 2:1-22, 3:1-26, 4:1-6, 5:1-30, 6:1-13, 7:1-25, 8:1-23",
+                "Isaiah",
+                "Notesinthemarginbyalaterscribewhowrotewithoutanyspacesbetweenthewords",
+                "a colophon in the scribe's own words, partly lost at the foot of the last column",
+              ],
+            },
+          });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=hub-artifact-holds-item]").should("have.length", 4);
+          cy.get("[data-testid=hub-artifact-made-add]").should("be.visible");
+          const facts = "[data-testid=hub-artifact-facts]";
+          fillsWidth("[data-testid=hub-artifact-holds]", facts);
+          fillsWidth("[data-testid=hub-artifact-made]", facts);
+          cy.get("[data-testid=hub-artifact-url-open]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // A Translation's Descent (spec #686): a long Translation it was made
       // from, a long link to no page, a link to itself left out with its
       // reason, a long Translation made from it, then the words for both
@@ -308,6 +342,29 @@ describe("Locale layout", () => {
           cy.get("[data-testid=dashboard-edit]").click();
           cy.get("[data-testid=card-arrange]").should("have.length", 2).first().should("be.visible");
           cy.get("[data-testid=dashboard-add-card]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // Artifacts around the app (spec #667): the sidebar's Artifacts group
+      // with a long title in it, and the Graph's filters with Artifacts among
+      // them, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the sidebar's Artifacts and the Graph's filters inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: "The ossuary inscribed with the name of Caiaphas, from a burial cave south of the Old City",
+            fields: { kind: "inscription" },
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=group-artifact]").should("contain", lang === "fr" ? "Artefacts" : "Artifacts").click();
+          cy.contains("[data-testid=doc-item]", "Caiaphas").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=nav-graph]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          cy.get("[data-testid=graph-type-artifact]").should("be.visible");
           expectNoOverflow();
         });
       }
