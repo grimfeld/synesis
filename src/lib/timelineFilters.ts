@@ -26,15 +26,23 @@ export const TIMELINE_TYPES: DocType[] = [
 const OFF_TIMELINE: readonly DocType[] = ["artifact"];
 
 /**
- * What the Timeline draws from: every kind's Date rows but `OFF_TIMELINE`'s,
- * and the Tags of what is left (`api.timelineTags` holds dated documents
- * only, so a kind left out would still offer its Tags as chips).
+ * Every kind's Date rows but `OFF_TIMELINE`'s: what the Timeline draws, and
+ * what the Map's Period slider spans, so both cover the same years.
+ */
+export function timelineRows(rows: DatedProperty[]): DatedProperty[] {
+  return rows.filter((r) => !OFF_TIMELINE.includes(r.doc.type));
+}
+
+/**
+ * What the Timeline draws from: `timelineRows`, and the Tags of what is left
+ * (`api.timelineTags` holds dated documents only, so a kind left out would
+ * still offer its Tags as chips).
  */
 export function onTimeline<T extends { rows: DatedProperty[]; docTags: DocTag[] }>(data: T): T {
   const off = new Set(data.rows.filter((r) => OFF_TIMELINE.includes(r.doc.type)).map((r) => r.doc.id));
   return {
     ...data,
-    rows: data.rows.filter((r) => !off.has(r.doc.id)),
+    rows: timelineRows(data.rows),
     docTags: data.docTags.filter((d) => !off.has(d.doc)),
   };
 }

@@ -10,6 +10,7 @@ import {
   openInTimeline,
   TIMELINE_TYPES,
   timelineFilterSetter,
+  timelineRows,
   withKnownLanes,
 } from "../timelineFilters";
 import { pickedLane } from "../timelinePick";
@@ -254,5 +255,11 @@ describe("onTimeline", () => {
       { doc: "scroll", tag: "qumran" },
     ];
     expect(onTimeline({ rows, docTags }).docTags).toEqual([{ doc: "paul", tag: "apostles" }]);
+  });
+
+  it("gives the Map's Period slider the same rows, so an Artifact's Made stretches neither", () => {
+    const rows = [row("character", "paul"), row("artifact", "scroll"), row("journey", "exodus")];
+    expect(timelineRows(rows).map((r) => r.doc.id)).toEqual(["paul", "exodus"]);
+    expect(timelineRows(rows)).toEqual(onTimeline({ rows, docTags: [] }).rows);
   });
 });
