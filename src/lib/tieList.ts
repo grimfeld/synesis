@@ -189,6 +189,11 @@ export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
     { key: "place", type: "place", shape: {} },
     { key: "characters", type: "character", shape: { list: true } },
   ],
+  // Where an Artifact was made and where it was found (spec #667).
+  artifact: [
+    { key: "made_at", type: "place", shape: {} },
+    { key: "found_at", type: "place", shape: {} },
+  ],
 };
 
 /**

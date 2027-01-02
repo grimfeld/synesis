@@ -854,6 +854,32 @@ export const en = {
   child_count: (n: number) => (n === 1 ? "1 part" : `${n} parts`),
   scroll_left: "Scroll left",
   scroll_right: "Scroll right",
+  /** An Artifact's page (spec #667): its kind and its facts. */
+  artifact: {
+    kind_none: "No kind",
+    kinds: {
+      manuscript: "Manuscript",
+      inscription: "Inscription",
+      seal: "Seal",
+      coin: "Coin",
+      object: "Object",
+    },
+    /** The button of an empty fact. */
+    add: "Add",
+    /** Its accessible name: the button says "Add" under the fact's name. */
+    add_fact: (fact: string) => `Add ${fact}`,
+    edit_fact: (fact: string) => `Edit ${fact}`,
+    done: "Done",
+    /** On the page, `url` is its web address. */
+    url: "Web address",
+    open_url: "Open the web address",
+    found_placeholder: "1947",
+    kept_at_placeholder: "Israel Museum, Jerusalem",
+    url_placeholder: "https://…",
+    holds_hint: "One thing per line, such as Isaiah or Exodus 20:2–17.",
+    /** Beside a line of Holds that is not a Passage, kept as typed. */
+    holds_unread: "Not read as a Passage",
+  },
   kinds: {
     article: "Article",
     video: "Video",
