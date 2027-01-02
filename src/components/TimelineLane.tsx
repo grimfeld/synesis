@@ -24,7 +24,7 @@ import { TITLE_W, type TitleGroup } from "@/lib/timelineEventTitles";
 import { markName, type TimelinePick } from "@/lib/timelinePick";
 import { ROW_BAR_H } from "@/lib/timelineRows";
 import { useT } from "@/i18n";
-import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShapes";
+import { certaintyAttrs, pointLook, rangeFill, spanFill } from "@/components/CertaintyShapes";
 
 /** A Lane's height, in pixels. */
 export const LANE_H = 34;
@@ -107,8 +107,13 @@ export function LaneMark({
   const [m] = p.marks;
   const cluster = p.marks.length > 1;
   const look = pointLook(m.fromCertainty);
+  // A range is hatched over its years (ADR 0036); a Span's bar is solid, faded at an uncertain end.
   const bar =
-    p.x2 != null ? spanFill(fadeId, color(m), p.x2 - p.x, m.fromCertainty, m.toCertainty) : null;
+    p.x2 == null
+      ? null
+      : p.range
+        ? rangeFill(fadeId, color(m))
+        : spanFill(fadeId, color(m), p.x2 - p.x, m.fromCertainty, m.toCertainty);
   const tint = color(m);
   // An Event also on the Events Lane is echoed small
   // here; one shown only on these Lanes reads like
@@ -167,7 +172,7 @@ export function LaneMark({
       // Its first member, which keeps the focus when a zoom splits a Cluster.
       data-mark={m.key}
       data-own={own ? "true" : undefined}
-      {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
+      {...(cluster ? {} : certaintyAttrs(m, p.x2 != null && !p.range))}
       data-runs-on={runsOnAttr(p)}
       // An Event echoed small is reached on the Events Lane instead.
       tabIndex={onLane ? undefined : 0}
@@ -197,6 +202,8 @@ export function LaneMark({
           height={h}
           rx={Math.min(4, h / 2)}
           fill={bar?.fill}
+          stroke={p.range ? tint : undefined}
+          strokeWidth={p.range ? 1 : undefined}
         />
       ) : cluster ? (
         <>

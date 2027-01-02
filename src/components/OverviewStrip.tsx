@@ -3,8 +3,8 @@
 // window. Drag the window to move the view, drag an edge to zoom, press
 // elsewhere to centre the view there (and keep dragging to move on from it).
 // The maths is in `src/lib/overviewStrip.ts` (`stripWindow`, `stripGrip`,
-// `stripDrag`, `centreOn`, `stripMarks`, `stripTicks`); this only draws it
-// and turns presses into views.
+// `stripDrag`, `centreOn`, `stripMarks`, `stripRanges`, `stripTicks`); this
+// only draws it and turns presses into views.
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { DatedProperty } from "@/lib/api";
 import type { Period } from "@/lib/period";
@@ -16,6 +16,7 @@ import {
   stripGrip,
   stripMarks,
   stripOutside,
+  stripRanges,
   stripTicks,
   stripWindow,
   stripYear,
@@ -24,9 +25,12 @@ import {
 } from "@/lib/overviewStrip";
 import { capture } from "@/lib/usePanZoom";
 import { useT } from "@/i18n";
+import { rangeFill, useFadeIds } from "@/components/CertaintyShapes";
 
 /** The band the marks and the window sit in. */
 const BAND_H = 18;
+/** How tall a range's hatched stretch is, at the bottom of the band. */
+const RANGE_H = 6;
 /** The band and the year labels under it. */
 export const STRIP_H = 32;
 
@@ -66,6 +70,8 @@ export function OverviewStrip({
   const strip: Strip = { extent, width };
   const win = stripWindow(view, strip);
   const marks = stripMarks(rows, strip);
+  const ranges = stripRanges(rows, strip);
+  const hatch = rangeFill(`${useFadeIds()}-range`, "var(--muted-foreground)");
   const ticks = stripTicks(strip);
   const eras = { bce: t.bce, ce: t.ce };
   const press = useRef<{
@@ -147,6 +153,21 @@ export function OverviewStrip({
           );
         })}
       </g>
+      {/* The Dates that are ranges, hatched over their years (ADR 0036). */}
+      {ranges.length > 0 && hatch.def}
+      {ranges.map((r) => (
+        <rect
+          key={r.x}
+          data-testid="tl-strip-range"
+          x={r.x}
+          y={BAND_H - 2 - RANGE_H}
+          width={r.width}
+          height={RANGE_H}
+          fill={hatch.fill}
+          stroke="var(--muted-foreground)"
+          strokeWidth={1}
+        />
+      ))}
       {stripOutside(period, strip).map((r) => (
         <rect
           key={r.x}

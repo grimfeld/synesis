@@ -11,6 +11,8 @@ import {
   STRIP_MIN_WINDOW_PX,
   stripMarks,
   stripOutside,
+  stripRanges,
+  STRIP_RANGE_MIN_PX,
   stripTicks,
   stripX,
   STRIP_LABEL_PX,
@@ -250,5 +252,47 @@ describe("stripOutside", () => {
   it("covers the whole strip, never more, for a Period past it", () => {
     expect(stripOutside({ from: 100, to: 200 }, s)).toEqual([{ x: 0, width: 1000 }]);
     expect(stripOutside({ from: -3000, to: -2000 }, s)).toEqual([{ x: 0, width: 1000 }]);
+  });
+});
+
+describe("stripRanges (a Date that is a range)", () => {
+  const range = (id: string, year: number, last: number): DatedProperty => ({
+    doc: doc(id),
+    name: "made",
+    text: "range",
+    date: { year, month: null, day: null, certainty: "exact", last_year: last },
+    precision: "year",
+  });
+
+  it("draws a range over its years, to the end of its last, and not as a Date mark", () => {
+    // STRIP: -1499 to -499 over 500px, two years a pixel.
+    const rows = [range("coin", -1099, -1000), dated("david", "born", -1040)];
+    expect(stripRanges(rows, STRIP)).to.deep.equal([{ x: 200, width: 50 }]);
+    expect(stripMarks(rows, STRIP)).to.deep.equal([{ x: 228, count: 1 }]);
+  });
+
+  it("is never thinner than its hatching needs", () => {
+    const [r] = stripRanges([range("coin", -1099, -1099)], STRIP);
+    expect(r.x).to.equal(200);
+    expect(r.width).to.equal(STRIP_RANGE_MIN_PX);
+  });
+
+  it("joins ranges that overlap into one stretch, in order", () => {
+    const out = stripRanges(
+      [range("b", -699, -600), range("a", -1099, -1000), range("c", -1049, -950)],
+      STRIP,
+    );
+    expect(out).to.deep.equal([
+      { x: 200, width: 75 },
+      { x: 400, width: 50 },
+    ]);
+  });
+
+  it("is cut to the strip and the drawing limits", () => {
+    const wide: Strip = { extent: [-4999, 2500], width: 750 };
+    const [r] = stripRanges([range("flint", -5199, -4899)], wide);
+    expect(r.x).to.equal(0);
+    expect(r.width).to.be.closeTo((101 * 750) / 7499, 1e-9);
+    expect(stripRanges([range("far", -6999, -5999)], wide)).to.deep.equal([]);
   });
 });

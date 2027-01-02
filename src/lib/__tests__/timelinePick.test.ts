@@ -590,3 +590,30 @@ describe("spotEventFields", () => {
     });
   });
 });
+
+describe("a Date that is a range on the picked Lane (ADR 0036)", () => {
+  const jacob = doc("jacob");
+  const bethel = doc("bethel", "place");
+  const rangeRow = (name: string, y: number, last: number): DatedProperty => ({
+    doc: jacob,
+    name,
+    text: "range",
+    date: { year: y, month: null, day: null, certainty: "exact", last_year: last },
+    precision: "year",
+  });
+  const px = (y: number) => y + 2000;
+
+  it("keeps the Place of a Birth given as a range, at the bar's start", () => {
+    const [lane] = buildLanes([rangeRow("born", -1899, -1850)], [], "Events", (n) => (n === "born" ? "Born" : n));
+    const items = pickedLabelItems(placeMarks(lane.marks, px, 1000), { born: bethel }, [0, 1000]);
+    expect(items.map((i) => [i.text, i.x, i.place ?? null])).to.deep.equal([
+      ["Born", 101, null],
+      ["bethel", 101, "bethel"],
+    ]);
+  });
+
+  it("gives the Subject's years to the end of the range's last year", () => {
+    const [lane] = buildLanes([rangeRow("born", -1899, -1850)], [], "Events");
+    expect(laneYears(lane)).to.deep.equal([-1899, -1849]);
+  });
+});
