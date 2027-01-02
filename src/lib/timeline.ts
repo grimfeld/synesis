@@ -34,6 +34,17 @@ export interface Mark {
    */
   rangeEnd?: number;
   /**
+   * On a Span whose start is a range (spec #658): where that range ends, the
+   * end of its last year. Its years from `from` to here are unsure, hatched
+   * (`spanParts`).
+   */
+  startRangeEnd?: number;
+  /**
+   * On a Span whose end is a range: where that range begins, its first year.
+   * Its years from here to `to`, the end of its last year, are unsure, hatched.
+   */
+  endRangeStart?: number;
+  /**
    * A span with no end yet: a Place with `start` and no `end`, a city still
    * standing. `to` stays null so the extent is not stretched to some year;
    * the bar runs to the plot's right edge instead (`placeMarks`).
@@ -114,6 +125,58 @@ export function rangeBar(
 ): [number, number] {
   const a = x(m.from);
   return [a, Math.max(x(m.rangeEnd), a + RANGE_MIN_PX)];
+}
+
+/** One stretch of a Span's bar in plot x: solid over sure years, hatched over a range's. */
+export interface BarPart {
+  x: number;
+  x2: number;
+  hatched: boolean;
+}
+
+/**
+ * The parts of a Span's bar whose start or end is a range (spec #658), left
+ * to right in plot x; null when neither end is one and the bar is drawn as
+ * ever. A range end's years are hatched, the sure years between solid. When
+ * no year is sure (the ranges overlap or touch, or an exact end falls within
+ * the start's range) the whole bar is one hatched part.
+ *
+ * Laid out from the start: a hatched part is never thinner than
+ * `RANGE_MIN_PX`, as a range on its own, and the solid part of sure years
+ * never thinner than `MIN_CORE_PX`, so zoomed out the bar grows to the right
+ * rather than hide either. `right` is the plot's right edge, where a Span
+ * that runs on ends.
+ */
+export function spanParts(
+  m: Pick<Mark, "from" | "to" | "runsOn" | "startRangeEnd" | "endRangeStart">,
+  x: (year: number) => number,
+  right: number,
+): BarPart[] | null {
+  const { startRangeEnd, endRangeStart } = m;
+  if (startRangeEnd == null && endRangeStart == null) return null;
+  const a = x(m.from);
+  const b = m.runsOn ? right : x(m.to ?? m.from);
+  const sureFrom = startRangeEnd ?? m.from;
+  const sureTo = m.runsOn ? Infinity : (endRangeStart ?? m.to ?? m.from);
+  if (sureFrom >= sureTo) {
+    const end = startRangeEnd == null ? b : Math.max(b, x(startRangeEnd));
+    return [{ x: a, x2: Math.max(end, a + RANGE_MIN_PX), hatched: true }];
+  }
+  const out: BarPart[] = [];
+  let at = a;
+  if (startRangeEnd != null) {
+    const h = Math.max(x(startRangeEnd), a + RANGE_MIN_PX);
+    out.push({ x: a, x2: h, hatched: true });
+    at = h;
+  }
+  if (endRangeStart == null) {
+    out.push({ x: at, x2: Math.max(b, at + MIN_CORE_PX), hatched: false });
+    return out;
+  }
+  const s = Math.max(x(endRangeStart), at + MIN_CORE_PX);
+  out.push({ x: at, x2: s, hatched: false });
+  out.push({ x: s, x2: Math.max(b, s + RANGE_MIN_PX), hatched: true });
+  return out;
 }
 
 /** Where a mark's years end: a Span's end, a range's bar end, else its Date. */
@@ -358,15 +421,18 @@ function closedSpans(
     if (!ta?.date || !tb?.date) continue;
     const da = ta.date;
     const db = tb.date;
+    const startRangeEnd = rangeEndOf(da);
+    const endRangeEnd = rangeEndOf(db);
     out.push({
       key: `${doc.id}:${a}-${b}`,
       doc,
       label: label("span"),
       text: `${ta.text} – ${tb.text}`,
       from: yearOf(da),
-      // Until a Span's range ends get their own look (#658): solid, to the
-      // end of the end's last year.
-      to: rangeEndOf(db) ?? yearOf(db),
+      // A range end runs to the end of its last year, its years hatched.
+      to: endRangeEnd ?? yearOf(db),
+      ...(startRangeEnd == null ? {} : { startRangeEnd }),
+      ...(endRangeEnd == null ? {} : { endRangeStart: yearOf(db) }),
       fromCertainty: da.certainty,
       toCertainty: db.certainty,
       type: doc.type,
@@ -394,6 +460,7 @@ function openSpan(
   const start = named.get(a);
   if (!start?.date || used.has(a) || named.has(b)) return null;
   used.add(a);
+  const startRangeEnd = rangeEndOf(start.date);
   return {
     key: `${doc.id}:${a}-`,
     doc,
@@ -402,6 +469,7 @@ function openSpan(
     from: yearOf(start.date),
     to: null,
     runsOn: true,
+    ...(startRangeEnd == null ? {} : { startRangeEnd }),
     fromCertainty: start.date.certainty,
     // No end is written: the bar runs on to the edge, it does not fade there.
     toCertainty: "exact",
@@ -648,6 +716,8 @@ export interface Placed {
   x2: number | null;
   /** A lone Date that is a range: its bar is hatched, not a Span's solid one. */
   range?: true;
+  /** A Span with a range end: its solid and hatched parts (`spanParts`), ending at `x2`. */
+  parts?: BarPart[];
   /** Label to draw, once collisions are resolved; null when it would overlap. */
   label: string | null;
   /** True when a point sits over a span on its own Lane, and must ride above it. */
@@ -737,6 +807,9 @@ export function placeMarks(
 
 /** A span's bar: to its end, or to `right` when it runs on. */
 function placeSpan(m: Mark, x: (year: number) => number, right: number): Placed {
+  const parts = spanParts(m, x, right);
+  if (parts)
+    return { key: m.key, marks: [m], x: parts[0].x, x2: parts[parts.length - 1].x2, parts, label: m.label };
   return {
     key: m.key,
     marks: [m],
@@ -787,6 +860,8 @@ export interface EventLine {
   x2: number | null;
   /** The band of an Event dated by a range: hatched, like its mark. */
   range?: true;
+  /** The band of an Event whose Span has a range end: in its bar's parts. */
+  parts?: BarPart[];
   /** The Event's certainty at each end: a band fades as its bar does. */
   fromCertainty: Certainty;
   toCertainty: Certainty;
@@ -815,6 +890,7 @@ export function eventLines(
         fromCertainty: m.fromCertainty,
         toCertainty: m.toCertainty,
         ...(p.range ? { range: true as const } : {}),
+        ...(p.parts ? { parts: p.parts } : {}),
       };
       // Culled to the view like the marks: nothing is drawn only to be clipped.
       if ((line.x2 ?? line.x) >= left && line.x <= right) out.push(line);
