@@ -8,6 +8,7 @@
 // `propertyRemovable`).
 import { useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
+import { cn } from "cn";
 import type { DocSummary, PropertyType } from "@/lib/api";
 import { sourceLink } from "@/lib/docPicker";
 import { setField } from "@/lib/frontmatter";
@@ -17,6 +18,7 @@ import { useNames } from "@/lib/useNames";
 import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { SourcePicker, createSource, type SourcePickerHandle } from "./SourcePicker";
+import { usePropertyLayout } from "./propertyLayout";
 
 /**
  * The Properties panel's row for a `source` Property that a place chooses
@@ -101,6 +103,7 @@ function SourceProperty({
   const target = read.state === "empty" ? null : read.target;
   const chosen = read.state === "source" ? read.doc : null;
   const picker = useRef<SourcePickerHandle>(null);
+  const layout = usePropertyLayout();
   const write = (d: DocSummary) => {
     // A Source created this instant is not in the store's list yet.
     const docs = s.docs.some((x) => x.id === d.id) ? s.docs : [...s.docs, d];
@@ -126,7 +129,7 @@ function SourceProperty({
   );
   return (
     <div className="min-w-0 space-y-1">
-      <div className="flex min-w-0 items-center gap-2 text-sm">
+      <div className={cn(layout.row, "min-w-0 text-sm")}>
         {label}
         {locked ? (
           <span data-testid={`property-${name}-value`} className="min-w-0 flex-1 break-words text-xs">

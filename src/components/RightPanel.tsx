@@ -81,6 +81,7 @@ import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
 import { PropertyMenu } from "./PropertyMenu";
 import { SourcePropertyRow } from "./SourceProperty";
+import { StackedLabels, propertyLayout, usePropertyLayout } from "./propertyLayout";
 import { propertyRemovable, sourcePropertyPlace } from "@/lib/sourcePicker";
 import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
@@ -478,6 +479,8 @@ export function Properties({
   const check = checkNewProperty(adding, s.schema.types);
   const newName = nameTyped(check);
   const knownType = check.ok ? check.known : undefined;
+  const stacked = inline === true && columnsBy === "container";
+  const layout = propertyLayout(stacked);
   // Not a component defined inline: that would remount every input on each render.
   // A disabled fieldset turns off every control inside it — inputs, selects,
   // the type menus — so no widget needs to learn about the lock one by one.
@@ -492,8 +495,8 @@ export function Properties({
           : "min-w-0 space-y-1.5"
       }
     >
-      <div className="flex items-center gap-2 text-sm">
-        <span className="w-24 shrink-0 truncate text-xs text-muted-foreground">
+      <div className={cn(layout.row, "text-sm")}>
+        <span className={cn(layout.label, "shrink-0 truncate text-xs text-muted-foreground")}>
           {t.type}
         </span>
         {isScripture ? (
@@ -616,7 +619,8 @@ export function Properties({
       )}
     </fieldset>
   );
-  return inline ? body : <Section title={t.properties}>{body}</Section>;
+  if (!inline) return <Section title={t.properties}>{body}</Section>;
+  return stacked ? <StackedLabels.Provider value>{body}</StackedLabels.Provider> : body;
 }
 
 /** The hint an empty Property field shows, by its type. */
@@ -660,6 +664,7 @@ function PropertyRow({
 }) {
   const s = useStore();
   const t = useT();
+  const layout = usePropertyLayout();
   const sourcePlace = sourcePropertyPlace(docType, name);
   // A Clipping's Source stays: no "Remove property", no Remove (spec #326).
   const removable = propertyRemovable(docType, name);
@@ -736,7 +741,7 @@ function PropertyRow({
   // name, so what to search the vault for is always a hover away.
   const label = (
     <span
-      className="w-24 shrink-0 truncate text-xs text-muted-foreground"
+      className={cn(layout.label, "shrink-0 truncate text-xs text-muted-foreground")}
       title={`${name} · ${t.property_types[propType]}`}
     >
       {propertyLabel(name, t)}
@@ -747,6 +752,7 @@ function PropertyRow({
       name={name}
       propType={propType}
       onRemove={removable ? () => onFmChange(removeField(fm, name)) : undefined}
+      className={layout.label}
     >
       {label}
     </PropertyMenu>
@@ -759,7 +765,7 @@ function PropertyRow({
       data-testid={`property-${name}`}
       data-prop-type={propType}
     >
-      <div className="flex items-center gap-2 text-sm">
+      <div className={cn(layout.row, "text-sm")}>
         {menu}
         {inputType === "checkbox" ? (
           <input
@@ -814,15 +820,16 @@ function PropertyRow({
         )}
       </div>
       {propType === "date" && (
-        // Indented past the label (w-24 + gap-2), under the value it reads.
+        // Indented past the label (w-24 + gap-2), under the value it reads;
+        // not indented where the label is above the value.
         <DatePreview
           text={typed}
           testId={`date-preview-${name}`}
-          className="pl-26"
+          className={layout.pastLabel}
         />
       )}
       {hint && (
-        <p data-testid={`property-hint-${name}`} className="pl-26 text-xs break-words text-muted-foreground">
+        <p data-testid={`property-hint-${name}`} className={cn(layout.pastLabel, "text-xs break-words text-muted-foreground")}>
           {hint}
         </p>
       )}

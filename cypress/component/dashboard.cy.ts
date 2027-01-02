@@ -456,13 +456,19 @@ describe("Document card", () => {
   });
 
   it("shows its Properties' values in a card one column wide", () => {
+    // A Pane near 768px: the grid still has four columns, each narrow.
+    cy.viewport(800, 800);
     makePage("note", "Sleeping disciples", { date: "AD 33" }, "The spirit is willing.\n").then((note) => {
       openWithCards("Narrow study", (page) => ({
         page,
         cards: [card("c1", 0, 0, { w: 1, h: 3, choices: { page: note.id, title: "Sleeping disciples" } })],
       }));
+      cy.get("[data-testid=dashboard-grid]")
+        .should("have.attr", "data-columns", "4")
+        .and(($g) => expect($g[0].getBoundingClientRect().width).to.be.within(640, 760));
       cardEl("c1")
         .find("[data-testid=property-date] input")
+        .should("be.visible")
         .should("have.value", "AD 33")
         .and(($i) => expect($i[0].getBoundingClientRect().width).to.be.greaterThan(60));
     });
