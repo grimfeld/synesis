@@ -4308,17 +4308,18 @@ mod tests {
         // As the first open left it, its id given.
         let text = fs::read_to_string(&file).unwrap();
 
-        // The index as the build before parser version 5 left it: no
-        // `last_year`, and the range stored unread.
+        // The index as the build before ranges (parser version 6) left it:
+        // no `last_year`, and the range stored unread.
         {
             let conn = rusqlite::Connection::open(local.join("index.sqlite")).unwrap();
-            conn.execute_batch(
+            conn.execute_batch(&format!(
                 "DROP TABLE dates;
                  CREATE TABLE dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
                    year INTEGER, month INTEGER, day INTEGER, certainty TEXT, sort_key REAL);
                  INSERT INTO dates(doc_id, name, text) SELECT id, 'born', '1107–1037 BCE' FROM documents;
-                 PRAGMA user_version = 4;",
-            )
+                 PRAGMA user_version = {};",
+                index::PARSER_VERSION - 1
+            ))
             .unwrap();
         }
 
