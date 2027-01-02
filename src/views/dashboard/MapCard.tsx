@@ -326,11 +326,16 @@ function MapCardMap({
   ]);
   const [picture, setPicture] = useState<{ key: string; html: string } | null>(null);
   const fresh = picture?.key === pictureKey ? picture.html : null;
+  // The key of the last picture taken, known at once: the slots' news may render before the picture does.
+  const takenKey = useRef<string | null>(null);
   const [map, setMap] = useState<MlMap | null>(null);
 
+  // In view without a fresh picture, it asks for a turn whenever it is idle:
+  // also once another card is woken after it was woken before its picture was
+  // taken, or while its picture went stale (`want` is nothing while it is live).
   useEffect(() => {
-    if (drawable && inView && !fresh && !paused) mapCardSlots.want(id);
-  }, [drawable, inView, fresh, paused, id]);
+    if (drawable && inView && !fresh && takenKey.current !== pictureKey && !paused && phase === "idle") mapCardSlots.want(id);
+  }, [drawable, inView, fresh, pictureKey, paused, phase, id]);
   useEffect(() => {
     if (!inView || paused) mapCardSlots.sleep(id);
   }, [inView, paused, id]);
@@ -343,6 +348,7 @@ function MapCardMap({
     return whenDrawn(
       map,
       (html) => {
+        takenKey.current = pictureKey;
         setPicture({ key: pictureKey, html });
         mapCardSlots.drawn(id);
       },

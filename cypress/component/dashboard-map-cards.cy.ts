@@ -408,6 +408,31 @@ describe("Map cards on a page", () => {
     });
   });
 
+  it("draws the picture of a card woken before it was taken, once another card is woken", () => {
+    cy.viewport(1280, 900);
+    idsOf("Rome", "Babylon").then((id) => {
+      openWithCards("Woken early", [
+        { ...wideCard("c0", 0, { places: [id.Rome] }), w: 2 },
+        { ...wideCard("c1", 0, { places: [id.Babylon] }), x: 2, w: 2 },
+      ]);
+      // Woken while it draws: it is live before its picture is taken.
+      phaseOf("c0").should("have.attr", "data-phase", "draw");
+      wake("c0");
+      cardEl("c0").find("[data-testid=map-card-still]").should("not.exist");
+      // Another card woken: the first goes back in line and draws its picture.
+      wake("c1");
+      cardEl("c0").find("[data-testid=map-card-still][data-fresh=true] img", { timeout: PICTURE_MS }).should("exist");
+      phaseOf("c0").should("have.attr", "data-phase", "still");
+      // Its picture gone stale while live (the window resized): drawn again once another card is woken.
+      wake("c0");
+      cy.viewport(1000, 900);
+      cy.wait(500);
+      wake("c1");
+      cardEl("c0").find("[data-testid=map-card-still][data-fresh=true] img", { timeout: PICTURE_MS }).should("exist");
+      phaseOf("c0").should("have.attr", "data-phase", "still");
+    });
+  });
+
   it("says a tap moves the map on a touch screen whatever its width, and a click with a mouse", () => {
     cy.viewport(1024, 768);
     idsOf("Rome").then((id) => {
