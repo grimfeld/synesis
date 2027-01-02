@@ -414,6 +414,12 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "history" => ok(history(state, arg(&a, "id")?)?),
         "get_board" => ok(get_board(state, arg(&a, "id")?)?),
         "save_board" => ok(save_board(state, arg(&a, "id")?, arg(&a, "board")?)?),
+        "get_dashboard" => ok(get_dashboard(state, arg(&a, "id")?)?),
+        "save_dashboard" => ok(save_dashboard(
+            state,
+            arg(&a, "id")?,
+            arg(&a, "dashboard")?,
+        )?),
         "export_board" => ok(export_board(
             arg(&a, "path")?,
             arg(&a, "data")?,
@@ -466,6 +472,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "doc_sync" => no_window(cmd),
         "doc_leave" => no_window(cmd),
         "close_other_windows" => no_window(cmd),
+        "close_window" => no_window(cmd),
         "window_flushed" => no_window(cmd),
         "flush_all_windows" => no_window(cmd),
         other => Err(format!("unknown command {other}")),

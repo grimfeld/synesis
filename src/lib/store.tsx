@@ -40,18 +40,22 @@ import { RELOAD_EVERYTHING } from "./query";
 import {
   activePane,
   docView,
-  initialPanes,
-  panesReducer,
-  otherPane,
+  initialTabs,
+  shownTab,
+  tabsReducer,
+  clickHandlers,
   keepLayout,
   readLayout,
-  type ModifierClick,
+  type ClickHandlers,
+  type OpenIn,
   type PaneIndex,
   type DocTab,
-  type PaneAction,
   type PanesState,
+  type TabAction,
+  type TabsState,
   type View,
 } from "./panes";
+import { pruneScroll } from "./paneScroll";
 import type { SectionPath } from "./headings";
 import { flushPending } from "./pending";
 import { createLatest } from "./latest";
@@ -65,7 +69,7 @@ import {
   type TimerState,
 } from "./delivery";
 
-export type { DocTab, View } from "./panes";
+export type { ClickHandlers, DocTab, OpenIn, View } from "./panes";
 export { otherPane } from "./panes";
 
 /** The Map's Border drawing mode: the region Place being drawn, if picked. */
@@ -91,6 +95,8 @@ export type Dialog =
       open?: boolean;
       /** Told the new document's id once it is made: the Map's New Place here shows its pin whatever the filters say. */
       onCreated?: (id: string) => void;
+      /** Where the focus goes when the dialog closes without making anything: the button that opened it. */
+      returnFocus?: HTMLElement | null;
     }
   | { kind: "quick" }
   /**
@@ -167,9 +173,15 @@ interface Store {
   /** The Vault's custom Place kinds (PLAN §27.4); the built-ins ship in `map.ts`. */
   placeKinds: CustomKind[];
   setPlaceKinds: (kinds: CustomKind[]) => Promise<void>;
-  /** The Window's Panes (spec #35). `view`, Back and the split follow `lastUsed`. */
+  /**
+   * The Window's tabs (spec #642), each an arrangement of Panes; one is shown.
+   * Kept on the Device for this Window only, never synced.
+   */
+  tabs: TabsState;
+  /** The Panes of the tab shown (spec #35). `view`, Back and the split follow `lastUsed`. */
   panes: PanesState;
-  dispatchPanes: (a: PaneAction) => void;
+  /** A Pane action goes to the tab shown; `newTab` and `showTab` act on the tabs. */
+  dispatchPanes: (a: TabAction) => void;
   /**
    * Whether two Panes fit side by side right now (spec #35). Never on a
    * phone; set by the Pane layout, which measures the room it has.
@@ -282,15 +294,36 @@ interface Store {
   back: () => void;
   forward: () => void;
   /**
-   * `other`: in the other Pane (Cmd/Ctrl-click, spec #35). `section`: with
-   * that heading scrolled to the top (PLAN §35.2), at the top when it is gone.
+   * `other`: in the other Pane (Cmd/Ctrl-click, spec #35), or where an
+   * `OpenIn` says. `section`: with that heading scrolled to the top (PLAN
+   * §35.2), at the top when it is gone.
    */
-  openDoc: (id: string, other?: boolean, section?: SectionPath) => void;
-  openLink: (target: string, other?: boolean) => Promise<void>;
-  /** A click handler opening `id` (at `section`): in the other Pane on Cmd/Ctrl-click (spec #35). */
-  openDocOnClick: (id: string, section?: SectionPath) => (e: ModifierClick) => void;
-  /** A click handler following a link: in the other Pane on Cmd/Ctrl-click. */
-  openLinkOnClick: (target: string) => (e: ModifierClick) => void;
+  openDoc: (id: string, other?: boolean | OpenIn, section?: SectionPath) => void;
+  openLink: (target: string, other?: boolean | OpenIn) => Promise<void>;
+  /**
+   * Open view `v` here, in the other Pane (in place where two Panes don't
+   * fit), or in a new tab at the end, behind (spec #643; in place where tabs
+   * aren't available).
+   */
+  openIn: (v: View, where: OpenIn) => void;
+  /**
+   * The handlers to spread on something a click opens: `open` is called with
+   * where the click asks for, a plain click here, Cmd/Ctrl-click the other
+   * Pane, a wheel click a new tab behind where tabs are available
+   * (`clickTarget`).
+   */
+  clicks: (open: (where: OpenIn) => void) => ClickHandlers;
+  /** The click handlers of something opening `id` (at `section`): see `clicks`. */
+  openDocClicks: (id: string, section?: SectionPath) => ClickHandlers;
+  /**
+   * The click handlers of a page's button opening view `v` (Show on map, the
+   * local graph…): in the other Pane on Cmd/Ctrl-click, the page staying in
+   * its own (#604); in place on a plain click or where two Panes don't fit; in
+   * a new tab behind on a wheel click. See `clicks`.
+   */
+  openViewClicks: (v: View) => ClickHandlers;
+  /** The click handlers of a link: see `clicks`. */
+  openLinkClicks: (target: string) => ClickHandlers;
   openPassage: (p: PassageInfo) => Promise<void>;
   openScripture: (
     book: number,
@@ -417,8 +450,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [books, setBooks] = useState<BookMeta[]>([]);
   const [tags, setTags] = useState<TagCount[]>([]);
-  const [panes, dispatchPanes] = useReducer(panesReducer, undefined, initialPanes);
+  const [tabs, dispatchPanes] = useReducer(tabsReducer, undefined, initialTabs);
+  const panes = shownTab(tabs);
   const pane = activePane(panes);
+  // A closed tab's Panes keep no scroll behind them.
+  useEffect(() => pruneScroll(tabs), [tabs]);
   const [twoPanesFit, setTwoPanesFit] = useState(false);
   // The Vault whose layout the Panes show: nothing is saved between a reset
   // and the restore, or switching Vaults would wipe the one being left.
@@ -627,13 +663,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [navigate, twoPanesFit],
   );
 
+  const openIn = useCallback(
+    (v: View, where: OpenIn) => {
+      if (where === "other") return openInOther(v);
+      if (where === "newTab" && twoPanesFit) return dispatchPanes({ type: "newTab", view: v, behind: true });
+      navigate(v);
+    },
+    [navigate, openInOther, twoPanesFit],
+  );
+
   const openDoc = useCallback(
-    (id: string, other = false, section?: SectionPath) => (other ? openInOther : navigate)(docView(id, section)),
-    [navigate, openInOther],
+    (id: string, other: boolean | OpenIn = false, section?: SectionPath) =>
+      openIn(docView(id, section), other === true ? "other" : other || "here"),
+    [openIn],
   );
 
   const openLink = useCallback(
-    async (target: string, other = false) => {
+    async (target: string, other: boolean | OpenIn = false) => {
       const d = await api.resolveLink(target);
       if (d) openDoc(d.id, other);
       else setDialog({ kind: "create-link", target });
@@ -903,13 +949,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     keepLayout(vaultRoot, panes);
   }, [panes, vaultRoot]);
 
-  const openDocOnClick = useCallback(
-    (id: string, section?: SectionPath) => (e: ModifierClick) => openDoc(id, otherPane(e), section),
-    [openDoc],
+  const clicks = useCallback((open: (where: OpenIn) => void) => clickHandlers(twoPanesFit, open), [twoPanesFit]);
+  const openDocClicks = useCallback(
+    (id: string, section?: SectionPath) => clicks((where) => openDoc(id, where, section)),
+    [clicks, openDoc],
   );
-  const openLinkOnClick = useCallback(
-    (target: string) => (e: ModifierClick) => void openLink(target, otherPane(e)).catch(console.error),
-    [openLink],
+  const openViewClicks = useCallback((v: View) => clicks((where) => openIn(v, where)), [clicks, openIn]);
+  const openLinkClicks = useCallback(
+    (target: string) => clicks((where) => void openLink(target, where).catch(console.error)),
+    [clicks, openLink],
   );
 
   const docsById = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
@@ -926,6 +974,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     placeKinds,
     setPlaceKinds,
     announceChanged,
+    tabs,
     panes,
     dispatchPanes,
     twoPanesFit,
@@ -968,8 +1017,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     forward,
     openDoc,
     openLink,
-    openDocOnClick,
-    openLinkOnClick,
+    openIn,
+    clicks,
+    openDocClicks,
+    openViewClicks,
+    openLinkClicks,
     openPassage,
     openScripture,
     createDoc,

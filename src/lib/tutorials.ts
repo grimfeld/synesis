@@ -149,6 +149,7 @@ export const FEATURE_TUTORIALS = [
   "boards",
   "split",
   "panes",
+  "tabs",
   "versions",
   "delivery",
   "hubs",
@@ -158,6 +159,7 @@ export const FEATURE_TUTORIALS = [
   "tidy-places",
   "graph",
   "coverage",
+  "dashboards",
   "palette",
   "skins",
   "pairing",
@@ -172,7 +174,8 @@ export function syncTutorialId(method: Method, kind: DeviceKind): string {
 
 /** Where a "?" can stand. The editor and a Hub depend on the page's type. */
 export type TutorialPlace =
-  | { kind: ViewKind | "board" | "welcome" }
+  /** `dashboard`: a Dashboard's own page; `dashboards` is the list of them. */
+  | { kind: ViewKind | "board" | "dashboard" | "welcome" }
   /** The sidebar's Notes and Compositions groups, where Folders are (PLAN §31). */
   | { kind: "sidebar" }
   | { kind: "editor"; type: DocType }
@@ -195,7 +198,7 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
   const list = ((): string[] => {
     switch (place.kind) {
       case "home":
-        return ["capture", "compositions"];
+        return ["capture", "compositions", "tabs"];
       case "library":
         return ["library"];
       case "sidebar":
@@ -214,6 +217,11 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
         return ["coverage", "passages"];
       case "board":
         return ["boards", "split", "delivery"];
+      case "dashboards":
+        return ["dashboards"];
+      // It opens beside another page like any page (spec #614).
+      case "dashboard":
+        return ["dashboards", "panes"];
       case "settings": {
         // The auto-updater is desktop only; phones update through their stores.
         const desktop = deviceKind === "mac" || deviceKind === "windows" || deviceKind === "linux";
@@ -223,14 +231,14 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
       case "welcome":
         return ["pairing", ...syncFor(deviceKind)];
       case "editor": {
-        const writing = ["capture", "passages", "mentions", "linkables", "properties", "pictures", "source-mode", "reading", "panes"];
+        const writing = ["capture", "passages", "mentions", "linkables", "properties", "pictures", "source-mode", "reading", "panes", "tabs"];
         if (place.type === "composition") return ["compositions", "candidates", "boards", "split", "versions", "delivery", ...writing];
         // A Note may be a Source's Study note (spec #244); a Clipping never is.
         if (place.type === "note") return [...writing, "study-note"];
         return writing;
       }
       case "hub": {
-        const base = ["hubs", "mentions", "linkables", "properties", "pictures", "panes"];
+        const base = ["hubs", "mentions", "linkables", "properties", "pictures", "panes", "tabs"];
         if (SCRIPTURE.includes(place.type)) return ["passages", "hubs", "pictures"];
         if (place.type === "source") return ["library", "clippings", "study-note", ...base];
         if (place.type === "place") return ["map", "tidy-places", ...base];

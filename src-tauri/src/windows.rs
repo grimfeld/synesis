@@ -215,6 +215,17 @@ pub async fn close_other_windows(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The macOS menu's Close on a Window's last tab (spec #642, `menu.rs`):
+/// close the calling Window, and only that one, as its close button does. The
+/// close goes through `CloseRequested`, so the main Window still hides to the
+/// tray or quits (`lib.rs`) and a secondary one saves first (`windows.ts`).
+/// Closing from here keeps `core:window:allow-close` out of the page's
+/// permissions.
+#[tauri::command]
+pub fn close_window(window: tauri::Window) -> Result<(), String> {
+    window.close().map_err(err)
+}
+
 /// A Window has saved what was pending, as `flush_all_then` asked.
 #[tauri::command]
 pub fn window_flushed(window: tauri::Window, state: State<WindowState>) -> Result<(), String> {

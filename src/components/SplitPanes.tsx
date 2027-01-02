@@ -120,8 +120,9 @@ export function Divider({
       tabIndex={0}
       data-testid={testid}
       className={cn(
-        "group relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-border outline-none",
-        // A wider invisible grip than the 1px line it draws.
+        "group relative z-[21] w-px shrink-0 cursor-col-resize touch-none bg-border outline-none",
+        // A wider invisible grip than the 1px line it draws, over the view
+        // headers beside it (z-20).
         "before:absolute before:inset-y-0 before:-left-1.5 before:w-3",
         "hover:bg-ring focus-visible:bg-ring",
       )}

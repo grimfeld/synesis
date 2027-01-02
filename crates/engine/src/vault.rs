@@ -3,6 +3,7 @@
 
 use crate::canvas::{self, Canvas};
 use crate::cloud;
+use crate::dashboard::{self, Dashboard};
 use crate::document::{self, DocType, Link, ParsedDoc, TagRef};
 use crate::index::{
     self, Backlink, CandidateList, CoverageCell, DocSummary, Graph, GraphLevel, Index, Linkable,
@@ -26,6 +27,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+mod dashboards;
 mod place_merge;
 pub use place_merge::{
     MergeChange, MergeChoices, MergeConflict, MergeDone, MergeFile, MergeOutcome, MergePreview,
@@ -463,6 +465,17 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
     }
     fs::rename(from, to)?;
     Ok(())
+}
+
+/// The file that belongs to a document of `doc_type` at `path` and goes
+/// wherever it goes: a Composition's Board (ADR 0009), a Dashboard's cards
+/// file (ADR 0035). `None` for any other type.
+fn companion_path(doc_type: DocType, path: &str) -> Option<String> {
+    match doc_type {
+        DocType::Composition => Some(canvas::board_path(path)),
+        DocType::Dashboard => Some(dashboard::cards_path(path)),
+        _ => None,
+    }
 }
 
 /// Files an operating system leaves in a folder by itself. They never make a
@@ -1102,8 +1115,17 @@ impl Vault {
         if let Some(Err(e)) = self.sync.as_mut().map(Sync::commit_imported) {
             first_err.get_or_insert(e);
         }
-        let (docs, err) = self.index_landed(landed);
+        let (mut docs, err) = self.index_landed(landed);
         self.merging = false;
+        // A Dashboard's cards ride in its page's document, changed or not by
+        // the page's text (ADR 0035).
+        match self.land_cards(id) {
+            Ok(Some(page)) => docs.push(page),
+            Ok(None) => {}
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
         for d in docs {
             if !changed.iter().any(|o: &DocSummary| o.id == d.id) {
                 changed.push(d);
@@ -1189,6 +1211,18 @@ impl Vault {
         let current = known.and_then(|k| k.indexed);
         if c.deleted {
             if let Some(d) = current {
+                // A Dashboard's cards file goes with its page, on every
+                // Device (ADR 0035). A Composition's Board is left where it
+                // is on a delete from another Device, as it always was:
+                // changing that is outside the Dashboard's scope.
+                let companion = companion_path(d.doc_type, &d.path)
+                    .filter(|_| d.doc_type != DocType::Composition);
+                if let Some(rel) = companion {
+                    let abs = self.abs(&rel)?;
+                    if abs.exists() && fs::remove_file(abs).is_err() {
+                        return Ok(Landing::Wait);
+                    }
+                }
                 let p = self.abs(&d.path)?;
                 if p.exists() && fs::remove_file(p).is_err() {
                     return Ok(Landing::Wait);
@@ -1215,9 +1249,10 @@ impl Vault {
         {
             return Ok(Landing::Done);
         }
-        // The file is read where it is, then moved with its Board, then
-        // written: a move that fails leaves everything as it was. Other
-        // Boards' cards for it follow once it is indexed at the new path.
+        // The file is read where it is, then moved with its companion (a
+        // Board, a Dashboard's cards), then written: a move that fails
+        // leaves everything as it was. Other Boards' cards for it follow
+        // once it is indexed at the new path.
         //
         // A path another document holds here is never written over: the
         // text is merged where the document already is, or, with no file
@@ -1230,15 +1265,16 @@ impl Vault {
         let old_on_disk = moved_from
             .as_deref()
             .filter(|p| self.abs(p).is_ok_and(|a| a.exists()));
-        // So is a path whose name the disk cannot hold, for the file or its Board.
-        let board = current
-            .as_ref()
-            .filter(|d| d.doc_type == DocType::Composition)
-            .filter(|d| self.root.join(canvas::board_path(&d.path)).exists())
-            .map(|_| canvas::board_path(&rel));
+        // So is a path whose name the disk cannot hold, for the file or the
+        // file that travels with it (a Board, a Dashboard's cards).
+        let companion = current.as_ref().and_then(|d| {
+            companion_path(d.doc_type, &d.path)
+                .filter(|c| self.root.join(c).exists())
+                .and_then(|_| companion_path(d.doc_type, &rel))
+        });
         let held = rel_abs.is_none()
             || self.disk_refuses(&rel)
-            || board.is_some_and(|b| self.disk_refuses(&b))
+            || companion.is_some_and(|c| self.disk_refuses(&c))
             || self.held_by_other(&c.id, &rel)?;
         let here = match (old_on_disk, held) {
             (Some(old), _) => old.to_string(),
@@ -1405,6 +1441,7 @@ impl Vault {
             changed.extend(self.apply_remote_if_it_can());
         }
         self.index_boards()?;
+        self.pair_dashboards()?;
         if let Some(sync) = self.sync.as_mut() {
             sync.flush_unsaved();
         }
@@ -2555,8 +2592,11 @@ impl Vault {
             } else {
                 format!("{folder}/{name}.md")
             };
+            // Nor beside a cards file left by a page renamed elsewhere: it
+            // would pair with the wrong page.
             if keep.is_some_and(|k| k.to_lowercase() == rel.to_lowercase())
                 || !cloud::occupied(&self.abs(&rel)?)
+                    && !cloud::occupied(&self.abs(&dashboard::cards_path(&rel))?)
             {
                 return Ok(rel);
             }
@@ -2674,6 +2714,11 @@ impl Vault {
             &templates::new_document(&id, doc_type, &fields, body),
         )?;
         self.index_file(&rel)?;
+        // A Dashboard's cards file is made with it, holding its page's id
+        // from the start (ADR 0035).
+        if doc_type == DocType::Dashboard {
+            self.write_dashboard(&id, &Dashboard::for_page(&id))?;
+        }
         self.read(&id)
     }
 
@@ -2969,40 +3014,38 @@ impl Vault {
         Ok(())
     }
 
-    /// Move the `.md` and a Composition's Board, each only if still at `from`:
-    /// one that stopped halfway can be made again. Returns whether any moved.
+    /// Move the `.md` and its companion (a Composition's Board, a
+    /// Dashboard's cards file), each only if still at `from`: one that
+    /// stopped halfway can be made again. Returns whether any moved.
     fn move_files(&self, id: &str, from: &str, to: &str, origin: Origin) -> Result<bool> {
         let (old_md, new_md) = (self.abs(from)?, self.abs(to)?);
-        let (old_board, new_board) = (
-            self.abs(&canvas::board_path(from))?,
-            self.abs(&canvas::board_path(to))?,
-        );
+        let doc_type = self.index.get(id)?.map(|d| d.doc_type);
         if self.held_by_other(id, to)? {
             return Err(Error::Invalid(format!(
                 "{to} already holds another document"
             )));
         }
-        // Only a Composition has a Board (ADR 0009): a `.canvas` beside a
-        // Note is the user's own Obsidian canvas and stays where it is.
-        let has_board = self
-            .index
-            .get(id)?
-            .is_some_and(|d| d.doc_type == DocType::Composition);
-        // A rename that only changes case names one file twice on a
-        // case-insensitive disk, so the Board "already there" is itself.
-        let same_board = same_file(&old_board, &new_board);
         let mut moved = false;
         if old_md.exists() {
             move_file(&old_md, &new_md)?;
             moved = true;
         }
-        // A Board already at `to` that came from elsewhere (another
-        // Device's provider got there first) is kept; a move made here
-        // carries the Board as `rename` always has.
-        let board_free = origin == Origin::Here || same_board || !new_board.exists();
-        if has_board && old_board.exists() && board_free {
-            move_file(&old_board, &new_board)?;
-            moved = true;
+        // Only a Composition has a Board (ADR 0009) and only a Dashboard a
+        // cards file (ADR 0035): a `.canvas` beside a Note is the user's own
+        // Obsidian canvas and stays where it is.
+        let companions = doc_type.and_then(|t| companion_path(t, from).zip(companion_path(t, to)));
+        if let Some((old, new)) = companions {
+            let (old, new) = (self.abs(&old)?, self.abs(&new)?);
+            // A rename that only changes case names one file twice on a
+            // case-insensitive disk, so the companion "already there" is
+            // itself. One already at `to` that came from elsewhere (another
+            // Device's provider got there first) is kept; a move made here
+            // carries it as `rename` always has.
+            let free = origin == Origin::Here || same_file(&old, &new) || !new.exists();
+            if old.exists() && free {
+                move_file(&old, &new)?;
+                moved = true;
+            }
         }
         Ok(moved)
     }
@@ -3114,14 +3157,15 @@ impl Vault {
         if p.exists() {
             fs::remove_file(p)?;
         }
-        // The Board belongs to the Composition, so it goes too. Nodes on
-        // *other* Boards that pointed here are left alone and render as
-        // missing: never silently remove what the user placed (PLAN §17.13).
-        // A `.canvas` beside any other document is the user's own.
-        if summary.doc_type == DocType::Composition {
-            let board = self.abs(&canvas::board_path(&summary.path))?;
-            if board.exists() {
-                fs::remove_file(board)?;
+        // The Board belongs to the Composition and the cards file to the
+        // Dashboard, so each goes too. Nodes on *other* Boards that pointed
+        // here are left alone and render as missing: never silently remove
+        // what the user placed (PLAN §17.13). A `.canvas` beside any other
+        // document is the user's own.
+        if let Some(rel) = companion_path(summary.doc_type, &summary.path) {
+            let companion = self.abs(&rel)?;
+            if companion.exists() {
+                fs::remove_file(companion)?;
             }
         }
         if let Some(sync) = self.sync.as_mut() {
@@ -3378,9 +3422,12 @@ impl Vault {
     /// paths `leave` removes. `.bible-study/` is not listed: it is removed whole.
     fn owned_files(&self) -> Result<Vec<PathBuf>> {
         let mut rels = self.index.all_paths()?;
-        for comp in self.index.list(Some(DocType::Composition))? {
-            rels.push(canvas::board_path(&comp.path));
-        }
+        rels.extend(
+            self.index
+                .list(None)?
+                .into_iter()
+                .filter_map(|d| companion_path(d.doc_type, &d.path)),
+        );
         rels.extend(
             self.bordered_places()?
                 .into_iter()

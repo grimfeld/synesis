@@ -10,7 +10,9 @@ import { mapSettled, openClusterList, revealPin, withoutWebGL2 } from "../suppor
 import { emptyLand, holdOnMap } from "../support/mapPoint";
 import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } from "../support/timeline";
 import { en } from "../../src/i18n/en";
+import { VIEW_KINDS } from "../../src/lib/views";
 import { fr } from "../../src/i18n/fr";
+import { VAULT } from "../support/engine";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -28,6 +30,21 @@ const fillsWidth = (inner: string, outer: string) =>
       expect(i.width, "takes the width").to.be.greaterThan(o.width * 0.85);
     });
   });
+
+/**
+ * Every control in `header` ends inside it. A Pane does not clip its header:
+ * a control pushed past its end would slide under the other Pane.
+ */
+function expectControlsInside(header: HTMLElement, controls = "button, h1") {
+  const box = header.getBoundingClientRect();
+  for (const el of header.querySelectorAll(controls)) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0) continue;
+    const name = el.getAttribute("aria-label") ?? el.textContent;
+    expect(r.left, `${name} starts inside its header`).to.be.gte(box.left - 1);
+    expect(r.right, `${name} inside its header`).to.be.lte(box.right + 1);
+  }
+}
 
 /**
  * Type `[[Ge` into the capture box's editor and check the autocomplete popup
@@ -80,6 +97,60 @@ describe("Locale layout", () => {
         cy.get("[data-testid=settings-sync]").scrollIntoView().should("be.visible");
         expectNoOverflow();
       });
+
+      // A Dashboard's page (spec #614): its title beside Edit, long Tags, its
+      // introduction in and out of Edit, and the word that its cards file
+      // cannot be read, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Acts of the Apostles, from Jerusalem to Rome, journey by journey";
+          cy.bridge<{ summary: { path: string } }>("create_document", {
+            docType: "dashboard",
+            title,
+            fields: { tags: ["missionary-journeys-of-the-apostle-paul", "early-congregation"] },
+            body: "What the congregation lived through, from Pentecost to Paul's house arrest in Rome (Acts 2:1–28:31).\n",
+          }).then(({ summary }) =>
+            cy.task("file:write", { path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`, text: "{" }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-intro]").should("be.visible");
+          cy.get("[data-testid=dashboard-cards-unreadable]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=dashboard-intro] .cm-content").should("have.attr", "contenteditable", "true");
+          expectNoOverflow();
+        });
+      }
+
+      // The Dashboards list (spec #614): long titles, and with none, the
+      // sentence saying so and New Dashboard, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Dashboards list inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.bridge("create_document", {
+            docType: "dashboard",
+            title: "Paul's missionary journeys, from Antioch to Rome, with every congregation he visited",
+            fields: {},
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-dashboards]").click();
+          cy.get("[data-testid=dashboards-row]").should("have.length", 2);
+          cy.get("[data-testid=dashboards-new]").should("be.visible");
+          expectNoOverflow();
+          cy.query<{ id: string }[]>({ kind: "list", docType: "dashboard" }).then((docs) => {
+            for (const d of docs) cy.bridge("delete_document", { id: d.id });
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-dashboards]").click();
+          cy.get("[data-testid=dashboards-empty]").should("be.visible");
+          cy.get("[data-testid=dashboards-new]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
 
       // The Copernicus licence (Article 6) asks for its notice word for word and
       // a sentence on its organisations' liability in the legal notice: About
@@ -407,12 +478,12 @@ describe("Locale layout", () => {
       });
 
       // "4273 av. n. è. – 348 de n. è. · 4 620 ans" over the Overview strip,
-      // with Back among the header's buttons and the note on the Dates
+      // with Back and Undo zoom or move among the header's buttons and the note on the Dates
       // outside the limits, at 390px and 320px: the strip keeps the full
       // width with fewer years, none of them overlapping, and the header's
       // buttons stay on one row inside the screen.
       for (const width of [390, 320]) {
-        it(`keeps the Overview strip, the written range and Back inside a ${width}px phone`, () => {
+        it(`keeps the Overview strip, the written range and both Backs inside a ${width}px phone`, () => {
           // Fresh Vault: a Date past the limits, so the note shows too.
           cy.bridge("create_document", { docType: "character", title: "Methuselah", fields: { born: "9000 BCE" } });
           cy.viewport(width, 700);
@@ -440,8 +511,9 @@ describe("Locale layout", () => {
             for (let i = 1; i < boxes.length; i++)
               expect(boxes[i].left, "axis years apart").to.be.greaterThan(boxes[i - 1].right);
           });
-          cy.get("[data-testid=tl-back]").should("be.visible");
-          cy.get("[data-testid=tl-back]").closest("header").find("button:visible").should(($bs) => {
+          cy.get("[data-testid=tl-undo]").should("be.visible");
+          cy.get("[data-testid=view-back]").should("be.visible");
+          cy.get("[data-testid=tl-undo]").closest("header").find("button:visible").should(($bs) => {
             const tops = new Set([...$bs].map((b) => Math.round(b.getBoundingClientRect().top)));
             expect(tops.size, "header buttons on one row").to.equal(1);
             for (const b of $bs) expect(b.getBoundingClientRect().right, "header button right").to.be.lte(width);
@@ -456,6 +528,190 @@ describe("Locale layout", () => {
           expectNoOverflow();
         });
       }
+
+      // Back on every view's header (spec #580): on a phone the view's icon
+      // and the separator leave and Forward is not shown, so Back fits
+      // beside every control the header had, "Chronologie" and "Arbre
+      // généalogique" cut short rather than pushing a button off the row.
+      for (const width of [390, 320]) {
+        it(`keeps every view's header, Back among its buttons, inside a ${width}px phone`, () => {
+          cy.viewport(width, 700);
+          cy.openApp();
+          for (const kind of VIEW_KINDS) {
+            cy.get("[data-sidebar=trigger]").first().click();
+            cy.get(`[data-testid=nav-${kind}]`).click();
+            cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+            cy.get("[data-testid=view-back]").should("be.visible");
+            cy.get("[data-testid=view-forward]").should("not.exist");
+            cy.get("[data-testid=view-back]").closest("header").should(($h) => {
+              const header = $h[0].getBoundingClientRect();
+              expect(header.right, `${kind}: header right`).to.be.lte(width);
+              expect($h[0].scrollWidth, `${kind}: header inside its box`).to.be.lte($h[0].clientWidth + 1);
+              const buttons = [...$h[0].querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0);
+              // The Graph's and the Family tree's headers wrap on purpose; the others keep one row.
+              if (getComputedStyle($h[0]).flexWrap === "nowrap")
+                for (const b of buttons) {
+                  const r = b.getBoundingClientRect();
+                  expect(r.top, `${kind}: ${b.getAttribute("aria-label") ?? b.textContent} on the header's row`).to.be.gte(header.top - 1);
+                  expect(r.bottom, `${kind}: ${b.getAttribute("aria-label") ?? b.textContent} on the header's row`).to.be.lte(header.bottom + 1);
+                }
+              for (const b of buttons) expect(b.getBoundingClientRect().right, `${kind}: ${b.getAttribute("aria-label") ?? b.textContent} right`).to.be.lte(width);
+            });
+            expectNoOverflow();
+          }
+        });
+      }
+
+      // Two Panes on a landscape tablet, each a whole-pane view with Back and
+      // Forward beside its controls: the Timeline's and the Map's headers,
+      // the fullest, stay inside their half.
+      it("keeps the Timeline's and the Map's headers inside two Panes on a tablet", () => {
+        cy.viewport(1024, 768);
+        cy.openApp();
+        cy.openDoc("Endurance in trials");
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+        cy.get("[data-testid=nav-map]").click();
+        cy.get("[data-testid=pane][data-pane=1] [data-testid=map]").should("exist");
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=doc-title]").click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=timeline]").should("exist");
+        cy.get("[data-testid=view-forward]").should("have.length", 2);
+        // A Pane does not clip its header: a control pushed past its end would
+        // slide under the other Pane, so each header must hold its controls.
+        cy.get("[data-testid=view-back]").each(($b) => cy.wrap($b.closest("header")).should(($h) => expectControlsInside($h[0])));
+        expectNoOverflow();
+        // The layout is kept per Device: leave one Pane for the next test.
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
+      // Two Panes near their narrowest (MIN_PANE, 320px each): a 900px window
+      // with the sidebar open. The Timeline's and the Map's headers give way
+      // by their own width, every button inside and the title still shown.
+      it("keeps the Timeline's and the Map's headers inside two Panes at their narrowest", () => {
+        cy.viewport(900, 768);
+        cy.openApp();
+        cy.get("[data-slot=sidebar]").should("have.attr", "data-state", "expanded");
+        cy.openDoc("Endurance in trials");
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+        cy.get("[data-testid=pane]").each(($p) => expect($p[0].getBoundingClientRect().width, "a Pane near its narrowest").to.be.lessThan(340));
+        const both = (kind: "timeline" | "map") => {
+          for (const i of [1, 0]) {
+            // A click in the Pane's title makes it the Pane in use.
+            cy.get(`[data-testid=pane][data-pane=${i}]`).find("[data-testid=doc-title], header h1").first().click();
+            cy.get(`[data-testid=pane][data-pane=${i}]`).should("have.attr", "data-last-used", "true");
+            cy.get(`[data-testid=nav-${kind}]`).click();
+            cy.get(`[data-testid=pane][data-pane=${i}] [data-testid=${kind}]`).should("exist");
+          }
+          cy.get("[data-testid=view-forward]").should("have.length", 2);
+          cy.get("[data-testid=view-back]").each(($b) =>
+            cy.wrap($b.closest("header")).should(($h) => {
+              expectControlsInside($h[0]);
+              expect($h[0].querySelector("h1")!.getBoundingClientRect().width, `${kind}: the title shown`).to.be.greaterThan(0);
+            }),
+          );
+          expectNoOverflow();
+        };
+        both("timeline");
+        both("map");
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
+      // Open in other Pane from the Map's header (spec #580): two Maps side
+      // by side on a desktop window, each wide enough for its search box,
+      // keep the Pane's own buttons inside their header.
+      it("keeps the Map's header, Open in other Pane and Close Pane among its buttons, inside each of two Panes", () => {
+        cy.viewport(1400, 900);
+        cy.openApp();
+        cy.get("[data-testid=nav-map]").click();
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
+        cy.get("[data-testid=pane][data-pane=1] [data-testid=map]").should("exist");
+        cy.get("[data-testid=map-search]").should("have.length", 2);
+        cy.get("[data-testid=pane] header")
+          .should("have.length", 2)
+          .each(($h) => cy.wrap($h).should(($h) => expectControlsInside($h[0], "button, h1, input")));
+        expectNoOverflow();
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
+      // The Map's and the Coverage's hints are cut short, not dropped onto a
+      // row of their own, where a Pane's header may wrap (spec #580).
+      it("keeps the Map's and the Coverage's headers on one row inside two wide Panes", () => {
+        cy.viewport(1440, 900);
+        cy.openApp();
+        cy.get("[data-testid=nav-map]").click();
+        cy.get("[data-testid=pane][data-pane=0] [data-testid=pane-open-other]").click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+        const oneRow = (kind: string) =>
+          cy
+            .get("[data-testid=pane] [data-testid=view-back]")
+            .should("have.length", 2)
+            .each(($b) =>
+              cy.wrap($b.closest("header")).should(($h) => {
+                expect($h[0].getBoundingClientRect().height, `${kind}: one row`).to.equal(48);
+                expectControlsInside($h[0], "button, h1, input");
+              }),
+            );
+        cy.get("[data-testid=map-search]").should("have.length", 2);
+        oneRow("map");
+        for (const i of [1, 0]) {
+          cy.get(`[data-testid=pane][data-pane=${i}] header h1`).click();
+          cy.get(`[data-testid=pane][data-pane=${i}]`).should("have.attr", "data-last-used", "true");
+          cy.get("[data-testid=nav-coverage]").click();
+          cy.get(`[data-testid=pane][data-pane=${i}] [data-testid=coverage-book]`).should("exist");
+        }
+        oneRow("coverage");
+        expectNoOverflow();
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
+      // Tabs (spec #642): with many tabs and a two-Pane one named after both
+      // its pages, each title is cut with an ellipsis, the row scrolls, the +
+      // stays at hand, and every tab can be reached.
+      it("keeps many tabs with long titles inside their row, every tab reachable", () => {
+        cy.viewport(1400, 800);
+        cy.openApp();
+        cy.openDoc("Endurance in trials");
+        cy.get("[data-testid=nav-family-tree]").click({ ctrlKey: true });
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+        cy.get("[data-testid=sidebar-new-tab]").click();
+        for (let n = 0; n < 12; n++) cy.get("[data-testid=tab-new]").click();
+        cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 14);
+        cy.get("[data-testid=tab-row]").should(($r) => expect($r[0].scrollWidth, "the row scrolls").to.be.greaterThan($r[0].clientWidth));
+        /** `selector` lies inside `box`'s visible part, give or take a pixel. */
+        const inside = (selector: string, box: string) =>
+          cy.get(box).then(($b) =>
+            cy.get(selector).should(($e) => {
+              const b = $b[0].getBoundingClientRect();
+              const e = $e[0].getBoundingClientRect();
+              expect(e.left, `${selector} starts inside`).to.be.gte(b.left - 1);
+              expect(e.right, `${selector} ends inside`).to.be.lte(b.right + 1);
+            }),
+          );
+        inside("[data-testid=tab-new]", "[data-testid=panes]");
+        inside("[data-testid=tab][data-tab=13]", "[data-testid=tab-row]");
+        cy.get("[data-testid=tab][data-tab=13]").type("{home}");
+        cy.get("[data-testid=tab][data-tab=0]").should("have.focus").and("have.attr", "aria-selected", "true");
+        inside("[data-testid=tab][data-tab=0]", "[data-testid=tab-row]");
+        // The two-Pane tab holds both titles, each inside the tab.
+        cy.get("[data-testid=tab][data-tab=0] span.truncate").should(($ts) => {
+          expect($ts, "both titles").to.have.length(2);
+          const tab = $ts[0].closest("[data-testid=tab]")!.getBoundingClientRect();
+          for (const t of $ts) {
+            const r = t.getBoundingClientRect();
+            expect(r.left, "a title starts inside its tab").to.be.gte(tab.left - 1);
+            expect(r.right, "a title ends inside its tab").to.be.lte(tab.right + 1);
+          }
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
 
       // The search's list (PLAN §53): "Aucune Date que la Chronologie puisse
       // montrer…" and "N'afficher que les résultats pour…" wrap inside it.

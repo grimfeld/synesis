@@ -4,8 +4,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
   CalendarPlus,
   ChevronDown,
@@ -70,7 +68,7 @@ import { lifePlaceDates, lifePlacesInProperties, type LifeDate } from "@/lib/tie
 import { useNames } from "@/lib/useNames";
 import { sitesInProperties } from "@/lib/placeSites";
 import { usePlaceSites } from "@/lib/usePlaceSites";
-import { formatShortcut, shortcut } from "@/lib/keys";
+import { shortcut } from "@/lib/keys";
 import {
   ancestorsOf,
   childKindFor,
@@ -128,6 +126,7 @@ import { PlaceLinkSection } from "@/components/PlaceLinkSection";
 import { PlaceVerses } from "@/components/PlaceVerses";
 import { PossibleSites } from "@/components/PossibleSites";
 import { IconButton } from "@/components/IconButton";
+import { HistoryButtons } from "@/components/HistoryButtons";
 import { FieldError, PanelTitle } from "@/components/Field";
 import {
   Backlinks,
@@ -333,22 +332,7 @@ export function HubView({ id }: { id: string }) {
           orientation="vertical"
           className="mx-1 data-vertical:h-4 data-vertical:self-center max-md:hidden"
         />
-        <IconButton
-          label={t.back}
-          shortcut={formatShortcut("Alt+ArrowLeft").join(" ")}
-          disabled={!s.canBack}
-          onClick={s.back}
-        >
-          <ArrowLeft />
-        </IconButton>
-        <IconButton
-          label={t.forward}
-          shortcut={formatShortcut("Alt+ArrowRight").join(" ")}
-          disabled={!s.canForward}
-          onClick={s.forward}
-        >
-          <ArrowRight />
-        </IconButton>
+        <HistoryButtons testid="hub" />
         <TypeDot type={type} className="mx-1.5 max-md:hidden" />
         <span
           className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
@@ -410,7 +394,7 @@ export function HubView({ id }: { id: string }) {
           label={t.local_graph}
           data-testid="open-local-graph"
           className="hidden md:inline-flex"
-          onClick={() => s.navigate({ kind: "graph", focus: sum.id })}
+          {...s.openViewClicks({ kind: "graph", focus: sum.id })}
         >
           <Waypoints />
         </IconButton>
@@ -791,7 +775,7 @@ function HubHeader({
           data-testid="hub-map"
           type="button"
           className="group relative h-40 w-full overflow-hidden rounded-xl border md:w-56"
-          onClick={() => s.navigate({ kind: "map", show: { place: doc.summary.id } })}
+          {...s.openViewClicks({ kind: "map", show: { place: doc.summary.id } })}
           title={t.show_on_map}
         >
           <MiniMap lat={doc.summary.lat!} lon={doc.summary.lon!} kind={placeKind} />
@@ -1018,7 +1002,7 @@ function SourceBreadcrumb({
             type="button"
             data-testid="breadcrumb-step"
             className="min-w-0 truncate underline-offset-4 hover:text-foreground hover:underline"
-            onClick={s.openDocOnClick(a.id)}
+            {...s.openDocClicks(a.id)}
           >
             {a.title}
           </button>
@@ -1301,6 +1285,7 @@ const HUB_SECTIONS: Record<
   note: null,
   clipping: null,
   composition: null,
+  dashboard: null,
   other: null,
 };
 
@@ -1338,7 +1323,7 @@ function ShowOnMapButton({ place }: { place: string }) {
       variant="outline"
       data-testid="event-show-on-map"
       className="h-auto min-h-7 max-w-full text-left whitespace-normal"
-      onClick={() => s.navigate({ kind: "map", show: { place } })}
+      {...s.openViewClicks({ kind: "map", show: { place } })}
     >
       <MapPin />
       {t.show_on_map}
@@ -1369,9 +1354,9 @@ function ScripturePlacesButton({ sum }: { sum: DocSummary }) {
       data-testid="hub-places-map"
       aria-disabled={!places}
       className={cn(!places && "opacity-50")}
-      onClick={() => {
-        if (places) s.navigate({ kind: "map", places });
-      }}
+      {...s.clicks((where) => {
+        if (places) s.openIn({ kind: "map", places }, where);
+      })}
     >
       <MapPin />
     </IconButton>
@@ -1537,7 +1522,7 @@ function JourneySection({
                 <button
                   type="button"
                   className="block max-w-full truncate text-left text-sm hover:underline underline-offset-2"
-                  onClick={s.openLinkOnClick(linkTarget(stop.target))}
+                  {...s.openLinkClicks(linkTarget(stop.target))}
                 >
                   {stop.doc?.title ?? linkTarget(stop.target)}
                 </button>
@@ -1591,7 +1576,7 @@ function JourneySection({
         data-testid="journey-show-on-map"
         // The Map follows it (spec #544): draws and fits the route, and opens
         // the panel; closing that puts the Map's filters back as they were.
-        onClick={() => s.navigate({ kind: "map", show: { journey: id } })}
+        {...s.openViewClicks({ kind: "map", show: { journey: id } })}
       >
         <MapPin />
         {t.show_on_map}
@@ -1897,7 +1882,7 @@ function BorderSection({ doc }: { doc: DocumentPayload }) {
             variant="outline"
             className="h-auto min-h-8"
             data-testid="hub-border-show"
-            onClick={() => s.navigate({ kind: "map", show: { place: id } })}
+            {...s.openViewClicks({ kind: "map", show: { place: id } })}
           >
             <MapPin />
             {t.show_on_map}
@@ -2731,7 +2716,7 @@ function SourceSection({ doc }: { doc: DocumentPayload }) {
                   type="button"
                   data-testid="hub-clipping"
                   className="flex w-full min-w-0 gap-3 rounded-md border px-3 py-2 text-left transition-colors hover:bg-accent"
-                  onClick={s.openDocOnClick(e.doc.id)}
+                  {...s.openDocClicks(e.doc.id)}
                 >
                   <span
                     data-testid="hub-clipping-locator"
@@ -2759,7 +2744,7 @@ function SourceSection({ doc }: { doc: DocumentPayload }) {
                 <button
                   type="button"
                   className="mb-1 flex items-center gap-2 text-sm font-medium hover:underline underline-offset-4"
-                  onClick={s.openDocOnClick(g.source.id)}
+                  {...s.openDocClicks(g.source.id)}
                 >
                   <TypeDot type="source" />
                   {g.source.title}
@@ -2772,7 +2757,7 @@ function SourceSection({ doc }: { doc: DocumentPayload }) {
                       type="button"
                       data-testid="hub-trail-entry"
                       className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent"
-                      onClick={s.openDocOnClick(e.doc.id)}
+                      {...s.openDocClicks(e.doc.id)}
                     >
                       <span
                         data-testid="hub-trail-locator"
@@ -2913,7 +2898,7 @@ function MentionList({ items }: { items: Backlink[] }) {
             <button
               type="button"
               className="w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-              onClick={s.openDocOnClick(g.first.doc.id)}
+              {...s.openDocClicks(g.first.doc.id)}
             >
               <div className="flex items-center gap-2 text-sm">
                 <TypeDot type={g.first.doc.type} />

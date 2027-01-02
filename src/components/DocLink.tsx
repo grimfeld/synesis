@@ -17,6 +17,7 @@ export const TYPE_BG: Record<DocType, string> = {
   concept: "bg-type-concept",
   event: "bg-type-event",
   journey: "bg-type-journey",
+  dashboard: "bg-type-dashboard",
   other: "bg-type-other",
 };
 
@@ -93,7 +94,7 @@ export function DocLink({
         active && "bg-accent font-medium",
         className,
       )}
-      onClick={s.openDocOnClick(doc.id)}
+      {...s.openDocClicks(doc.id)}
       title={doc.path}
     >
       <TypeDot type={doc.type} />

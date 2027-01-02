@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type RefObject } from "react";
 import { LangContext } from "./i18n";
 import { StoreProvider, useStore } from "./lib/store";
 import { AppearanceProvider } from "./lib/appearance";
@@ -7,6 +7,8 @@ import { matchShortcut, typingInField } from "./lib/keys";
 import { AppSidebar } from "./components/AppSidebar";
 import { Dialogs } from "./components/Dialogs";
 import { DocView } from "./views/DocView";
+import { DashboardsView } from "./views/DashboardsView";
+import { DashboardView } from "./views/DashboardView";
 import { DeliveryView } from "./views/DeliveryView";
 import { HubView } from "./views/HubView";
 import { TimelineView } from "./views/TimelineView";
@@ -32,21 +34,32 @@ import { SkinGallery } from "./components/SkinGallery";
 import { DemoBanner } from "./components/DemoBanner";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { Panes } from "./components/Panes";
+import { TabRow } from "./components/Tabs";
+import { keyedInWindow, useAppMenu } from "@/lib/appMenu";
+import type { Command } from "./lib/commands";
 
-/** Global keyboard shortcuts come from the Command registry. */
-function Shortcuts() {
+/**
+ * Global keyboard shortcuts come from the Command registry; `menu` holds the
+ * ones the app menu runs on macOS (`useAppMenu`), none once the Vault closes.
+ */
+function Shortcuts({ menu }: { menu: RefObject<Command[]> }) {
   const commands = useCommands();
   const s = useStore();
   // The Delivery view owns the keyboard: nothing under it may be opened,
   // navigated or edited mid-talk (PLAN §23.8).
   const delivering = s.delivery !== null;
+  // The menu's Close closes the Window mid-talk, as before tabs.
+  useEffect(() => {
+    menu.current = delivering ? [] : commands;
+    return () => void (menu.current = []);
+  }, [menu, commands, delivering]);
   useEffect(() => {
     if (delivering) return;
     const onKey = (e: KeyboardEvent) => {
       // The editor's own keymap (bound from the same registry) runs first and prevents default.
       if (e.defaultPrevented) return;
       const c = commands.find(
-        (c) => c.shortcut && !c.overEditor && matchShortcut(e, c.shortcut),
+        (c) => c.shortcut && !c.overEditor && keyedInWindow(c) && matchShortcut(e, c.shortcut),
       );
       if (!c) return;
       // An editing shortcut typed in a title, a Property or a dialog is that
@@ -59,7 +72,7 @@ function Shortcuts() {
     // CodeMirror sees the key and handles it as its own.
     const onKeyFirst = (e: KeyboardEvent) => {
       const c = commands.find(
-        (c) => c.shortcut && c.overEditor && matchShortcut(e, c.shortcut),
+        (c) => c.shortcut && c.overEditor && keyedInWindow(c) && matchShortcut(e, c.shortcut),
       );
       if (!c) return;
       e.preventDefault();
@@ -84,6 +97,7 @@ function PaneView() {
       return <HomeView />;
     case "doc": {
       const type = s.docsById.get(s.view.id)?.type;
+      if (type === "dashboard") return <DashboardView key={s.view.id} id={s.view.id} />;
       return type && HUB_TYPES.includes(type) ? (
         <HubView key={s.view.id} id={s.view.id} />
       ) : (
@@ -105,6 +119,8 @@ function PaneView() {
       return <CoverageView />;
     case "family-tree":
       return <FamilyTreeView view={s.view} />;
+    case "dashboards":
+      return <DashboardsView />;
     case "settings":
       return <SettingsView />;
     default: {
@@ -117,6 +133,9 @@ function PaneView() {
 
 function Shell() {
   const s = useStore();
+  // Listening from the start: with no Vault open (Welcome, a Window still
+  // opening its Vault) the menu's Close closes the Window.
+  const menu = useAppMenu();
 
   useEffect(() => {
     let unPair: (() => void) | undefined;
@@ -160,6 +179,7 @@ function Shell() {
             Settings, left of it (§26.6). */}
         <DemoBanner />
         <UpdateBanner />
+        <TabRow />
         <div className="flex min-h-0 flex-1">
           <Panes view={<PaneView />} />
           <SkinGallery />
@@ -167,7 +187,7 @@ function Shell() {
         </div>
       </SidebarInset>
       <Dialogs />
-      <Shortcuts />
+      <Shortcuts menu={menu} />
       {s.delivery && (
         <DeliveryView key={s.delivery.id} id={s.delivery.id} />
       )}

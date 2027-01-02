@@ -72,7 +72,7 @@ function KinChip({ doc }: { doc: DocSummary }) {
       type="button"
       data-testid="family-kin"
       data-id={doc.id}
-      onClick={s.openDocOnClick(doc.id)}
+      {...s.openDocClicks(doc.id)}
       title={doc.path}
       className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
     >
@@ -532,7 +532,7 @@ export function FamilyTreeButton({ id, mtime }: { id: string; mtime: number }) {
     <IconButton
       label={t.family_tree.show_in}
       data-testid="hub-family-tree"
-      onClick={() => s.navigate({ kind: "family-tree", focus: id })}
+      {...s.openViewClicks({ kind: "family-tree", focus: id })}
     >
       <Network />
     </IconButton>

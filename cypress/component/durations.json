@@ -1,8 +1,10 @@
 {
   "add-property.cy.ts": 9,
+  "dashboard.cy.ts": 13,
+  "dashboards.cy.ts": 12,
   "link-places.cy.ts": 31,
-  "locales.en.cy.ts": 347,
-  "locales.fr.cy.ts": 350,
+  "locales.en.cy.ts": 357,
+  "locales.fr.cy.ts": 360,
   "map-card-contents.cy.ts": 234,
   "map-clusters.cy.ts": 253,
   "map-events.cy.ts": 370,
@@ -30,10 +32,12 @@
   "possibleSites.cy.ts": 133,
   "rough-borders.cy.ts": 55,
   "source-capture.cy.ts": 14,
+  "tabs.cy.ts": 14,
   "timeline-events.cy.ts": 10,
   "timeline-filters.cy.ts": 85,
   "timeline-ranges.cy.ts": 20,
   "timeline-rows.cy.ts": 42,
   "vault-switch.cy.ts": 8,
+  "wheel-click.cy.ts": 9,
   "wheel.cy.ts": 7
 }
