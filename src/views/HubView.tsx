@@ -81,6 +81,7 @@ import {
 } from "@/lib/library";
 import { quoteBody } from "@/lib/clippingBody";
 import { removeField, setField } from "@/lib/frontmatter";
+import { spanText } from "@/lib/events";
 import { useSiteEdit } from "@/lib/useSiteEdit";
 import { kindCatalogue, kindOf, pickedPlace, stopChoices, type KindDef, type StopChoice } from "@/lib/map";
 import { SmallMapCannotDraw, placePinHtml, useSmallMap } from "@/components/SmallMap";
@@ -337,8 +338,9 @@ export function HubView({ id }: { id: string }) {
         <span
           className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
           title={sum.path}
+          data-testid="hub-type"
         >
-          {t.types[type]}
+          {typeLabel(doc, t)}
         </span>
         {neighbours && (
           <div className="flex items-center gap-0.5 rounded-lg border bg-muted/40 p-0.5">
@@ -729,13 +731,16 @@ function HubHeader({
         )}
         <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase">
           <TypeDot type={type} />
-          {t.types[type]}
+          <span data-testid="hub-type-line" className="min-w-0 break-words">
+            {typeLabel(doc, t)}
+          </span>
         </div>
         <TitleEditor
           title={title}
           readOnly={readOnlyTitle}
           onRename={onRename}
         />
+        {type === "translation" && <TranslationLine doc={doc} />}
         {type === "source" && (
           <SourceKindLine doc={doc} fm={fm} onFmChange={onFmChange} library={library} />
         )}
@@ -794,7 +799,129 @@ const KINSHIP_PROPERTIES = ["father", "mother", "spouses", "ancestors"];
 
 // Every Topical Subject may go by other names. Scripture generates its own,
 // and a Source's other names are not something it links by.
-const HAS_ALIASES: readonly DocType[] = ["place", "character", "concept", "event", "journey"];
+const HAS_ALIASES: readonly DocType[] = ["place", "character", "concept", "event", "journey", "translation"];
+
+/** Whether a Translation is marked as an original-language text (spec #685). */
+function isOriginalText(doc: DocumentPayload): boolean {
+  const v = doc.frontmatter.original_text;
+  return v === true || fmString(v).trim().toLowerCase() === "true";
+}
+
+/**
+ * What a page's type line says: its type, or for a Translation marked as an
+ * original-language text, that instead of "Translation" (spec #685).
+ */
+function typeLabel(doc: DocumentPayload, t: ReturnType<typeof useT>): string {
+  const type = doc.summary.type;
+  if (type === "translation" && isOriginalText(doc)) return t.translation.original_text;
+  return t.types[type];
+}
+
+/**
+ * A Translation's Dates and Language under its title, as written (ADR 0005):
+ * "382 CE – c. 405 CE · Latin". Nothing at all when both are empty.
+ */
+function TranslationLine({ doc }: { doc: DocumentPayload }) {
+  const dates = spanText(fmString(doc.frontmatter.start), fmString(doc.frontmatter.end));
+  const language = fmString(doc.frontmatter.language).trim();
+  if (!dates && !language) return null;
+  return (
+    <p
+      data-testid="hub-translation-line"
+      className="mt-1 flex min-w-0 flex-wrap gap-x-2 text-sm break-words text-muted-foreground"
+    >
+      {dates && (
+        <span data-testid="hub-translation-dates" className="min-w-0 break-words">
+          {dates}
+        </span>
+      )}
+      {dates && language && <span aria-hidden="true">·</span>}
+      {language && (
+        <span data-testid="hub-translation-language" className="min-w-0 break-words">
+          {language}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/**
+ * A Translation's Language, in the user's own words, and its original-language
+ * mark (spec #685). The Language is written when the field is left or on
+ * Enter; the mark at once, and the focus stays on it.
+ */
+function TranslationSection({
+  doc,
+  fm,
+  onFmChange,
+}: {
+  doc: DocumentPayload;
+  fm: string;
+  onFmChange: (fm: string) => void;
+}) {
+  const t = useT();
+  const language = fmString(doc.frontmatter.language);
+  const entered = useRef<string | null>(null);
+  const hint = useId();
+  const field = useRef<HTMLInputElement>(null);
+  // Keyed by the page alone, so a write made here never remounts the field
+  // and takes the focus from it; a change from elsewhere (the file edited in
+  // Obsidian) shows once the field is not being typed in.
+  useEffect(() => {
+    const el = field.current;
+    if (el && document.activeElement !== el) el.value = language;
+  }, [language]);
+  const commit = (value: string) => {
+    const next = value.trim();
+    if (next !== language.trim()) onFmChange(setField(fm, "language", next));
+  };
+  return (
+    <section data-testid="hub-translation" className="space-y-3">
+      <PanelTitle>{t.translation.language}</PanelTitle>
+      <Input
+        key={doc.summary.id}
+        ref={field}
+        data-testid="hub-translation-language-input"
+        className="h-8 min-w-0 text-sm"
+        defaultValue={language}
+        aria-label={t.translation.language}
+        placeholder={t.translation.language_placeholder}
+        onFocus={(e) => {
+          entered.current = e.target.value;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            entered.current = e.currentTarget.value;
+            commit(e.currentTarget.value);
+          }
+        }}
+        onBlur={(e) => {
+          if (e.target.value !== entered.current) commit(e.target.value);
+        }}
+      />
+      <label className="flex min-w-0 items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          data-testid="hub-translation-original"
+          className="mt-0.5 size-4 shrink-0"
+          checked={isOriginalText(doc)}
+          aria-describedby={hint}
+          onChange={(e) => onFmChange(setField(fm, "original_text", e.target.checked))}
+        />
+        <span className="min-w-0 break-words">
+          {t.translation.original_text}
+          <span
+            id={hint}
+            className="block text-xs break-words text-muted-foreground"
+          >
+            {t.translation.original_text_hint}
+          </span>
+        </span>
+      </label>
+    </section>
+  );
+}
 
 /**
  * Properties this page edits with a control of their own, so neither the
@@ -809,6 +936,9 @@ function ownedProperties(type: DocType): string[] {
     // Source's (§28.1), with its Cover and its "Part of" (§28.3).
     ...(type === "place" ? ["kind", "border"] : []),
     ...(type === "source" ? ["kind", "cover", "parent"] : []),
+    // A Translation's Language and its original-language mark have their
+    // own controls on its page (spec #685).
+    ...(type === "translation" ? ["language", "original_text"] : []),
     // A Character's Kinship is edited in the Family section (PLAN §32), never
     // as raw front matter rows.
     ...(type === "character" ? KINSHIP_PROPERTIES : []),
@@ -1238,7 +1368,11 @@ const HUB_SECTIONS: Record<
     // The Events naming it, read-only: no Add on a Journey's Hub (spec #363).
     after: ({ doc }) => <HubEventsSection doc={doc} />,
   },
-  translation: null,
+  translation: {
+    before: ({ doc, fm, onFmChange }) => (
+      <TranslationSection doc={doc} fm={fm} onFmChange={onFmChange} />
+    ),
+  },
   event: {
     after: (p) => (
       <>

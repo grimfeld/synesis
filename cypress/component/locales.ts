@@ -124,6 +124,34 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Translation's page (spec #685): a long title and a long Language
+      // wrap under its Dates, and its Language field and original-language
+      // mark stay in one column, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Translation's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Complutensian Polyglot Bible, with the Hebrew, the Aramaic Targum, the Septuagint and the Vulgate side by side";
+          cy.bridge("create_document", {
+            docType: "translation",
+            title,
+            fields: {
+              start: "c. 1502 CE – 1510 CE",
+              end: "1517 CE",
+              language: "Hebrew, Aramaic, Koine Greek and Ecclesiastical Latin in parallel columns",
+              original_text: true,
+              tags: ["polyglot-bibles-of-the-sixteenth-century"],
+            },
+          });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=hub-translation-line]").should("contain", "Ecclesiastical Latin");
+          cy.get("[data-testid=hub-type-line]").should("have.text", (lang === "en" ? en : fr).translation.original_text);
+          cy.get("[data-testid=hub-translation-original]").scrollIntoView().should("be.visible");
+          fillsWidth("[data-testid=hub-translation-language-input]", "[data-testid=hub-translation]");
+          expectNoOverflow();
+        });
+      }
+
       // The Dashboards list (spec #614): long titles, and with none, the
       // sentence saying so and New Dashboard, at 390px and 320px.
       for (const width of [390, 320]) {

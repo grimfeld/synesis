@@ -189,6 +189,7 @@ export const HAS_DATES_SECTION: readonly DocType[] = [
   "journey",
   "place",
   "concept",
+  "translation",
 ];
 
 /** What a Dates field can hold as one text: text, a number, or nothing yet. */

@@ -749,6 +749,12 @@ export const fr: Dict = {
   child_count: (n: number) => (n === 1 ? "1 partie" : `${n} parties`),
   scroll_left: "Défiler à gauche",
   scroll_right: "Défiler à droite",
+  translation: {
+    original_text: "Texte en langue originale",
+    language: "Langue",
+    language_placeholder: "latin, hébreu et araméen…",
+    original_text_hint: "Un texte dans les langues où la Bible a été écrite, comme le Texte massorétique.",
+  },
   kinds: {
     article: "Article",
     video: "Vidéo",
