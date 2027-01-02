@@ -455,6 +455,19 @@ describe("Document card", () => {
     });
   });
 
+  it("shows its Properties' values in a card one column wide", () => {
+    makePage("note", "Sleeping disciples", { date: "AD 33" }, "The spirit is willing.\n").then((note) => {
+      openWithCards("Narrow study", (page) => ({
+        page,
+        cards: [card("c1", 0, 0, { w: 1, h: 3, choices: { page: note.id, title: "Sleeping disciples" } })],
+      }));
+      cardEl("c1")
+        .find("[data-testid=property-date] input")
+        .should("have.value", "AD 33")
+        .and(($i) => expect($i[0].getBoundingClientRect().width).to.be.greaterThan(60));
+    });
+  });
+
   it("gives the focus back to Set up when it is cancelled, and changes nothing", () => {
     openWithCards("Cancelled study", (page) => ({ page, cards: [card("c1", 0, 0)] })).then((d) => {
       cy.get("[data-testid=dashboard-edit]").click();

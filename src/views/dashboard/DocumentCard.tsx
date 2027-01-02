@@ -162,7 +162,10 @@ function Page({ card, doc }: { card: DashboardCard; doc: DocumentPayload | null 
               />
             </div>
           )}
-          <Properties doc={doc} fm={parts.fm} onFmChange={() => {}} inline locked />
+          {/* Two columns only where the card is wide enough for them. */}
+          <div className="@container min-w-0">
+            <Properties doc={doc} fm={parts.fm} onFmChange={() => {}} inline locked columnsBy="container" />
+          </div>
           <div className="mt-3 min-w-0">
             <Editor
               value={parts.body}

@@ -421,11 +421,17 @@ export function Properties({
   onAddDate,
   hints,
   locked = false,
+  columnsBy = "window",
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
   inline?: boolean;
+  /**
+   * Inline, what decides two columns: the window's width, or that of the
+   * nearest `@container` (a Dashboard card, however narrow, in a wide window).
+   */
+  columnsBy?: "window" | "container";
   /** Reading mode: every value shown, none editable (PLAN §23.5). */
   locked?: boolean;
   /**
@@ -480,7 +486,11 @@ export function Properties({
       disabled={locked}
       data-testid="properties"
       data-locked={locked || undefined}
-      className={inline ? "grid min-w-0 gap-1.5 sm:grid-cols-2" : "min-w-0 space-y-1.5"}
+      className={
+        inline
+          ? cn("grid min-w-0 gap-1.5", columnsBy === "window" ? "sm:grid-cols-2" : "@lg:grid-cols-2")
+          : "min-w-0 space-y-1.5"
+      }
     >
       <div className="flex items-center gap-2 text-sm">
         <span className="w-24 shrink-0 truncate text-xs text-muted-foreground">
