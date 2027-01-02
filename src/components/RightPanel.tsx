@@ -811,7 +811,7 @@ function PropertyRow({
             variant="ghost"
             size="icon-xs"
             className="shrink-0 text-link"
-            onClick={s.openLinkOnClick(link)}
+            {...s.openLinkClicks(link)}
             title={link}
             aria-label={t.open}
           >
@@ -872,7 +872,7 @@ function BacklinkItem({ b }: { b: Backlink }) {
       <button
         type="button"
         className="w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-        onClick={s.openDocOnClick(b.doc.id)}
+        {...s.openDocClicks(b.doc.id)}
       >
         <div className="flex items-center gap-2 text-sm">
           <TypeDot type={b.doc.type} />
@@ -924,7 +924,7 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
         <button
           type="button"
           className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-          onClick={s.openDocOnClick(g.first.doc.id)}
+          {...s.openDocClicks(g.first.doc.id)}
         >
           <div className="flex items-center gap-2 text-sm">
             <TypeDot type={g.first.doc.type} />
@@ -1141,7 +1141,7 @@ function UnlinkedGroupItem({
         <button
           type="button"
           className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-          onClick={s.openDocOnClick(g.first.doc.id)}
+          {...s.openDocClicks(g.first.doc.id)}
         >
           <div className="flex items-center gap-2 text-sm">
             <TypeDot type={g.first.doc.type} />
@@ -1190,7 +1190,7 @@ function UnlinkedGroupItem({
                 <button
                   type="button"
                   className="min-w-0 flex-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent"
-                  onClick={s.openDocOnClick(
+                  {...s.openDocClicks(
                     m.doc.id,
                     section.length ? section : undefined,
                   )}
@@ -1988,7 +1988,7 @@ function CandidateRow({
           drag.props.draggable && "cursor-grab active:cursor-grabbing",
           drag.dragging && "opacity-40",
         )}
-        onClick={s.openDocOnClick(c.doc.id)}
+        {...s.openDocClicks(c.doc.id)}
         {...drag.props}
       >
         <div className="flex items-center gap-2 text-sm">
@@ -2240,7 +2240,7 @@ export function SourceTrail({
                 <button
                   type="button"
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-accent"
-                  onClick={s.openDocOnClick(e.doc.id)}
+                  {...s.openDocClicks(e.doc.id)}
                 >
                   <span className="w-14 shrink-0 truncate text-xs text-muted-foreground tabular-nums">
                     {e.locator ?? "—"}

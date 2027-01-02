@@ -149,6 +149,7 @@ export const FEATURE_TUTORIALS = [
   "boards",
   "split",
   "panes",
+  "tabs",
   "versions",
   "delivery",
   "hubs",
@@ -197,7 +198,7 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
   const list = ((): string[] => {
     switch (place.kind) {
       case "home":
-        return ["capture", "compositions"];
+        return ["capture", "compositions", "tabs"];
       case "library":
         return ["library"];
       case "sidebar":
@@ -230,14 +231,14 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
       case "welcome":
         return ["pairing", ...syncFor(deviceKind)];
       case "editor": {
-        const writing = ["capture", "passages", "mentions", "linkables", "properties", "pictures", "source-mode", "reading", "panes"];
+        const writing = ["capture", "passages", "mentions", "linkables", "properties", "pictures", "source-mode", "reading", "panes", "tabs"];
         if (place.type === "composition") return ["compositions", "candidates", "boards", "split", "versions", "delivery", ...writing];
         // A Note may be a Source's Study note (spec #244); a Clipping never is.
         if (place.type === "note") return [...writing, "study-note"];
         return writing;
       }
       case "hub": {
-        const base = ["hubs", "mentions", "linkables", "properties", "pictures", "panes"];
+        const base = ["hubs", "mentions", "linkables", "properties", "pictures", "panes", "tabs"];
         if (SCRIPTURE.includes(place.type)) return ["passages", "hubs", "pictures"];
         if (place.type === "source") return ["library", "clippings", "study-note", ...base];
         if (place.type === "place") return ["map", "tidy-places", ...base];

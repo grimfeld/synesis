@@ -1,5 +1,7 @@
 // Keyboard shortcut specs and their display. A spec is "Mod+Shift+P",
-// "Alt+ArrowLeft", "Mod+E": Mod is ⌘ on macOS and Ctrl elsewhere.
+// "Alt+ArrowLeft", "Mod+E": Mod is ⌘ on macOS and Ctrl elsewhere. Ctrl is the
+// Ctrl key on every system, for the few shortcuts browsers keep on Ctrl even
+// on macOS (Ctrl+Tab).
 export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 export const MOD = IS_MAC ? "⌘" : "Ctrl";
 
@@ -8,6 +10,7 @@ export const shortcut = (key: string) => `${MOD}${IS_MAC ? "" : "+"}${key}`;
 
 interface Parsed {
   mod: boolean;
+  ctrl: boolean;
   shift: boolean;
   alt: boolean;
   key: string;
@@ -15,15 +18,15 @@ interface Parsed {
 function parse(spec: string): Parsed {
   const parts = spec.split("+");
   const key = parts.pop() ?? "";
-  return { mod: parts.includes("Mod"), shift: parts.includes("Shift"), alt: parts.includes("Alt"), key };
+  return { mod: parts.includes("Mod"), ctrl: parts.includes("Ctrl"), shift: parts.includes("Shift"), alt: parts.includes("Alt"), key };
 }
 
 /** Does a keydown event match the spec? */
 export function matchShortcut(e: KeyboardEvent, spec: string): boolean {
   const p = parse(spec);
-  const mod = IS_MAC ? e.metaKey : e.ctrlKey;
-  const other = IS_MAC ? e.ctrlKey : e.metaKey;
-  if (other || mod !== p.mod || e.shiftKey !== p.shift || e.altKey !== p.alt) return false;
+  const ctrl = p.ctrl || (p.mod && !IS_MAC);
+  const meta = p.mod && IS_MAC;
+  if (e.ctrlKey !== ctrl || e.metaKey !== meta || e.shiftKey !== p.shift || e.altKey !== p.alt) return false;
   if (p.key.length === 1) return e.key.toLowerCase() === p.key.toLowerCase() || e.code === `Key${p.key.toUpperCase()}`;
   return e.key === p.key;
 }
@@ -31,7 +34,7 @@ export function matchShortcut(e: KeyboardEvent, spec: string): boolean {
 /** Spec in CodeMirror keymap form: "Mod+Shift+P" -> "Mod-Shift-p". */
 export function toCodeMirrorKey(spec: string): string {
   const p = parse(spec);
-  return [p.mod && "Mod", p.shift && "Shift", p.alt && "Alt", p.key.length === 1 ? p.key.toLowerCase() : p.key].filter(Boolean).join("-");
+  return [p.mod && "Mod", p.ctrl && "Ctrl", p.shift && "Shift", p.alt && "Alt", p.key.length === 1 ? p.key.toLowerCase() : p.key].filter(Boolean).join("-");
 }
 
 const GLYPH: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Enter: "↵", Escape: "Esc" };
@@ -40,6 +43,7 @@ const GLYPH: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", Arr
 export function formatShortcut(spec: string): string[] {
   return spec.split("+").map((p) => {
     if (p === "Mod") return MOD;
+    if (p === "Ctrl") return IS_MAC ? "⌃" : "Ctrl";
     if (p === "Shift") return "⇧";
     if (p === "Alt") return IS_MAC ? "⌥" : "Alt";
     if (GLYPH[p]) return GLYPH[p];

@@ -3,6 +3,9 @@ import type { Dict } from "./en";
 /** "de David", "d’Abraham": the name after "de", elided before a vowel or an h. */
 const de = (name: string) => (/^[aeiouhàâäéèêëîïôöùûüœæ]/i.test(name) ? `d’${name}` : `de ${name}`);
 
+/** `s` en fin de phrase : son point, sauf s’il finit déjà par un (« av. n. è. »). */
+const stop = (s: string) => (s.endsWith(".") ? s : `${s}.`);
+
 export const fr: Dict = {
   app: "Synesis",
   demo_banner: "Démo : un coffre d’exemple dans votre navigateur. Rien de ce que vous écrivez n’est conservé.",
@@ -147,6 +150,8 @@ export const fr: Dict = {
   tl_event_characters: "Personnages",
   tl_event_alive: "En vie alors",
   tl_event_age: (n: string, about: boolean) => (about ? `environ ${n} ans` : `${n} ans`),
+  tl_event_age_range: (low: string | null, high: string) => (low == null ? `jusqu’à ${high} ans` : `${low} à ${high} ans`),
+  tl_event_perhaps: (age: string) => `peut-être, ${age}`,
   tl_event_alive_none: "Aucun Personnage ayant une Date de naissance et de mort n’était en vie alors.",
   tl_event_alive_all: (n: string) => `Afficher les ${n}`,
   tl_cluster_label: (n: number, names: string) => `${n} ensemble : ${names}`,
@@ -516,6 +521,7 @@ export const fr: Dict = {
     guess: "Supposition (?)",
     year: "Année",
     year_invalid: "L’année doit être 1 ou plus",
+    range: "Cette Date est une fourchette. Choisir une année la remplace.",
     era: "Ère",
     month: "Mois",
     day: "Jour",
@@ -548,11 +554,21 @@ export const fr: Dict = {
       `« ${name} » se lit comme une valeur, pas comme un nom. Choisissez-en un autre.`,
   },
   date_precision: { year: "année", month: "mois", day: "jour" },
+  date_range: {
+    exact: (from: string, to: string) =>
+      `Un moment entre ${from} et ${stop(to)} Pour un début et une fin, utilisez deux Dates.`,
+    approximate: (from: string, to: string) =>
+      `Approximative : un moment entre ${from} et ${stop(to)} Pour un début et une fin, utilisez deux Dates.`,
+    guess: (from: string, to: string) =>
+      `Supposition : un moment entre ${from} et ${stop(to)} Pour un début et une fin, utilisez deux Dates.`,
+  },
   date_errors: {
     no_era: "Pas une Date : ère manquante. Ajoutez av. n. è. ou de n. è., comme dans « vers 1513 av. n. è. ».",
     unknown_month: "Pas une Date : mois inconnu. Écrivez-la comme « 14 Nissan 33 de n. è. ».",
-    span_in_one_value:
-      "Pas une Date : cette valeur en contient deux. Une Span, ce sont deux Dates : mettez le début et la fin dans deux Propriétés, comme Début et Fin.",
+    range_of_days:
+      "Pas une Date : une fourchette se donne en années ou en siècles, pas en jours ni en mois. Écrivez un jour, comme « 14 Nissan 33 de n. è. », ou des années, comme « 180–100 av. n. è. ».",
+    backwards_range:
+      "Pas une Date : cette fourchette est à l’envers. Mettez l’année la plus ancienne en premier, comme dans « 180–100 av. n. è. ».",
     unreadable:
       "Date illisible pour l’application. Écrivez-la comme « vers 1513 av. n. è. » ou « 14 Nissan 33 de n. è. ».",
   },
@@ -585,6 +601,13 @@ export const fr: Dict = {
   pane_close: "Fermer le volet",
   pane_swap: "Échanger les volets",
   pane_divider: "Redimensionner les volets",
+  tab_new: "Nouvel onglet",
+  tab_open_new: "Ouvrir dans un nouvel onglet",
+  tab_row: "Onglets",
+  tab_close: "Fermer l’onglet",
+  tab_close_named: (name: string) => `Fermer « ${name} »`,
+  tab_next: "Onglet suivant",
+  tab_previous: "Onglet précédent",
   window_open: "Ouvrir dans une nouvelle fenêtre",
   reading_mode: "Mode lecture",
   reading_mode_on: "Le mode lecture est activé : rien ici ne peut être modifié. Déverrouillez pour écrire.",

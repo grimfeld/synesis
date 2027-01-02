@@ -5,6 +5,8 @@ import {
   docView,
   initialPanes,
   keepLayout,
+  clickHandlers,
+  clickTarget,
   otherPane,
   panesReducer,
   readLayout,
@@ -426,5 +428,75 @@ describe("a click that asks for the other Pane", () => {
     expect(otherPane({ metaKey: true, ctrlKey: false })).toBe(true);
     expect(otherPane({ metaKey: false, ctrlKey: true })).toBe(true);
     expect(otherPane({ metaKey: false, ctrlKey: false })).toBe(false);
+  });
+});
+
+describe("where a click opens what it leads to", () => {
+  const click = (button: number, mod: Partial<{ metaKey: boolean; ctrlKey: boolean }> = {}) => ({
+    metaKey: false,
+    ctrlKey: false,
+    button,
+    ...mod,
+  });
+
+  it("opens here on a plain click and in the other Pane on Cmd/Ctrl-click, with or without tabs", () => {
+    for (const tabs of [true, false]) {
+      expect(clickTarget(click(0), tabs)).toBe("here");
+      expect(clickTarget({ metaKey: false, ctrlKey: false }, tabs)).toBe("here");
+      expect(clickTarget(click(0, { metaKey: true }), tabs)).toBe("other");
+      expect(clickTarget(click(0, { ctrlKey: true }), tabs)).toBe("other");
+    }
+  });
+
+  it("opens a new tab on a wheel click where tabs are available, else nothing", () => {
+    expect(clickTarget(click(1), true)).toBe("newTab");
+    expect(clickTarget(click(1, { ctrlKey: true }), true)).toBe("newTab");
+    expect(clickTarget(click(1), false)).toBeNull();
+  });
+
+  it("opens nothing on the right button or the side buttons", () => {
+    for (const b of [2, 3, 4]) expect(clickTarget(click(b), true)).toBeNull();
+  });
+});
+
+describe("the handlers of something a click opens", () => {
+  const event = (button: number, mod: Partial<{ metaKey: boolean; ctrlKey: boolean }> = {}) => {
+    const e = { metaKey: false, ctrlKey: false, button, ...mod, prevented: false, preventDefault: () => (e.prevented = true) };
+    return e;
+  };
+
+  it("open here or in the other Pane on a click, leaving its default alone", () => {
+    const opened: string[] = [];
+    const h = clickHandlers(true, (w) => opened.push(w));
+    const plain = event(0);
+    h.onClick(plain);
+    h.onClick(event(0, { metaKey: true }));
+    expect(opened).toEqual(["here", "other"]);
+    expect(plain.prevented).toBe(false);
+  });
+
+  it("open a new tab on a wheel click, with no auto-scroll or paste, where tabs are available", () => {
+    const opened: string[] = [];
+    const h = clickHandlers(true, (w) => opened.push(w));
+    const down = event(1);
+    const aux = event(1);
+    h.onMouseDown(down);
+    h.onAuxClick(aux);
+    expect(opened).toEqual(["newTab"]);
+    expect(down.prevented).toBe(true);
+    expect(aux.prevented).toBe(true);
+  });
+
+  it("leave a wheel click and the right button as they were without tabs", () => {
+    const opened: string[] = [];
+    const h = clickHandlers(false, (w) => opened.push(w));
+    const down = event(1);
+    const aux = event(1);
+    h.onMouseDown(down);
+    h.onAuxClick(aux);
+    const right = event(2);
+    clickHandlers(true, (w) => opened.push(w)).onAuxClick(right);
+    expect(opened).toEqual([]);
+    expect([down.prevented, aux.prevented, right.prevented]).toEqual([false, false, false]);
   });
 });

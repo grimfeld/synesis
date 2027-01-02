@@ -179,7 +179,7 @@ export function HubTiesSection({ doc, fm }: { doc: DocumentPayload; fm: string }
             size="sm"
             data-testid="character-show-on-map"
             className="h-auto min-h-7 max-w-full text-left whitespace-normal"
-            onClick={s.openViewOnClick({ kind: "map", show: { character: id } })}
+            {...s.openViewClicks({ kind: "map", show: { character: id } })}
           >
             <MapPin />
             {t.show_on_map}

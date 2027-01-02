@@ -112,15 +112,73 @@ export function docView(id: string, section?: SectionPath): View {
   return section?.length ? { kind: "doc", id, section } : { kind: "doc", id };
 }
 
-/** A click's modifier keys, as React and the DOM both give them. */
+/** A click's modifier keys and button, as React and the DOM both give them. */
 export interface ModifierClick {
   metaKey: boolean;
   ctrlKey: boolean;
+  /** 0 the main button (also a click from the keyboard), 1 the wheel. */
+  button?: number;
 }
 
 /** Whether a click asks for the other Pane: Cmd-click on macOS, Ctrl-click elsewhere (spec #35). */
 export function otherPane(e: ModifierClick): boolean {
   return e.metaKey || e.ctrlKey;
+}
+
+/**
+ * Where a click opens what it leads to: here, in the other Pane, or in a new
+ * tab behind.
+ */
+export type OpenIn = "here" | "other" | "newTab";
+
+/**
+ * Where click `e` opens what it leads to (spec #643): a plain click here,
+ * Cmd/Ctrl-click the other Pane (spec #35), a wheel click a new tab behind
+ * where `tabs` are available. `null`: this click opens nothing, as a wheel
+ * click never did without tabs, nor the right button.
+ */
+export function clickTarget(e: ModifierClick, tabs: boolean): OpenIn | null {
+  const button = e.button ?? 0;
+  if (button === 0) return otherPane(e) ? "other" : "here";
+  if (button === 1 && tabs) return "newTab";
+  return null;
+}
+
+/** A click as the handlers of `clickHandlers` read it: a React or DOM mouse event. */
+export interface OpeningClick extends ModifierClick {
+  preventDefault(): void;
+}
+
+/** The handlers to spread on something a click opens (a link, a sidebar item, a view button). */
+export interface ClickHandlers {
+  onClick: (e: OpeningClick) => void;
+  /** The wheel click, which fires no `click`. */
+  onAuxClick: (e: OpeningClick) => void;
+  /** Keeps a wheel click from starting auto-scroll. */
+  onMouseDown: (e: OpeningClick) => void;
+}
+
+/**
+ * Handlers calling `open` with where each click asks for (`clickTarget`). A
+ * wheel click that opens a tab has its default prevented: no auto-scroll, no
+ * paste; any other wheel click keeps its default.
+ */
+export function clickHandlers(tabs: boolean, open: (where: OpenIn) => void): ClickHandlers {
+  const wheel = (e: OpeningClick) => clickTarget(e, tabs) === "newTab";
+  return {
+    onClick: (e) => {
+      const where = clickTarget(e, tabs);
+      if (where && where !== "newTab") open(where);
+    },
+    onAuxClick: (e) => {
+      if (!wheel(e)) return;
+      e.preventDefault();
+      open("newTab");
+    },
+    onMouseDown: (e) => {
+      if (wheel(e)) e.preventDefault();
+    },
+  };
 }
 
 /** How many views Back can return through, per Pane. */
@@ -203,6 +261,91 @@ export function panesReducer(s: PanesState, a: PaneAction): PanesState {
   // cannot follow that pairing through an index, hence the widening.
   const handle = handlers[a.type] as (s: PanesState, a: PaneAction) => PanesState;
   return handle(s, a);
+}
+
+/**
+ * Tabs (spec #642): what is open together in a Window, one arrangement of
+ * Panes per tab, one tab shown at a time. Each tab is a whole `PanesState`
+ * (its Panes, their histories, its last-used Pane and divider), so switching
+ * tabs brings all of it back. Pane actions go to the tab shown.
+ */
+export interface Tab extends PanesState {
+  /** Which tab this is, for as long as it is open: the row keys it by this. Never saved. */
+  key: number;
+}
+
+export interface TabsState {
+  tabs: Tab[];
+  /** The index of the tab on screen. */
+  shown: number;
+}
+
+export type TabAction =
+  | PaneAction
+  /**
+   * Open a tab at the end of the row on `view` (Home by default), showing the
+   * face `docTab` of a Composition, and show it, unless `behind` (Open in new
+   * tab, spec #643).
+   */
+  | { type: "newTab"; view?: View; docTab?: DocTab; behind?: boolean }
+  /** Show the tab at `index`. */
+  | { type: "showTab"; index: number }
+  /**
+   * Close the tab at `index`, by default the one shown. Closing the one shown
+   * shows the one after it, else the one before. The last tab never closes.
+   */
+  | { type: "closeTab"; index?: number }
+  /** Show the next tab (1) or the previous one (-1), going round at the ends. */
+  | { type: "cycleTab"; step: 1 | -1 };
+
+let nextTabKey = 0;
+
+function newTab(view: View = HOME, docTab: DocTab = "talk"): Tab {
+  return { panes: [{ ...newPane(view), docTab }], lastUsed: 0, ratio: DEFAULT_RATIO, key: ++nextTabKey };
+}
+
+export function initialTabs(): TabsState {
+  return { tabs: [newTab()], shown: 0 };
+}
+
+/** The tab on screen: the Panes the store, the side panel and the Commands follow. */
+export function shownTab(s: TabsState): Tab {
+  return s.tabs[s.shown] ?? s.tabs[0];
+}
+
+/** The tab `step` away from tab `shown` of `count`, going round past either end. */
+export function tabAfter(shown: number, count: number, step: 1 | -1): number {
+  return (shown + step + count) % count;
+}
+
+export function tabsReducer(s: TabsState, a: TabAction): TabsState {
+  switch (a.type) {
+    case "newTab":
+      return { tabs: [...s.tabs, newTab(a.view, a.docTab)], shown: a.behind ? s.shown : s.tabs.length };
+    case "showTab":
+      return a.index === s.shown || !s.tabs[a.index]
+        ? s
+        : { ...s, shown: a.index };
+    case "closeTab": {
+      const index = a.index ?? s.shown;
+      if (s.tabs.length < 2 || !s.tabs[index]) return s;
+      const tabs = s.tabs.filter((_, i) => i !== index);
+      // The one after slides into the closed one's place; the last has none after it.
+      const shown = Math.min(index < s.shown ? s.shown - 1 : s.shown, tabs.length - 1);
+      return { tabs, shown };
+    }
+    case "cycleTab":
+      return s.tabs.length < 2 ? s : { ...s, shown: tabAfter(s.shown, s.tabs.length, a.step) };
+    case "reset":
+      return initialTabs();
+    default: {
+      const tab = shownTab(s);
+      const next = panesReducer(tab, a);
+      if (next === tab) return s;
+      const kept: Tab = { ...next, key: tab.key };
+      return { ...s, tabs: s.tabs.map((t, i) => (i === s.shown ? kept : t)) };
+    }
+  }
 }
 
 /**

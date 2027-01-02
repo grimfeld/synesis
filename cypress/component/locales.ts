@@ -303,19 +303,35 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The Date preview's Span hint is the longest line under a field, and
-      // it sits beside a label on a 390px screen.
+      // A backwards range's refusal is a long line under a field, and it
+      // sits beside a label on a 390px screen.
       it("keeps the Date preview inside its row on a phone", () => {
         jaelWithALifespan();
-        cy.get("[data-testid=date-input-born]").type("1250–1200 BCE");
+        cy.get("[data-testid=date-input-born]").type("1200–1250 BCE");
         cy.get("[data-testid=date-preview-born]").should(
           "have.attr",
           "data-error",
-          "span_in_one_value",
+          "backwards_range",
         );
         expectNoOverflow();
         cy.get("[data-testid=date-input-born]").clear().type("c. 1250 BCE");
         cy.get("[data-testid=date-preview-born]").should("have.attr", "data-ok", "true");
+        expectNoOverflow();
+      });
+
+      // The longest range (#661): "c. 180 – c. 100 av. n. è." shows whole in
+      // its field on a 390px screen, and the line under it ("Approximative :
+      // un moment entre 180 et 100 av. n. è. Pour un début et une fin…")
+      // wraps inside its row.
+      it("fits the longest range in its Date field on a phone", () => {
+        jaelWithALifespan();
+        const range = "c. 180 – c. 100 av. n. è.";
+        cy.get("[data-testid=date-input-born]").type(range).should("have.value", range);
+        cy.get("[data-testid=date-preview-born]").should("have.attr", "data-ok", "true");
+        cy.get("[data-testid=date-input-born]").should(($i) => {
+          const input = $i[0] as HTMLInputElement;
+          expect(input.scrollWidth, "the text fits its field").to.be.lte(input.clientWidth);
+        });
         expectNoOverflow();
       });
 
@@ -718,6 +734,49 @@ describe("Locale layout", () => {
         cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
       });
 
+      // Tabs (spec #642): with many tabs and a two-Pane one named after both
+      // its pages, each title is cut with an ellipsis, the row scrolls, the +
+      // stays at hand, and every tab can be reached.
+      it("keeps many tabs with long titles inside their row, every tab reachable", () => {
+        cy.viewport(1400, 800);
+        cy.openApp();
+        cy.openDoc("Endurance in trials");
+        cy.get("[data-testid=nav-family-tree]").click({ ctrlKey: true });
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "2");
+        cy.get("[data-testid=sidebar-new-tab]").click();
+        for (let n = 0; n < 12; n++) cy.get("[data-testid=tab-new]").click();
+        cy.get("[data-testid=tab-row] [data-testid=tab]").should("have.length", 14);
+        cy.get("[data-testid=tab-row]").should(($r) => expect($r[0].scrollWidth, "the row scrolls").to.be.greaterThan($r[0].clientWidth));
+        /** `selector` lies inside `box`'s visible part, give or take a pixel. */
+        const inside = (selector: string, box: string) =>
+          cy.get(box).then(($b) =>
+            cy.get(selector).should(($e) => {
+              const b = $b[0].getBoundingClientRect();
+              const e = $e[0].getBoundingClientRect();
+              expect(e.left, `${selector} starts inside`).to.be.gte(b.left - 1);
+              expect(e.right, `${selector} ends inside`).to.be.lte(b.right + 1);
+            }),
+          );
+        inside("[data-testid=tab-new]", "[data-testid=panes]");
+        inside("[data-testid=tab][data-tab=13]", "[data-testid=tab-row]");
+        cy.get("[data-testid=tab][data-tab=13]").type("{home}");
+        cy.get("[data-testid=tab][data-tab=0]").should("have.focus").and("have.attr", "aria-selected", "true");
+        inside("[data-testid=tab][data-tab=0]", "[data-testid=tab-row]");
+        // The two-Pane tab holds both titles, each inside the tab.
+        cy.get("[data-testid=tab][data-tab=0] span.truncate").should(($ts) => {
+          expect($ts, "both titles").to.have.length(2);
+          const tab = $ts[0].closest("[data-testid=tab]")!.getBoundingClientRect();
+          for (const t of $ts) {
+            const r = t.getBoundingClientRect();
+            expect(r.left, "a title starts inside its tab").to.be.gte(tab.left - 1);
+            expect(r.right, "a title ends inside its tab").to.be.lte(tab.right + 1);
+          }
+        });
+        expectNoOverflow();
+        cy.get("[data-testid=pane-close]").first().click();
+        cy.get("[data-testid=panes]").should("have.attr", "data-count", "1");
+      });
+
       // The search's list (PLAN §53): "Aucune Date que la Chronologie puisse
       // montrer…" and "N'afficher que les résultats pour…" wrap inside it.
       it("keeps the Timeline search's list inside the screen, every line inside it", () => {
@@ -867,6 +926,31 @@ describe("Locale layout", () => {
             expect($el[0].scrollWidth, "text inside its box").to.be.lte($el[0].clientWidth + 1);
           },
         );
+        expectNoOverflow();
+      });
+
+      // "Alive then" with a Born that is a range (#659): "peut-être,
+      // jusqu’à 20 ans" beside a long name wraps inside the sheet.
+      it("keeps a perhaps-alive entry of the picked Event's card inside the sheet on a phone", () => {
+        const name = "Baruch the Scribe, Son of Neriah, Who Wrote at the Mouth of Jeremiah";
+        cy.bridge("create_document", { docType: "character", title: name, fields: { born: "4640–4610 BCE", died: "4560 BCE" } });
+        cy.bridge("create_document", { docType: "event", title: "Cy Scroll begun", fields: { start: "4620 BCE" } });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle("Cy Scroll begun").then((ev) => {
+          cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${ev.id}]`).click({ force: true });
+          cy.get(eventSheet).should("have.attr", "data-event", ev.id);
+        });
+        cy.get("[data-testid=tl-event-alive-item]").should("have.length", 1).and("have.attr", "data-perhaps", "true");
+        cy.get("[data-testid=tl-event-alive], [data-testid=tl-event-alive-item]").each(($el) => {
+          const r = $el[0].getBoundingClientRect();
+          const box = $el[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(r.right, "inside the sheet").to.be.lte(box.right);
+          expect(r.left, "inside the sheet").to.be.gte(box.left);
+          expect($el[0].scrollWidth, "text inside its box").to.be.lte($el[0].clientWidth + 1);
+        });
         expectNoOverflow();
       });
 

@@ -191,7 +191,7 @@ impl Serialize for DatePreview {
 pub fn read_date(text: &str, language: Lang) -> DatePreview {
     match BibleDate::read(text) {
         Ok(reading) => DatePreview::Read {
-            words: DatePick::from(&reading).words(language, reading.reckoning),
+            words: reading.words(language),
             reading,
         },
         Err(error) => DatePreview::NotADate(error),
@@ -991,10 +991,38 @@ mod tests {
         assert_eq!(v["precision"], "year");
         assert_eq!(v["reckoning"], "common");
         assert_eq!(v["month"], serde_json::Value::Null);
+        let v = serde_json::to_value(read_date("1513–1473 BCE", Lang::En)).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["last"], json!({ "era_year": 1473, "bce": true }));
         assert_eq!(
-            serde_json::to_value(read_date("1513–1473 BCE", Lang::En)).unwrap(),
-            json!({ "ok": false, "error": "span_in_one_value" })
+            serde_json::to_value(read_date("100–180 BCE", Lang::En)).unwrap(),
+            json!({ "ok": false, "error": "backwards_range" })
         );
+        assert_eq!(
+            serde_json::to_value(read_date("14-15 Nisan 33 CE", Lang::En)).unwrap(),
+            json!({ "ok": false, "error": "range_of_days" })
+        );
+    }
+
+    #[test]
+    fn read_date_words_a_range_as_both_its_years() {
+        let words = |text: &str, lang: Lang| {
+            serde_json::to_value(read_date(text, lang)).unwrap()["words"].clone()
+        };
+        assert_eq!(words("180-100 BCE", Lang::En), "180–100 BCE");
+        assert_eq!(words("180 to 100 BCE", Lang::Fr), "180–100 av. n. è.");
+        assert_eq!(words("100 BCE – 50 CE", Lang::En), "100 BCE – 50 CE");
+        assert_eq!(
+            words("100 av. J.-C. – 50 ap. J.-C.", Lang::En),
+            "100 BC – 50 AD"
+        );
+        assert_eq!(words("c. 180 – c. 100 BCE", Lang::En), "c. 180–100 BCE");
+        assert_eq!(words("c. 850–800 BCE", Lang::Fr), "vers 850–800 av. n. è.");
+        assert_eq!(words("180–100? BCE", Lang::En), "180–100? BCE");
+        assert_eq!(words("180–100? BCE", Lang::Fr), "180–100 ? av. n. è.");
+        // A century reads as its years.
+        assert_eq!(words("3rd century BCE", Lang::En), "300–201 BCE");
+        assert_eq!(words("IVe siècle de n. è.", Lang::Fr), "301–400 de n. è.");
     }
 
     #[test]

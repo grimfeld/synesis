@@ -109,6 +109,7 @@ function SourceProperty({
     const docs = s.docs.some((x) => x.id === d.id) ? s.docs : [...s.docs, d];
     onFmChange(setField(fm, name, sourceLink(d, docs)));
   };
+  const clicks = s.openLinkClicks(target ?? "");
   const open = target && (
     // A link, not a <button>: Reading mode disables every control of the
     // Properties fieldset, and the Source must still open.
@@ -117,9 +118,10 @@ function SourceProperty({
       role="button"
       data-testid={`property-${name}-open`}
       className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-link hover:bg-accent [&_svg]:size-3.5"
+      {...clicks}
       onClick={(e: MouseEvent<HTMLAnchorElement>) => {
         e.preventDefault();
-        s.openLinkOnClick(target)(e);
+        clicks.onClick(e);
       }}
       title={target}
       aria-label={t.open}

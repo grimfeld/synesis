@@ -1,0 +1,215 @@
+// A Date that is a range on the Timeline (ADR 0036, spec #657): a hatched bar
+// over its years in the rows, never thinner than its hatching needs, in both
+// themes; a single Date, approximate or not, looks as it always did. An
+// Event dated by a range shows it as typed on its card. "Alive then" lists a
+// Character a range leaves unsure as "perhaps", with the lowest and highest
+// ages the ranges allow (#659), in both languages.
+import { eventCard, eventsLane, laneOf, ownMark } from "../support/timeline";
+
+/** A colour as the page paints it, in 0–255 sRGB, whatever CSS wrote it in. */
+function rgbOf(color: string): [number, number, number] {
+  const c = document.createElement("canvas").getContext("2d")!;
+  c.fillStyle = color;
+  c.fillRect(0, 0, 1, 1);
+  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
+}
+
+/** WCAG contrast ratio of two colours. */
+function contrast(a: string, b: string): number {
+  const lum = (c: string) => {
+    const [r, g, b] = rgbOf(c).map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Its hatched bar, and the stripes of the pattern filling it. */
+const hatchOf = ($mark: JQuery<HTMLElement>) => {
+  const bar = $mark.find("rect").not("[data-testid=tl-focus-ring]").not("pattern rect")[0];
+  const id = /url\(["']?#([^"')]+)/.exec(bar.getAttribute("fill") ?? "")?.[1];
+  const stripe = $mark.find(`pattern[id="${id}"] line`)[0];
+  return { bar, stripe };
+};
+
+for (const theme of ["light", "dark"] as const) {
+  describe(`A Date that is a range on the Timeline rows (${theme})`, () => {
+    beforeEach(() => {
+      cy.bridge("set_device_appearance", { mode: theme, textScale: 1 });
+      // The other kinds folded, so the Concepts' rows are in sight.
+      cy.bridge("set_timeline_folded_sections", { kinds: ["character", "place", "journey"] });
+      cy.bridge("create_document", { docType: "concept", title: "Cy Coin", fields: { start: "180–100 BCE" } });
+      cy.bridge("create_document", { docType: "concept", title: "Cy Ring", fields: { start: "30–29 BCE" } });
+      cy.bridge("create_document", { docType: "concept", title: "Cy Seal", fields: { start: "c. 650 BCE" } });
+      cy.bridge("create_document", { docType: "concept", title: "Cy Jar", fields: { start: "1200? BCE" } });
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+    });
+    // Device settings, as in the app they would outlive a test.
+    afterEach(() => {
+      cy.bridge("set_timeline_folded_sections", { kinds: [] });
+      cy.bridge("set_device_appearance", { mode: "system", textScale: 1 });
+    });
+
+    it("draws a range hatched over its years, readable on the theme's background", () => {
+      cy.get("html").should(theme === "dark" ? "have.class" : "not.have.class", "dark");
+      cy.docByTitle("Cy Coin").then(({ id }) => {
+        cy.get(ownMark(id))
+          .should("have.attr", "data-range", "true")
+          .then(($m) => {
+            const { bar, stripe } = hatchOf($m);
+            expect(stripe, "a hatching pattern fills the bar").to.exist;
+            expect(bar.getBoundingClientRect().width, "a bar, not a point").to.be.greaterThan(10);
+            expect($m.find("circle"), "no point").to.have.length(0);
+            const bg = getComputedStyle(document.body).backgroundColor;
+            const ink = getComputedStyle(stripe).stroke;
+            expect(contrast(ink, bg), "stripes against the background").to.be.at.least(3);
+          });
+        // Pointing at it shows the Date as typed.
+        cy.get(ownMark(id)).find("title").should("contain.text", "180–100 BCE");
+      });
+    });
+
+    it("keeps a short range wide enough for its hatching to show", () => {
+      cy.docByTitle("Cy Ring").then(({ id }) => {
+        cy.get(ownMark(id)).then(($m) => {
+          const { bar, stripe } = hatchOf($m);
+          expect(stripe).to.exist;
+          // Two years of the whole Vault's span would be a sliver.
+          expect(bar.getBoundingClientRect().width, "its minimum width").to.be.at.least(9.5);
+        });
+      });
+    });
+
+    it("draws approximate and guessed single Dates as points, as before", () => {
+      cy.docByTitle("Cy Seal").then(({ id }) => {
+        cy.get(ownMark(id)).should("not.have.attr", "data-range");
+        cy.get(ownMark(id)).should("have.attr", "data-certainty", "approximate");
+        cy.get(ownMark(id)).find("circle").should("have.attr", "stroke-dasharray", "2 2");
+        cy.get(`${laneOf(id)} pattern`).should("not.exist");
+      });
+      cy.docByTitle("Cy Jar").then(({ id }) => {
+        cy.get(ownMark(id)).should("not.have.attr", "data-range");
+        cy.get(ownMark(id)).should("have.attr", "data-certainty", "guess");
+        cy.get(ownMark(id)).find("circle").should("have.attr", "fill", "var(--background)");
+      });
+    });
+
+    it("draws a range the same way on the small timeline of its page", () => {
+      cy.openDoc("Cy Coin", { exact: true });
+      cy.get("[data-testid=hub-minitimeline] [data-testid=mini-mark][data-range=true]").then(($m) => {
+        const { bar, stripe } = hatchOf($m);
+        expect(stripe, "a hatching pattern fills the bar").to.exist;
+        expect(bar.getBoundingClientRect().width).to.be.at.least(9.5);
+        expect($m.find("title").text()).to.contain("180–100 BCE");
+      });
+    });
+
+    it("draws a range on the Overview strip hatched", () => {
+      cy.get("[data-testid=tl-strip-range]").should("have.length.at.least", 1).first().should(($r) => {
+        expect($r.attr("fill")).to.match(/^url\(#/);
+        expect($r[0].getBoundingClientRect().width).to.be.at.least(5.5);
+      });
+    });
+  });
+}
+
+describe("An Event dated by a range", () => {
+  beforeEach(() => {
+    cy.bridge("create_document", {
+      docType: "event",
+      title: "Cy Temple rebuilt",
+      // Years no other Event of the demo Vault is near, so it is no Cluster.
+      fields: { start: "c. 3020–2990 BCE" },
+    });
+    cy.openApp();
+    cy.get("[data-testid=nav-timeline]").click();
+  });
+
+  it("is hatched on the Events Lane, and its card shows the Date as typed", () => {
+    cy.docByTitle("Cy Temple rebuilt").then(({ id }) => {
+      const mark = `${eventsLane} [data-testid=tl-mark][data-doc=${id}]`;
+      cy.get(mark).should("have.attr", "data-range", "true").click();
+      cy.get(eventCard).should("have.attr", "data-event", id);
+      cy.get(`${eventCard} [data-testid=tl-event-date]`).should("have.text", "c. 3020–2990 BCE");
+      // Its moment is a band over its years, not a line, hatched like its mark.
+      cy.get(`[data-testid=tl-pick-moment][data-doc=${id}]`).should(($b) => {
+        expect(Number($b.attr("width"))).to.be.greaterThan(2);
+        expect($b.attr("data-range")).to.equal("true");
+        const fillId = /url\(["']?#([^"')]+)/.exec($b.attr("fill") ?? "")?.[1] ?? "";
+        const pattern = $b[0].ownerDocument.getElementById(fillId);
+        expect(pattern?.tagName.toLowerCase(), "a hatching pattern fills the band").to.equal("pattern");
+      });
+    });
+  });
+});
+
+/** The card's "Alive then" entry for the Character `id`. */
+const aliveItem = (id: string) => `${eventCard} [data-testid=tl-event-alive-item][data-doc=${id}]`;
+
+for (const [lang, words] of [
+  ["en", { unsure: "(perhaps, up to 20)", sure: "(10 to 40)", at30: "(about 30)", at50: "(about 50)", dead: "(perhaps, about 75)" }],
+  [
+    "fr",
+    {
+      unsure: "(peut-être, jusqu’à 20 ans)",
+      sure: "(10 à 40 ans)",
+      at30: "(environ 30 ans)",
+      at50: "(environ 50 ans)",
+      dead: "(peut-être, environ 75 ans)",
+    },
+  ],
+] as const) {
+  describe(`"Alive then" with Dates that are ranges (${lang})`, () => {
+    beforeEach(() => {
+      cy.bridge("set_language", { lang });
+      // Centuries before any other Date of the demo Vault, so nobody else is alive then.
+      cy.bridge("create_document", { docType: "character", title: "Cy Baruch", fields: { born: "3640–3610 BCE", died: "3560 BCE" } });
+      cy.bridge("create_document", { docType: "character", title: "Cy Neriah", fields: { born: "3650 BCE", died: "3590–3570 BCE" } });
+    });
+    afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+    /** One Event at `start`, alone on its Lane so it is no Cluster, picked. */
+    const pickEventAt = (start: string) => {
+      cy.bridge("create_document", { docType: "event", title: "Cy Scroll", fields: { start } });
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.docByTitle("Cy Scroll").then(({ id }) => {
+        cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${id}]`).click({ force: true });
+        cy.get(eventCard).should("have.attr", "data-event", id);
+      });
+    };
+    const both = (fn: (baruch: string, neriah: string) => void) =>
+      cy.docByTitle("Cy Baruch").then((b) => cy.docByTitle("Cy Neriah").then((n) => fn(b.id, n.id)));
+
+    it("marks someone perhaps not yet born as perhaps, up to the oldest they could be", () => {
+      pickEventAt("3620 BCE");
+      both((baruch, neriah) => {
+        cy.get(aliveItem(baruch)).should("have.attr", "data-perhaps", "true").and("contain.text", words.unsure);
+        // Nobody's range touches Neriah here: listed as before.
+        cy.get(aliveItem(neriah)).should("not.have.attr", "data-perhaps");
+        cy.get(aliveItem(neriah)).should("contain.text", words.at30);
+      });
+    });
+
+    it("gives someone surely born by then the lowest and highest ages, without perhaps", () => {
+      pickEventAt("3600 BCE");
+      both((baruch, neriah) => {
+        cy.get(aliveItem(baruch)).should("not.have.attr", "data-perhaps");
+        cy.get(aliveItem(baruch)).should("contain.text", words.sure);
+        cy.get(aliveItem(neriah)).should("contain.text", words.at50);
+      });
+    });
+
+    it("marks someone who died some time in a range holding the moment as perhaps", () => {
+      pickEventAt("3575 BCE");
+      both((_, neriah) => {
+        cy.get(aliveItem(neriah)).should("have.attr", "data-perhaps", "true").and("contain.text", words.dead);
+      });
+    });
+  });
+}

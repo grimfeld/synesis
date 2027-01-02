@@ -184,6 +184,15 @@ describe("tutorialsFor", () => {
     expect(FEATURE_TUTORIALS).toContain("tidy-places");
   });
 
+  it("offers the Tabs Tutorial beside the Panes one on pages, and on Home, where a new tab opens", () => {
+    for (const place of [{ kind: "editor", type: "note" }, { kind: "hub", type: "character" }] as TutorialPlace[]) {
+      const ids = tutorialsFor(place, "mac");
+      expect(ids.indexOf("tabs"), JSON.stringify(place)).toBe(ids.indexOf("panes") + 1);
+    }
+    expect(tutorialsFor({ kind: "home" }, "mac")).toContain("tabs");
+    expect(FEATURE_TUTORIALS).toContain("tabs");
+  });
+
   it("lists nothing twice", () => {
     for (const p of places) {
       const ids = tutorialsFor(p, "mac");

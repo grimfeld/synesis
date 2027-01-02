@@ -42,6 +42,36 @@ export function spanFill(
   };
 }
 
+/** The stripes' spacing in a range's hatching, in pixels: `RANGE_MIN_PX` holds two. */
+const HATCH_PX = 5;
+
+/**
+ * The fill for a range's bar or band (ADR 0036): diagonal stripes of `color`
+ * over a pale wash of it (`def`, to put next to the shape), so it never reads
+ * as a Span's solid bar, and the stripes show on either theme's background,
+ * since `color` is the theme's own type colour. It does not fade: the
+ * hatching already says the moment is unsure.
+ */
+export function rangeFill(id: string, color: string): { fill: string; def: React.ReactNode } {
+  return {
+    fill: `url(#${id})`,
+    def: (
+      <defs>
+        <pattern
+          id={id}
+          patternUnits="userSpaceOnUse"
+          width={HATCH_PX}
+          height={HATCH_PX}
+          patternTransform="rotate(45)"
+        >
+          <rect width={HATCH_PX} height={HATCH_PX} style={{ fill: color, fillOpacity: 0.22 }} />
+          <line x1={1} y1={0} x2={1} y2={HATCH_PX} style={{ stroke: color, strokeWidth: 2 }} />
+        </pattern>
+      </defs>
+    ),
+  };
+}
+
 /**
  * A single point's look: approximate is faded with a dashed outline; a guess
  * is hollow, dotted and fainter still.
@@ -56,11 +86,15 @@ export function pointLook(c: Certainty): {
   return { opacity: 1, dash: undefined, hollow: false };
 }
 
-/** `data-certainty` (the weaker end), and for a span each end's, for tests. */
+/**
+ * `data-certainty` (the weaker end), and for a span each end's, for tests;
+ * `data-range` on a Date that is a range, drawn hatched.
+ */
 export function certaintyAttrs(m: Mark, span: boolean) {
   return {
     "data-certainty": leastCertain(m.fromCertainty, m.toCertainty),
     "data-from-certainty": span ? m.fromCertainty : undefined,
     "data-to-certainty": span ? m.toCertainty : undefined,
+    "data-range": m.rangeEnd != null ? "true" : undefined,
   };
 }

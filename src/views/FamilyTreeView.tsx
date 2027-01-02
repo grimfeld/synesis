@@ -14,7 +14,7 @@ import {
   type PersonBox,
 } from "@/lib/familyTree";
 import { moveActive } from "@/lib/docPicker";
-import { otherPane, type View } from "@/lib/panes";
+import { otherPane, type OpenIn, type View } from "@/lib/panes";
 import { enterPick, searchTree } from "@/lib/treeSearch";
 import { usePanZoom } from "@/lib/usePanZoom";
 import { useQuery } from "@/lib/useQuery";
@@ -236,10 +236,11 @@ function PersonCard({
   /** The card is going with the focus inside it: whose box takes it. Null when it has not gone. */
   onLeave: (id: string | null) => void;
   onFocus: () => void;
-  onOpen: (other: boolean) => void;
+  onOpen: (where: OpenIn) => void;
   onClose: () => void;
 }) {
   const t = useT();
+  const s = useStore();
   const { data } = useQuery<DatedProperty[]>({
     key: ["family-tree-card", person.id],
     deps: { ids: [person.id] },
@@ -321,7 +322,7 @@ function PersonCard({
           size="sm"
           className="h-auto min-h-8 min-w-0 whitespace-normal"
           data-testid="family-tree-card-open"
-          onClick={(e) => onOpen(otherPane(e))}
+          {...s.clicks(onOpen)}
         >
           {t.family_tree.open_hub}
         </Button>
@@ -846,9 +847,9 @@ export function FamilyTreeView({ view }: { view: FamilyTreeKind }) {
                 setSelected(null);
                 refocus(shown.id);
               }}
-              onOpen={(other) => {
+              onOpen={(where) => {
                 setSelected(null);
-                s.openDoc(shown.id, other);
+                s.openDoc(shown.id, where);
               }}
               onClose={() => setSelected(null)}
             />

@@ -62,11 +62,13 @@ import {
   yearTicks,
   hiddenMatches,
   leastCertain,
+  markEnd,
   matchedLanes,
   NO_FILTERS,
   formatYear,
   placeMarks,
   propertyNames,
+  rangeBar,
   type EventLine,
   type Lane,
   type LaneInput,
@@ -137,7 +139,7 @@ import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedL
 import { TimelineEventCard } from "@/components/TimelineEventCard";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
-import { spanFill, useFadeIds } from "@/components/CertaintyShapes";
+import { rangeFill, spanFill, useFadeIds } from "@/components/CertaintyShapes";
 
 /** The plot's left edge: no margin of names, so the plot takes the width. */
 const GUTTER = 8;
@@ -197,27 +199,25 @@ function EventLinesLayer({
           "data-active": on ? "true" : undefined,
         };
         if (l.x2 != null) {
-          // A band is treated as its bar is: faded at an uncertain end only.
-          const { fill, def } = spanFill(
-            `${ids}-${i}`,
-            "var(--c-event)",
-            l.x2 - l.x,
-            l.fromCertainty,
-            l.toCertainty,
-          );
+          // A band is treated as its bar is: faded at an uncertain end only,
+          // or hatched over the years of a range (ADR 0036).
+          const { fill, def } = l.range
+            ? rangeFill(`${ids}-${i}`, "var(--c-event)")
+            : spanFill(`${ids}-${i}`, "var(--c-event)", l.x2 - l.x, l.fromCertainty, l.toCertainty);
           return (
             <g key={l.key}>
               {def}
               <rect
                 {...common}
-                data-from-certainty={l.fromCertainty}
-                data-to-certainty={l.toCertainty}
+                data-from-certainty={l.range ? undefined : l.fromCertainty}
+                data-to-certainty={l.range ? undefined : l.toCertainty}
+                data-range={l.range ? "true" : undefined}
                 x={l.x}
                 y={top}
                 width={l.x2 - l.x}
                 height={bottom - top}
                 fill={fill}
-                fillOpacity={on ? 0.16 : 0.06}
+                fillOpacity={l.range ? (on ? 0.4 : 0.18) : on ? 0.16 : 0.06}
               />
             </g>
           );
@@ -505,7 +505,7 @@ export function TimelineView() {
   // the picked Event's: the view Zoom to its years shows (`useTimelinePeriod` moves to it).
   const goTo = s.timelineGoTo;
   let asked = goTo != null && picked?.id === goTo ? pickYears : null;
-  if (goTo != null && eventMark?.doc.id === goTo) asked = [eventMark.from, eventMark.to ?? eventMark.from];
+  if (goTo != null && eventMark?.doc.id === goTo) asked = [eventMark.from, markEnd(eventMark)];
   const goToView = asked && pickZoomView(asked);
   const view: [number, number] = [from, to];
   const period = useTimelinePeriod({ loaded: !!data, ready: allLanes.length > 0, extent, view, goToView, move, nextGesture });
@@ -963,11 +963,32 @@ export function TimelineView() {
   };
   /**
    * The picked Event's moment, from `y1` down to `y2`: a line at its Date, a
-   * band over its Span.
+   * band over its Span or over the years of its range.
    */
-  const moment = (y1: number, y2: number) => {
+  const moment = (y1: number, y2: number, where: string) => {
     if (!eventMark) return null;
     const x1 = x(eventMark.from);
+    if (eventMark.rangeEnd != null) {
+      // Hatched over the range's bar, as its mark and Event line are (ADR 0036).
+      const [a, b] = rangeBar({ from: eventMark.from, rangeEnd: eventMark.rangeEnd }, x);
+      const { fill, def } = rangeFill(`${fadeIds}-moment-${where}`, "var(--c-event)");
+      return (
+        <g className="pointer-events-none">
+          {def}
+          <rect
+            data-testid="tl-pick-moment"
+            data-doc={eventMark.doc.id}
+            data-range="true"
+            x={a}
+            y={y1}
+            width={b - a}
+            height={Math.max(y2 - y1, 0)}
+            fill={fill}
+            fillOpacity={0.3}
+          />
+        </g>
+      );
+    }
     const span = eventMark.to != null;
     return (
       <rect
@@ -975,7 +996,7 @@ export function TimelineView() {
         data-doc={eventMark.doc.id}
         x={span ? x1 : x1 - 1}
         y={y1}
-        width={span ? Math.max(x(eventMark.to as number) - x1, 2) : 2}
+        width={span ? Math.max(x(markEnd(eventMark)) - x1, 2) : 2}
         height={Math.max(y2 - y1, 0)}
         fill="var(--c-event)"
         fillOpacity={span ? 0.12 : 0.6}
@@ -1077,7 +1098,7 @@ export function TimelineView() {
           {tickLines(0, h)}
           <g clipPath="url(#tl-plot-pick)">
             {band(0, h)}
-            {moment(0, h)}
+            {moment(0, h, "pick")}
           </g>
           {lines.length > 0 && (
             <EventLinesLayer
@@ -1426,7 +1447,7 @@ export function TimelineView() {
                   )}
                   <g clipPath="url(#tl-plot)">
                     {band(AXIS_H - 8, headH)}
-                    {moment(AXIS_H - 8, headH)}
+                    {moment(AXIS_H - 8, headH, "head")}
                   </g>
                   {eventsLane && laneRow(eventsLane, AXIS_H, "tl-plot")}
                 </svg>
@@ -1489,7 +1510,7 @@ export function TimelineView() {
               {tickLines(0, bodyH)}
               <g clipPath="url(#tl-plot-below)">
                 {band(0, bodyH)}
-                {moment(0, bodyH)}
+                {moment(0, bodyH, "body")}
               </g>
               {lines.length > 0 && layout.rows > 0 && (
                 <EventLinesLayer

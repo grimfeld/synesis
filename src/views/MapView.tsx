@@ -62,7 +62,7 @@ import { filterKeyOf, useMapFollow } from "./useMapFollow";
 import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
-import { yearOf } from "@/lib/timeline";
+import { lastYearOf, yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, MAX_ZOOM, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
 import { MarkerLayer, onMarker, type MarkerSpec } from "@/lib/mapMarkers";
@@ -416,9 +416,13 @@ export function MapView() {
       }),
     [places, unpinnedRegions, journeys, s.docs, rows, datedData, pf, tagsByDoc],
   );
-  // The slider's track: every year the Vault's Dates name, as the Timeline's.
+  // The slider's track: every year the Vault's Dates name, as the Timeline's,
+  // a range's last year too (ADR 0036).
   const extent = useMemo(
-    () => sliderExtent((rows ?? []).filter((r) => r.date).map((r) => yearOf(r.date!))),
+    () =>
+      sliderExtent(
+        (rows ?? []).filter((r) => r.date).flatMap((r) => [yearOf(r.date!), lastYearOf(r.date!)]),
+      ),
     [rows],
   );
   const filteredPlaces = useMemo(

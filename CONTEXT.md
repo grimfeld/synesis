@@ -164,7 +164,7 @@ One Place on a Journey, at one position in its order. The same Place may be Stop
 _Avoid_: Leg, Waypoint, Station
 
 **Date**:
-A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span.
+A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span. May be a range or a century ("180–100 BCE", "3rd century BCE"), when all that is known is that the moment falls within those years. A range is one Date, not a Span: it says when something happened, not how long it lasted.
 _Avoid_: Timestamp, year (a year is one precision of Date); unknown Date (a guess has a value)
 
 **Reckoning**:
@@ -292,6 +292,10 @@ _Avoid_: Split, tab, column
 **Window**:
 A separate window of the app on a desktop Device, with its own Panes. The same document may be open in several Windows and Panes at once, and they always show the same text.
 _Avoid_: Instance, view
+
+**Tab**:
+What is open together in a Window on a desktop Device: one page, or two Panes side by side. A Window can hold several and shows one at a time. Kept on the Device, never synced.
+_Avoid_: Pane (one side of what a Tab holds), Window, Dashboard (which is kept in the Vault)
 
 **Command**:
 A named action the user can run from the Command Palette ("New Clipping", "Toggle Source mode", "Go to Graph"). Commands may also have a keyboard shortcut; the shortcut is a way to run the command, not a separate thing.

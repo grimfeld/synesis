@@ -5,6 +5,10 @@
 //!
 //! Astronomical years: 1 CE = 1, 1 BCE = 0, 2 BCE = -1. An era marker is
 //! required, so bare numbers never become Dates.
+//!
+//! A Date may be a range of years or a century ("180–100 BCE", "3rd century
+//! BCE", ADR 0036): one moment somewhere in those years, carried as one Date
+//! with a first and a last year, never as a start and an end.
 
 use crate::scripture::Lang;
 use serde::{Deserialize, Serialize};
@@ -58,6 +62,10 @@ pub struct BibleDate {
     pub month: Option<u8>,
     pub day: Option<u8>,
     pub certainty: Certainty,
+    /// The last year of a range or a century, astronomical; `None` for a
+    /// single Date. `year` is then the range's first year, where it sorts.
+    #[serde(default)]
+    pub last_year: Option<i32>,
 }
 
 impl BibleDate {
@@ -69,7 +77,8 @@ impl BibleDate {
         }
     }
 
-    /// Position on a continuous year axis, for sorting and the Timeline.
+    /// Position on a continuous year axis, for sorting and the Timeline. A
+    /// range sorts from its first year, where its bar begins.
     pub fn sort_key(&self) -> f64 {
         let m = self.month.map(|m| (m as f64 - 1.0) / 12.0).unwrap_or(0.0);
         let d = self.day.map(|d| (d as f64 - 1.0) / 365.0).unwrap_or(0.0);
@@ -78,11 +87,8 @@ impl BibleDate {
 
     /// The year as people say it: (1513, true) for 1513 BCE, (33, false) for 33 CE.
     pub fn era_year(&self) -> (i32, bool) {
-        if self.year <= 0 {
-            (1 - self.year, true)
-        } else {
-            (self.year, false)
-        }
+        let EraYear { era_year, bce } = EraYear::of(self.year);
+        (era_year, bce)
     }
 
     /// Parse a Date written in English or French. `None` when the text is not a Date.
@@ -105,6 +111,7 @@ impl BibleDate {
         Ok(DateReading {
             era_year,
             bce,
+            last: date.last_year.map(EraYear::of),
             reckoning,
             month: date.month,
             hebrew_month,
@@ -116,29 +123,289 @@ impl BibleDate {
 
     /// The Date and what the text said about it beyond the Date itself, or the
     /// most helpful reason it is not one.
+    ///
+    /// A single Date is tried first, so every text read before a range could
+    /// be still reads the same: "Nisan 14-33 CE" is one day, not a range, and
+    /// "Nisan 14-33 CE?" is that day with its "?" in the wrong place.
     fn parse_parts(text: &str) -> Result<Parsed, DateError> {
         let text = without_notes(text);
-        let cleaned = clean(&text);
-        let tokens = join_adar(cleaned.split_whitespace().collect());
-        let read = match era_suffix(&tokens) {
-            Some((bce, reckoning, n)) => {
-                read_tokens(&tokens[..tokens.len() - n], bce).map(|(date, hebrew_month)| Parsed {
-                    date,
-                    hebrew_month,
-                    reckoning,
-                })
+        match parse_single(&text) {
+            Ok(parsed) => Ok(parsed),
+            Err(Single {
+                error,
+                guess_misplaced: true,
+            }) => Err(error),
+            Err(Single { error, .. }) => parse_range(&text).unwrap_or(Err(error)),
+        }
+    }
+}
+
+/// Why a text is not one Date.
+struct Single {
+    error: DateError,
+    /// The text is one Date but for a "?" after its era, so it is no range
+    /// either.
+    guess_misplaced: bool,
+}
+
+impl From<DateError> for Single {
+    fn from(error: DateError) -> Single {
+        Single {
+            error,
+            guess_misplaced: false,
+        }
+    }
+}
+
+/// One Date, or one century, with no range separator of its own.
+fn parse_single(text: &str) -> Result<Parsed, Single> {
+    let cleaned = clean(text);
+    let as_typed = join_adar(cleaned.split_whitespace().collect());
+    let mut tokens = as_typed.clone();
+    let trailing_guess = take_guess_after_era(&mut tokens);
+    match era_suffix(&tokens) {
+        Some((bce, reckoning, n)) => {
+            let before = &tokens[..tokens.len() - n];
+            if let Some(side) = century(before, bce, false) {
+                let side = Side {
+                    guess: side.guess || trailing_guess,
+                    ..side
+                };
+                return Ok(Parsed::range(side, side, reckoning));
             }
-            None => Err(no_era(&tokens)),
-        };
-        // Whatever else is wrong, two years in one value is the thing to say:
-        // the fix is two Properties, not a better spelling.
-        read.map_err(|e| {
-            if looks_like_span(&text) {
-                DateError::SpanInOneValue
+            // A single Date's "?" sits on its year, as it always has: after
+            // the era it is only for a century or a range.
+            let single = read_tokens(before, bce);
+            if trailing_guess {
+                return Err(Single {
+                    error: no_era(&as_typed),
+                    guess_misplaced: single.is_ok(),
+                });
+            }
+            let (date, hebrew_month) = single?;
+            Ok(Parsed {
+                date,
+                hebrew_month,
+                reckoning,
+            })
+        }
+        None => Err(no_era(&tokens).into()),
+    }
+}
+
+/// A range: two years or centuries joined by a dash, "to" or "à", the last
+/// with its era, the first with its own or the last's. `None` when the text
+/// is no range at all, so the single Date's reason stands.
+fn parse_range(text: &str) -> Option<Result<Parsed, DateError>> {
+    use std::sync::LazyLock;
+    static SEPARATOR: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)\s*[-–—]\s*|\s+(?:to|à)\s+").unwrap());
+    // Each candidate reads the whole text again: past the length of any
+    // range people write, there is none to find.
+    if collapsed_chars(text) > MAX_RANGE_CHARS {
+        return None;
+    }
+    let mut of_days = false;
+    // Each dash is a candidate: the one in "J.-C." makes no range, the one
+    // between the years does. Only the first few are tried: a range people
+    // write has at most one dash inside "J.-C." on each side and the one
+    // joining them.
+    for sep in SEPARATOR.find_iter(text).take(MAX_SEPARATORS) {
+        let (left, right) = (&text[..sep.start()], &text[sep.end()..]);
+        match range_of(left, right) {
+            Ok(parsed) => return Some(parsed),
+            Err(Refusal::OfDays) => of_days = true,
+            Err(Refusal::NotARange) => {}
+        }
+    }
+    of_days.then_some(Err(DateError::RangeOfDays))
+}
+
+/// How many separators a range's text is tried at, from its start.
+const MAX_SEPARATORS: usize = 8;
+
+/// The longest text read as a range, notes removed and runs of spaces
+/// counted as one: well above the longest spelling people write, "environ
+/// IIIe siècle avant notre ère – environ IIe siècle avant notre ère" (72).
+const MAX_RANGE_CHARS: usize = 256;
+
+/// The length of `text` with each run of whitespace counted as one space.
+fn collapsed_chars(text: &str) -> usize {
+    text.split_whitespace().map(|w| w.chars().count() + 1).sum()
+}
+
+/// Why two halves of a text make no range.
+enum Refusal {
+    /// One half names a month: a range is of years or centuries.
+    OfDays,
+    NotARange,
+}
+
+/// The range `left` to `right`, or backwards; why not, when it is neither.
+fn range_of(left: &str, right: &str) -> Result<Result<Parsed, DateError>, Refusal> {
+    let (left, right) = (clean(left), clean(right));
+    let mut left: Vec<&str> = join_adar(left.split_whitespace().collect());
+    let mut right: Vec<&str> = join_adar(right.split_whitespace().collect());
+    let right_guess = take_guess_after_era(&mut right);
+    let left_guess = take_guess_after_era(&mut left);
+    let left_era = era_suffix(&left);
+    if let Some((_, _, n)) = left_era {
+        left.truncate(left.len() - n);
+    }
+    // No era at the end, no range: "Nisan 14-33" lacks its era, whatever
+    // else it lacks.
+    let (bce, reckoning, n) = era_suffix(&right).ok_or(Refusal::NotARange)?;
+    right.truncate(right.len() - n);
+    // After the eras: the "av" of "av. n. è." is no month (Av is).
+    if [&left, &right]
+        .iter()
+        .any(|half| half.iter().any(|t| month_of(t).is_some()))
+    {
+        return Err(Refusal::OfDays);
+    }
+    let last = side(&right, bce, false).ok_or(Refusal::NotARange)?;
+    let last = Side {
+        guess: last.guess || right_guess,
+        ..last
+    };
+    let left_bce = left_era.map_or(bce, |(left_bce, _, _)| left_bce);
+    let first = side(&left, left_bce, last.century).ok_or(Refusal::NotARange)?;
+    let first = Side {
+        guess: first.guess || left_guess,
+        ..first
+    };
+    if first.first > last.last {
+        return Ok(Err(DateError::BackwardsRange));
+    }
+    Ok(Ok(Parsed::range(first, last, reckoning)))
+}
+
+/// One half of a range, or a century alone: the years it covers and what
+/// was said of its certainty.
+#[derive(Clone, Copy)]
+struct Side {
+    first: i32,
+    last: i32,
+    guess: bool,
+    approx: bool,
+    century: bool,
+}
+
+/// A year or a century before its era: "c. 180", "100?", "3rd century".
+/// `bare_ordinal` lets "3rd" stand for a century, as in "3rd–2nd century BCE".
+fn side(tokens: &[&str], bce: bool, bare_ordinal: bool) -> Option<Side> {
+    if let Some(c) = century(tokens, bce, bare_ordinal) {
+        return Some(c);
+    }
+    let (date, _) = read_tokens(tokens, bce).ok()?;
+    if date.month.is_some() {
+        return None;
+    }
+    Some(Side {
+        first: date.year,
+        last: date.year,
+        guess: date.certainty == Certainty::Guess,
+        approx: date.certainty == Certainty::Approximate,
+        century: false,
+    })
+}
+
+/// A century: "3rd century", "IIIe siècle", "c. 4th century?"; 3rd century
+/// BCE is 300 to 201 BCE, 4th century CE is 301 to 400 CE. `bare_ordinal`
+/// reads "3rd" alone as one too.
+fn century(tokens: &[&str], bce: bool, bare_ordinal: bool) -> Option<Side> {
+    let mut tokens = tokens.to_vec();
+    let mut guess = take_leading_guess(&mut tokens);
+    let approx = take_approx(&mut tokens);
+    guess |= take_leading_guess(&mut tokens);
+    if tokens.last() == Some(&"?") {
+        tokens.pop();
+        guess = true;
+    }
+    if let Some(last) = tokens.last_mut() {
+        if let Some(rest) = last.strip_suffix('?') {
+            *last = rest;
+            guess = true;
+        }
+    }
+    let n = match tokens[..] {
+        [ordinal, word] if CENTURY.contains(&word) => century_number(ordinal)?,
+        [ordinal] if bare_ordinal => century_number(ordinal)?,
+        _ => return None,
+    };
+    let (first, last) = if bce {
+        (1 - n * 100, 1 - ((n - 1) * 100 + 1))
+    } else {
+        ((n - 1) * 100 + 1, n * 100)
+    };
+    Some(Side {
+        first,
+        last,
+        guess,
+        approx,
+        century: true,
+    })
+}
+
+const CENTURY: &[&str] = &[
+    "century",
+    "centuries",
+    "siècle",
+    "siècles",
+    "siecle",
+    "siecles",
+];
+
+/// The number in a century's ordinal: "3rd", "21st", "IIIe", "Ier", "3e".
+fn century_number(ordinal: &str) -> Option<i32> {
+    let n = ["st", "nd", "rd", "th", "er", "ème", "eme", "e"]
+        .iter()
+        .find_map(|suffix| ordinal.strip_suffix(suffix))
+        .filter(|n| !n.is_empty())?;
+    let n = n.parse::<i32>().ok().or_else(|| roman(n))?;
+    (1..=100).contains(&n).then_some(n)
+}
+
+/// A Roman numeral up to L, lowercase, as French writes centuries.
+fn roman(s: &str) -> Option<i32> {
+    let value = |c| match c {
+        'i' => Some(1),
+        'v' => Some(5),
+        'x' => Some(10),
+        'l' => Some(50),
+        _ => None,
+    };
+    let digits: Vec<i32> = s.chars().map(value).collect::<Option<_>>()?;
+    let mut n = 0;
+    for (i, d) in digits.iter().enumerate() {
+        if digits.get(i + 1).is_some_and(|next| next > d) {
+            n -= d;
+        } else {
+            n += d;
+        }
+    }
+    Some(n)
+}
+
+/// Take a "?" after the era off `tokens`, alone or glued to its last word
+/// ("3rd century BCE?"); whether there was one.
+fn take_guess_after_era(tokens: &mut Vec<&str>) -> bool {
+    match tokens.last().copied() {
+        Some("?") if tokens.len() > 1 && era_suffix(&tokens[..tokens.len() - 1]).is_some() => {
+            tokens.pop();
+            true
+        }
+        Some(t) if t.len() > 1 && t.ends_with('?') => {
+            let i = tokens.len() - 1;
+            tokens[i] = &t[..t.len() - 1];
+            if era_suffix(tokens).is_some() {
+                true
             } else {
-                e
+                tokens[i] = t;
+                false
             }
-        })
+        }
+        _ => false,
     }
 }
 
@@ -147,6 +414,31 @@ struct Parsed {
     /// The Hebrew month, when the text named one.
     hebrew_month: Option<HebrewMonth>,
     reckoning: Reckoning,
+}
+
+impl Parsed {
+    /// The range from `first`'s first year to `last`'s last: a guess if
+    /// either half is one, else approximate if either is (ADR 0025).
+    fn range(first: Side, last: Side, reckoning: Reckoning) -> Parsed {
+        let certainty = if first.guess || last.guess {
+            Certainty::Guess
+        } else if first.approx || last.approx {
+            Certainty::Approximate
+        } else {
+            Certainty::Exact
+        };
+        Parsed {
+            date: BibleDate {
+                year: first.first,
+                month: None,
+                day: None,
+                certainty,
+                last_year: Some(last.last),
+            },
+            hebrew_month: None,
+            reckoning,
+        }
+    }
 }
 
 /// "Adar I" and "Adar II" as one month token each. Only after "adar": a bare
@@ -213,6 +505,7 @@ fn read_tokens(tokens: &[&str], bce: bool) -> Result<(BibleDate, Option<HebrewMo
         month,
         day,
         certainty,
+        last_year: None,
     };
     Ok((date, name))
 }
@@ -307,6 +600,9 @@ pub struct DateReading {
     /// The year as people say it, with `bce` for its era: 1513 and true for 1513 BCE.
     pub era_year: i32,
     pub bce: bool,
+    /// A range's last year; `None` for a single Date. `era_year` and `bce`
+    /// are then its first year.
+    pub last: Option<EraYear>,
     /// The Reckoning the text was written in, so the preview answers in it.
     pub reckoning: Reckoning,
     /// Civil month, 1–12.
@@ -317,6 +613,30 @@ pub struct DateReading {
     pub day: Option<u8>,
     pub certainty: Certainty,
     pub precision: Precision,
+}
+
+/// A year as people say it: 1513 and true for 1513 BCE.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct EraYear {
+    pub era_year: i32,
+    pub bce: bool,
+}
+
+impl EraYear {
+    /// The astronomical `year` as people say it.
+    fn of(year: i32) -> EraYear {
+        if year <= 0 {
+            EraYear {
+                era_year: 1 - year,
+                bce: true,
+            }
+        } else {
+            EraYear {
+                era_year: year,
+                bce: false,
+            }
+        }
+    }
 }
 
 /// The Reckoning a Date was written in: which pair of era markers it uses.
@@ -421,6 +741,46 @@ impl DatePick {
         });
         parts.push(era.into());
         parts.join(" ")
+    }
+}
+
+impl DateReading {
+    /// The Date in the picker's form for `lang`, in the Reckoning typed: what
+    /// the preview shows. A range gives both years, its era once when they
+    /// share it ("180–100 BCE", "100 BCE – 50 CE"), "c." before it and "?"
+    /// on its last year, as a single Date has them.
+    pub fn words(&self, lang: Lang) -> String {
+        let Some(last) = self.last else {
+            return DatePick::from(self).words(lang, self.reckoning);
+        };
+        let era = |bce| self.reckoning.era(bce, lang);
+        let guess = match (self.certainty, lang) {
+            (Certainty::Guess, Lang::En) => "?",
+            (Certainty::Guess, Lang::Fr) => " ?",
+            _ => "",
+        };
+        let approx = match (self.certainty, lang) {
+            (Certainty::Approximate, Lang::En) => "c. ",
+            (Certainty::Approximate, Lang::Fr) => "vers ",
+            _ => "",
+        };
+        let years = if self.bce == last.bce {
+            format!(
+                "{}–{}{guess} {}",
+                self.era_year,
+                last.era_year,
+                era(last.bce)
+            )
+        } else {
+            format!(
+                "{} {} – {}{guess} {}",
+                self.era_year,
+                era(self.bce),
+                last.era_year,
+                era(last.bce)
+            )
+        };
+        format!("{approx}{years}")
     }
 }
 
@@ -628,9 +988,11 @@ pub enum DateError {
     NoEra,
     /// A word where a month goes that names no month.
     UnknownMonth,
-    /// Two years in one value, joined by a dash or "to"/"à": a Span is two
-    /// Dates, each in its own Property.
-    SpanInOneValue,
+    /// A range of days or months ("14-15 Nisan 33 CE"): a range is of years
+    /// or centuries.
+    RangeOfDays,
+    /// A range whose first year comes after its last ("100–180 BCE").
+    BackwardsRange,
     /// Anything else.
     Unreadable,
 }
@@ -657,18 +1019,6 @@ fn clean(text: &str) -> String {
             }
         })
         .collect()
-}
-
-/// Two numbers joined by a dash or by "to"/"à", as in "1513–1473 BCE". An ISO
-/// calendar date ("2026-08-02") is three numbers, not a Span.
-fn looks_like_span(text: &str) -> bool {
-    use std::sync::LazyLock;
-    static SPAN: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"(?i)\d[^\d]*?(?:[-–—]|\bto\b|\bà\b)[^\d]*?\d").unwrap()
-    });
-    static ISO: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^\s*\d+-\d+-\d+\s*$").unwrap());
-    SPAN.is_match(text) && !ISO.is_match(text)
 }
 
 const APPROX: &[&str] = &[
@@ -855,6 +1205,7 @@ mod tests {
                 month: None,
                 day: None,
                 certainty: Certainty::Exact,
+                last_year: None,
             })
         );
         assert_eq!(p("33 CE").unwrap().year, 33);
@@ -943,11 +1294,205 @@ mod tests {
         assert_eq!(read("c. ? BCE"), Err(Unreadable));
         assert_eq!(read("Nisan ? CE"), Err(Unreadable));
         assert_eq!(read("2000?"), Err(NoEra));
-        // A guessed Span is still two Dates in one value.
-        assert_eq!(read("2000? – 1800? BCE"), Err(SpanInOneValue));
-        assert_eq!(read("2000?-1800 BCE"), Err(SpanInOneValue));
-        assert_eq!(read("? 2000 to 1800 BCE"), Err(SpanInOneValue));
-        assert_eq!(read("2000 ? à 1800 ? av. n. è."), Err(SpanInOneValue));
+        // A guessed range is a range that is a guess (ADR 0036).
+        for s in [
+            "2000? – 1800? BCE",
+            "2000?-1800 BCE",
+            "? 2000 to 1800 BCE",
+            "2000 ? à 1800 ? av. n. è.",
+        ] {
+            assert_eq!(range(s), (-1999, -1799, Certainty::Guess), "{s}");
+        }
+    }
+
+    /// The first and last astronomical years and the certainty of a range.
+    fn range(s: &str) -> (i32, i32, Certainty) {
+        let d = p(s).unwrap_or_else(|| panic!("{s:?} is a Date"));
+        let last = d.last_year.unwrap_or_else(|| panic!("{s:?} is a range"));
+        (d.year, last, d.certainty)
+    }
+
+    #[test]
+    fn a_range_of_years_is_one_date() {
+        use Certainty::*;
+        for (s, want) in [
+            ("180–100 BCE", (-179, -99, Exact)),
+            ("180-100 BCE", (-179, -99, Exact)),
+            ("180—100 BCE", (-179, -99, Exact)),
+            ("180 – 100 BCE", (-179, -99, Exact)),
+            ("1513–1473 BCE", (-1512, -1472, Exact)),
+            ("100 BCE – 50 CE", (-99, 50, Exact)),
+            ("29 to 33 CE", (29, 33, Exact)),
+            ("1513 BCE – 1473 BCE", (-1512, -1472, Exact)),
+            ("1513 à 1473 av. n. è.", (-1512, -1472, Exact)),
+            ("180–100 av. n. è.", (-179, -99, Exact)),
+            ("100 av. J.-C. – 50 ap. J.-C.", (-99, 50, Exact)),
+            ("1513 av. J.-C. – 1473 av. J.-C.", (-1512, -1472, Exact)),
+            ("c. 850–800 BCE", (-849, -799, Approximate)),
+            ("c. 180 – c. 100 BCE", (-179, -99, Approximate)),
+            ("c. 1513 BCE – c. 1473 BCE", (-1512, -1472, Approximate)),
+            ("vers 180 – vers 100 av. n. è.", (-179, -99, Approximate)),
+            ("180–100? BCE", (-179, -99, Guess)),
+            ("180–100 ? av. n. è.", (-179, -99, Guess)),
+            ("c. 180–100? BCE", (-179, -99, Guess)),
+            ("180–100 BCE (Dan 11)", (-179, -99, Exact)),
+        ] {
+            assert_eq!(range(s), want, "{s}");
+        }
+        let d = p("180–100 BCE").unwrap();
+        assert_eq!(
+            (d.month, d.day, d.precision()),
+            (None, None, Precision::Year)
+        );
+    }
+
+    #[test]
+    fn a_century_is_a_range() {
+        use Certainty::*;
+        for (s, want) in [
+            ("3rd century BCE", (-299, -200, Exact)),
+            ("4th century CE", (301, 400, Exact)),
+            ("1st century CE", (1, 100, Exact)),
+            ("1st century BCE", (-99, 0, Exact)),
+            ("21st century CE", (2001, 2100, Exact)),
+            ("2nd century BC", (-199, -100, Exact)),
+            ("c. 3rd century BCE", (-299, -200, Approximate)),
+            ("3rd century BCE?", (-299, -200, Guess)),
+            ("IIIe siècle av. n. è.", (-299, -200, Exact)),
+            ("IVe siècle de n. è.", (301, 400, Exact)),
+            ("Ier siècle de n. è.", (1, 100, Exact)),
+            ("XIXe siècle ap. J.-C.", (1801, 1900, Exact)),
+            ("3e siècle av. n. è.", (-299, -200, Exact)),
+            ("vers IIIe siècle av. n. è.", (-299, -200, Approximate)),
+            ("IIIe siècle av. n. è. ?", (-299, -200, Guess)),
+            ("3rd–2nd century BCE", (-299, -100, Exact)),
+            ("3rd century BCE – 1st century CE", (-299, 100, Exact)),
+        ] {
+            assert_eq!(range(s), want, "{s}");
+        }
+    }
+
+    #[test]
+    fn a_guess_after_the_era_is_only_for_centuries_and_ranges() {
+        use DateError::*;
+        // As before ranges: a single Date's "?" sits on its year.
+        assert_eq!(read("1513 BCE?"), Err(NoEra));
+        assert_eq!(read("1513 BCE ?"), Err(Unreadable));
+        assert_eq!(read("1513 av. n. è. ?"), Err(Unreadable));
+        assert_eq!(read("14 Nisan 33 CE?"), Err(NoEra));
+        assert_eq!(read("Nisan 14-33 CE?"), Err(NoEra));
+        assert_eq!(read("April 1–30 CE?"), Err(NoEra));
+        assert_eq!(range("c. 180 – c. 100 BCE?"), (-179, -99, Certainty::Guess));
+        assert_eq!(range("3rd century BCE?"), (-299, -200, Certainty::Guess));
+    }
+
+    #[test]
+    fn a_day_with_a_dash_and_no_era_has_no_era() {
+        use DateError::*;
+        assert_eq!(read("Nisan 14-33"), Err(NoEra));
+        assert_eq!(read("April 1–30"), Err(NoEra));
+    }
+
+    #[test]
+    fn a_long_french_range_with_c_on_each_side_is_read() {
+        use Certainty::*;
+        for s in [
+            "c. IIIe siècle avant Jésus-Christ à c. IIe siècle avant Jésus-Christ",
+            "environ IIIe siècle avant notre ère – environ IIe siècle avant notre ère",
+        ] {
+            assert_eq!(range(s), (-299, -100, Approximate), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_long_run_of_dashes_is_refused_quickly() {
+        let text = format!("{} BCE", "-".repeat(100_000));
+        let start = std::time::Instant::now();
+        assert!(read(&text).is_err());
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_day_joined_to_its_year_by_a_dash_is_still_one_day() {
+        for s in ["Nisan 14-33 CE", "April 1–30 CE", "Nisan 14 - 33 CE"] {
+            let d = p(s).unwrap_or_else(|| panic!("{s:?} is a Date"));
+            assert_eq!(d.last_year, None, "{s}");
+            assert_eq!(d.precision(), Precision::Day, "{s}");
+        }
+        let d = p("April 1–30 CE").unwrap();
+        assert_eq!((d.year, d.month, d.day), (30, Some(4), Some(1)));
+    }
+
+    #[test]
+    fn a_range_of_days_or_months_is_refused() {
+        use DateError::*;
+        assert_eq!(read("14-15 Nisan 33 CE"), Err(RangeOfDays));
+        assert_eq!(read("14–15 Nissan 33 de n. è."), Err(RangeOfDays));
+        assert_eq!(read("Nisan–Iyyar 33 CE"), Err(RangeOfDays));
+        assert_eq!(read("14 Nisan 33 CE – 15 Nisan 33 CE"), Err(RangeOfDays));
+        assert_eq!(read("April 33 CE to May 33 CE"), Err(RangeOfDays));
+    }
+
+    #[test]
+    fn a_range_written_backwards_is_refused() {
+        use DateError::*;
+        assert_eq!(read("100–180 BCE"), Err(BackwardsRange));
+        assert_eq!(read("50 CE – 100 BCE"), Err(BackwardsRange));
+        assert_eq!(read("33 to 29 CE"), Err(BackwardsRange));
+        assert_eq!(read("2nd–3rd century BCE"), Err(BackwardsRange));
+        assert_eq!(read("100 à 180 av. n. è."), Err(BackwardsRange));
+    }
+
+    #[test]
+    fn reading_a_range_gives_its_last_year() {
+        let r = read("180–100 BCE").unwrap();
+        assert_eq!((r.era_year, r.bce), (180, true));
+        assert_eq!(
+            r.last,
+            Some(EraYear {
+                era_year: 100,
+                bce: true
+            })
+        );
+        assert_eq!(r.precision, Precision::Year);
+        let r = read("100 BCE – 50 CE").unwrap();
+        assert_eq!(
+            r.last,
+            Some(EraYear {
+                era_year: 50,
+                bce: false
+            })
+        );
+        let r = read("3rd century BCE").unwrap();
+        assert_eq!((r.era_year, r.bce), (300, true));
+        assert_eq!(r.last.unwrap().era_year, 201);
+        assert_eq!(
+            read("IVe siècle de n. è.").unwrap().reckoning,
+            Reckoning::Common
+        );
+        assert_eq!(read("1513 BCE").unwrap().last, None);
+        let v = serde_json::to_value(read("29 to 33 CE").unwrap()).unwrap();
+        assert_eq!(
+            v["last"],
+            serde_json::json!({ "era_year": 33, "bce": false })
+        );
+        let v = serde_json::to_value(read("33 CE").unwrap()).unwrap();
+        assert_eq!(v["last"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_range_sorts_from_its_first_year() {
+        let range = p("180–100 BCE").unwrap();
+        assert_eq!(range.sort_key(), p("180 BCE").unwrap().sort_key());
+        assert!(range.sort_key() < p("150 BCE").unwrap().sort_key());
+        let d = serde_json::to_value(range).unwrap();
+        assert_eq!(d["last_year"], -99);
+        let d = serde_json::to_value(p("33 CE").unwrap()).unwrap();
+        assert_eq!(d["last_year"], serde_json::Value::Null);
     }
 
     #[test]
@@ -1124,12 +1669,9 @@ mod tests {
         assert_eq!(read("2026-08-02"), Err(NoEra));
         assert_eq!(read("14 Nisn 33 CE"), Err(UnknownMonth));
         assert_eq!(read("Frimaire 33 CE"), Err(UnknownMonth));
-        assert_eq!(read("1513–1473 BCE"), Err(SpanInOneValue));
-        assert_eq!(read("1513-1473 BCE"), Err(SpanInOneValue));
-        assert_eq!(read("c. 1513 BCE – c. 1473 BCE"), Err(SpanInOneValue));
-        assert_eq!(read("29 to 33 CE"), Err(SpanInOneValue));
-        assert_eq!(read("1513 à 1473 av. n. è."), Err(SpanInOneValue));
-        assert_eq!(read("1513–1473"), Err(SpanInOneValue));
+        // A range with no era lacks its era, like any Date.
+        assert_eq!(read("1513–1473"), Err(NoEra));
+        assert_eq!(read("3rd century"), Err(NoEra));
         assert_eq!(read(""), Err(Unreadable));
         assert_eq!(read("Selçuk, Türkiye"), Err(Unreadable));
         assert_eq!(read("see 33 CE talk"), Err(Unreadable));
@@ -1146,8 +1688,12 @@ mod tests {
         assert!(ok.get("era").is_none());
         assert!(ok.get("year").is_none());
         assert_eq!(
-            serde_json::to_value(DateError::SpanInOneValue).unwrap(),
-            "span_in_one_value"
+            serde_json::to_value(DateError::RangeOfDays).unwrap(),
+            "range_of_days"
+        );
+        assert_eq!(
+            serde_json::to_value(DateError::BackwardsRange).unwrap(),
+            "backwards_range"
         );
     }
 

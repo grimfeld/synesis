@@ -4,7 +4,7 @@
 // recorded and concludes nothing: an age is Dates subtracted, "about" when
 // the Dates cannot settle it.
 import type { BibleDate, DatedProperty, DocSummary, EventLink } from "./api";
-import { clampView, yearOf, type Lane, type Mark, type View } from "./timeline";
+import { clampView, markEnd, yearOf, type Lane, type Mark, type View } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 
 /** An age in whole years, and whether the Dates leave it uncertain. */
@@ -40,12 +40,25 @@ export function ageAt(born: BibleDate, at: BibleDate): Age {
   return { age, about: !sure || !day.settled };
 }
 
-/** A Character alive at an Event's moment, with their age then. */
+/**
+ * A Character alive at an Event's moment, with their age then. `age` is the
+ * lowest age the Dates allow and `oldest` the highest: the same number unless
+ * a range (ADR 0036) in Born or the Event's Date spreads it.
+ */
 export interface AliveThen extends Age {
   doc: DocSummary;
   born: BibleDate;
   died: BibleDate;
+  oldest: number;
+  /** Alive under some of the years its ranges allow, not all (#659). */
+  perhaps: boolean;
 }
+
+/** A Date's first moment: itself, or a range's first year. */
+const first = (d: BibleDate): BibleDate => d;
+/** A Date's last moment: itself, or a range's last year (ADR 0036). */
+const last = (d: BibleDate): BibleDate =>
+  d.last_year == null ? d : { ...d, year: d.last_year, month: null, day: null };
 
 /**
  * The Characters alive at `at`: those whose birth-to-death Span holds it,
@@ -53,6 +66,12 @@ export interface AliveThen extends Age {
  * the Dates cannot tell them apart from it. A Character with one Date, or
  * one that does not read, is not counted: there is no Span to hold it.
  * Eldest first, each with their age at `at` (`ageAt`).
+ *
+ * A Date that is a range (ADR 0036) may be any year in it (#659): someone
+ * alive whichever years are taken is listed; someone alive under some but
+ * not all is listed as `perhaps`. When Born or the Event's Date is a range,
+ * the age runs from the lowest to the highest those years allow, in whole
+ * years and never "about": the range already says the doubt.
  */
 export function aliveAt(rows: DatedProperty[], at: BibleDate): AliveThen[] {
   const lives = new Map<string, { doc: DocSummary; born?: BibleDate; died?: BibleDate }>();
@@ -65,8 +84,22 @@ export function aliveAt(rows: DatedProperty[], at: BibleDate): AliveThen[] {
   const out: AliveThen[] = [];
   for (const { doc, born, died } of lives.values()) {
     if (!born || !died) continue;
-    if (order(born, at).cmp > 0 || order(at, died).cmp > 0) continue;
-    out.push({ doc, born, died, ...ageAt(born, at) });
+    // Alive under some years: born by the moment's last, dead no sooner than its first.
+    if (order(first(born), last(at)).cmp > 0 || order(first(at), last(died)).cmp > 0) continue;
+    if (order(first(born), last(died)).cmp > 0) continue;
+    // Alive under all: born by its first, dead no sooner than its last.
+    const perhaps = order(last(born), first(at)).cmp > 0 || order(last(at), first(died)).cmp > 0;
+    if (born.last_year == null && at.last_year == null) {
+      const age = ageAt(born, at);
+      out.push({ doc, born, died, ...age, oldest: age.age, perhaps });
+      continue;
+    }
+    // The youngest: born as late as may be, at the moment's first year.
+    const age = Math.max(0, ageAt(last(born), first(at)).age);
+    // The oldest: born as early as may be, at the moment's last year, or death if sooner.
+    const end = order(last(died), last(at)).cmp < 0 ? last(died) : last(at);
+    const oldest = Math.max(age, ageAt(first(born), end).age);
+    out.push({ doc, born, died, age, oldest, about: false, perhaps });
   }
   return out.sort((a, b) => yearOf(a.born) - yearOf(b.born) || a.doc.title.localeCompare(b.doc.title));
 }
@@ -171,11 +204,11 @@ export function eventNeighbours(marks: Mark[], current: Mark): EventNeighbours {
 
 /**
  * Where stepping to an Event moves the view: centred on its Date (a Span's
- * middle), as wide as `view` is; a Span longer than that is shown whole,
- * with a tenth of it to spare on each side.
+ * middle, or a range's), as wide as `view` is; a Span longer than that is
+ * shown whole, with a tenth of it to spare on each side.
  */
-export function viewOnEvent(m: Pick<Mark, "from" | "to">, [from, to]: View): View {
-  const end = m.to ?? m.from;
+export function viewOnEvent(m: Pick<Mark, "from" | "to" | "rangeEnd">, [from, to]: View): View {
+  const end = markEnd(m);
   const long = end - m.from;
   const width = Math.max(to - from, long * 1.2);
   const mid = (m.from + end) / 2;
