@@ -153,7 +153,7 @@ const READING_MODE_KEY = "synesis.readingMode";
 const DELIVERY_SIZE_KEY = "synesis.deliverySize";
 /**
  * A secondary Window (issue #51) shares the Vault the main Window opened and
- * keeps its Panes to itself: it neither restores nor saves the Vault's layout.
+ * keeps its tabs to itself: it neither restores nor saves the Vault's layout.
  */
 const SECONDARY_WINDOW = isSecondaryWindow();
 
@@ -540,10 +540,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSettings(settings);
       setBooks(books);
       const { docs, info } = await refresh();
-      // Two Panes left open come back as they were (spec #35); one Pane opens on Home.
+      // The tabs left open come back, each with its Panes (spec #35, #644); one tab with one Pane opens on Home.
       const ids = new Set(docs.map((d) => d.id));
       const restored = readLayout(info.root, (id) => ids.has(id));
-      if (restored) dispatchPanes({ type: "load", state: restored });
+      if (restored) dispatchPanes({ type: "loadTabs", state: restored });
       layoutFor.current = info.root;
     },
     [refresh, releaseVault],
@@ -916,12 +916,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Keep the layout for the next time this Vault opens on this Device.
+  // Keep the main Window's tabs for the next time this Vault opens on this Device.
   const vaultRoot = info?.root;
   useEffect(() => {
-    if (SECONDARY_WINDOW || !vaultRoot || layoutFor.current !== vaultRoot) return;
-    keepLayout(vaultRoot, panes);
-  }, [panes, vaultRoot]);
+    if (!vaultRoot || layoutFor.current !== vaultRoot) return;
+    keepLayout(vaultRoot, tabs, { secondaryWindow: SECONDARY_WINDOW });
+  }, [tabs, vaultRoot]);
 
   const openDocOnClick = useCallback(
     (id: string, section?: SectionPath) => (e: ModifierClick) => openDoc(id, otherPane(e), section),

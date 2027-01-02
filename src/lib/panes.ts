@@ -103,9 +103,7 @@ export type PaneAction =
   /** Move the divider between the two Panes. */
   | { type: "setRatio"; ratio: number }
   /** Back to a single Pane on Home, as when a Vault opens. */
-  | { type: "reset" }
-  /** A layout restored from `restoreLayout`. */
-  | { type: "load"; state: PanesState };
+  | { type: "reset" };
 
 /** The view of document `id`, at `section` when one is named. */
 export function docView(id: string, section?: SectionPath): View {
@@ -195,7 +193,6 @@ const handlers: Handlers = {
   setSplitRatio: (s, a) => update(s, target(s, a), (p) => ({ ...p, splitRatio: a.ratio })),
   setRatio: (s, a) => ({ ...s, ratio: a.ratio }),
   reset: () => initialPanes(),
-  load: (_, a) => a.state,
 };
 
 export function panesReducer(s: PanesState, a: PaneAction): PanesState {
@@ -234,7 +231,9 @@ export type TabAction =
    */
   | { type: "closeTab"; index?: number }
   /** Show the next tab (1) or the previous one (-1), going round at the ends. */
-  | { type: "cycleTab"; step: 1 | -1 };
+  | { type: "cycleTab"; step: 1 | -1 }
+  /** The tabs restored from `restoreLayout` (fresh keys), in place of the ones open. */
+  | { type: "loadTabs"; state: TabsState };
 
 let nextTabKey = 0;
 
@@ -276,6 +275,8 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
       return s.tabs.length < 2 ? s : { ...s, shown: tabAfter(s.shown, s.tabs.length, a.step) };
     case "reset":
       return initialTabs();
+    case "loadTabs":
+      return a.state;
     default: {
       const tab = shownTab(s);
       const next = panesReducer(tab, a);
@@ -302,19 +303,34 @@ export function activePane(s: PanesState): Pane {
 }
 
 /**
- * The layout kept per Device and per Vault (spec #35): the two Panes' views,
- * the last-used one and the divider. Histories are not kept. A single Pane
- * saves nothing, so the app opens on Home as it always has.
+ * What is kept of one tab (spec #35, #644): its Panes' views, the last-used
+ * one and the divider. Histories are not kept. A layout saved before tabs is
+ * one of these with two views.
  */
-export interface SavedLayout {
-  views: [View, View];
+export interface SavedTab {
+  views: [View] | [View, View];
   lastUsed: PaneIndex;
   ratio: number;
 }
 
-export function savedLayout(s: PanesState): SavedLayout | null {
-  if (s.panes.length !== 2) return null;
-  return { views: [s.panes[0].view, s.panes[1].view], lastUsed: s.lastUsed, ratio: s.ratio };
+/**
+ * The layout kept per Device and per Vault: the main Window's tabs and the
+ * one shown. One tab holding a single Pane saves nothing, so the app opens on
+ * Home as it always has.
+ */
+export interface SavedLayout {
+  tabs: SavedTab[];
+  shown: number;
+}
+
+export function savedTab(s: PanesState): SavedTab {
+  const views = s.panes.map((p) => p.view) as SavedTab["views"];
+  return { views, lastUsed: s.lastUsed, ratio: s.ratio };
+}
+
+export function savedLayout(s: TabsState): SavedLayout | null {
+  if (s.tabs.length === 1 && s.tabs[0].panes.length === 1) return null;
+  return { tabs: s.tabs.map(savedTab), shown: s.shown };
 }
 
 /** A saved view, or Home when it names a document that is gone; null if it is not a view. */
@@ -353,26 +369,55 @@ function restoreRatio(raw: unknown): number {
   return typeof raw === "number" && raw > 0 && raw < 1 ? raw : DEFAULT_RATIO;
 }
 
-/** Two Panes from a saved layout, or null when `raw` is not one. */
-export function restoreLayout(raw: unknown, exists: (id: string) => boolean): PanesState | null {
+/** One tab's Panes from what was kept of it (one view or two), or null when `raw` is not one. */
+export function restoreTab(raw: unknown, exists: (id: string) => boolean): PanesState | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as { views?: unknown; lastUsed?: unknown; ratio?: unknown };
-  if (!Array.isArray(r.views) || r.views.length !== 2) return null;
-  const a = restoreView(r.views[0], exists);
-  const b = restoreView(r.views[1], exists);
-  if (!a || !b) return null;
-  return { panes: [newPane(a), newPane(b)], lastUsed: r.lastUsed === 1 ? 1 : 0, ratio: restoreRatio(r.ratio) };
+  if (!Array.isArray(r.views) || r.views.length < 1 || r.views.length > 2) return null;
+  const views = r.views.map((v) => restoreView(v, exists));
+  if (views.some((v) => !v)) return null;
+  const panes = (views as View[]).map(newPane) as PanesState["panes"];
+  const lastUsed = r.lastUsed === 1 && panes.length === 2 ? 1 : 0;
+  return { panes, lastUsed, ratio: restoreRatio(r.ratio) };
+}
+
+/**
+ * The tabs of a saved layout, each with a fresh identity, or null when `raw`
+ * holds none. A tab that cannot be read is skipped, the rest still come back;
+ * when it was the one shown, the tab that slid into its place is shown. A
+ * layout saved before tabs (`{ views: [a, b], … }`) comes back as one tab.
+ */
+export function restoreLayout(raw: unknown, exists: (id: string) => boolean): TabsState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { tabs?: unknown; shown?: unknown; views?: unknown };
+  if (!Array.isArray(r.tabs)) {
+    // Before tabs, only two Panes were ever saved.
+    if (!Array.isArray(r.views) || r.views.length !== 2) return null;
+    const one = restoreTab(raw, exists);
+    return one ? { tabs: [{ ...one, key: ++nextTabKey }], shown: 0 } : null;
+  }
+  const wanted = typeof r.shown === "number" && Number.isInteger(r.shown) ? r.shown : 0;
+  const tabs: Tab[] = [];
+  // Past the end shows the last tab; before the start, the first.
+  let shown = wanted >= r.tabs.length ? r.tabs.length : 0;
+  r.tabs.forEach((t, i) => {
+    const panes = restoreTab(t, exists);
+    if (i === wanted) shown = tabs.length;
+    if (panes) tabs.push({ ...panes, key: ++nextTabKey });
+  });
+  if (tabs.length === 0) return null;
+  return { tabs, shown: Math.min(shown, tabs.length - 1) };
 }
 
 /** Where a Vault's layout is kept on this Device: per Vault, by its root. */
 const layoutKey = (root: string) => `synesis.panes:${root}`;
 
-/** The layout kept for the Vault at `root`, or null (one Pane on Home). */
+/** The tabs kept for the Vault at `root`, or null (one tab, one Pane on Home). */
 export function readLayout(
   root: string,
   exists: (id: string) => boolean,
   storage?: Pick<Storage, "getItem">,
-): PanesState | null {
+): TabsState | null {
   try {
     // `localStorage` is read inside the try: a sandboxed page throws on it.
     const raw = (storage ?? localStorage).getItem(layoutKey(root));
@@ -382,8 +427,18 @@ export function readLayout(
   }
 }
 
-/** Keep `s` as the layout of the Vault at `root`; a single Pane keeps nothing. */
-export function keepLayout(root: string, s: PanesState, storage?: Pick<Storage, "setItem" | "removeItem">): void {
+export interface KeepOptions {
+  /**
+   * A Window opened with Open in new Window (issue #51) keeps its tabs to
+   * itself: it neither writes nor clears the main Window's layout.
+   */
+  secondaryWindow?: boolean;
+  storage?: Pick<Storage, "setItem" | "removeItem">;
+}
+
+/** Keep the tabs `s` as the layout of the Vault at `root`; one tab with one Pane keeps nothing. */
+export function keepLayout(root: string, s: TabsState, { secondaryWindow, storage }: KeepOptions = {}): void {
+  if (secondaryWindow) return;
   const saved = savedLayout(s);
   try {
     const store = storage ?? localStorage;

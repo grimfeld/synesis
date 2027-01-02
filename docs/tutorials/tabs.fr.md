@@ -14,5 +14,5 @@ Regarder autre chose ne fait plus perdre les pages que vous aviez ouvertes. Sur 
 - Les onglets demandent la place de deux volets. Un téléphone n’en a pas. Dans une fenêtre trop étroite pour deux volets, seul l’onglet en cours s’affiche ; élargissez la fenêtre, ou fermez la barre latérale ou le panneau latéral, et la rangée revient avec tous les onglets.
 - La même page peut être ouverte dans plusieurs onglets. Chaque copie montre le même texte, et ce que vous tapez est enregistré avant que vous quittiez son onglet.
 - Avec beaucoup d’onglets ou de longs titres, les titres sont coupés et la rangée défile.
-- Les onglets servent à ce qui est ouvert maintenant, et restent sur cet appareil. L’application s’ouvre à nouveau sur les volets de l’onglet qui était affiché.
+- Les onglets servent à ce qui est ouvert maintenant, et restent sur cet appareil. Quand l’application s’ouvre à nouveau, chaque onglet revient avec ses volets, et l’onglet qui était affiché est affiché. Seuls les onglets de la fenêtre principale sont gardés.
 - Une fenêtre ouverte avec [Ouvrir dans une nouvelle fenêtre](command:window.open) a ses propres onglets.
