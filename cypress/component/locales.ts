@@ -1654,7 +1654,8 @@ describe("Locale layout", () => {
       });
 
       // The Translations (spec #685): their sidebar group with a long title,
-      // and their Timeline section folded to "Traductions · 1", on a 320px phone.
+      // and their Timeline section folded to "Traductions · 3" (with the demo
+      // vault's dated Septuagint and Vulgate), on a 320px phone.
       it("keeps the Translations group and their Timeline section inside a narrow phone", () => {
         cy.bridge("create_document", {
           docType: "translation",
@@ -1671,7 +1672,7 @@ describe("Locale layout", () => {
         cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
         const title = "[data-testid=tl-section][data-kind=translation] [data-testid=tl-section-title]";
         cy.get(title).click();
-        cy.get(title).should("have.text", `${lang === "fr" ? "Traductions" : "Translations"} · 1`);
+        cy.get(title).should("have.text", `${lang === "fr" ? "Traductions" : "Translations"} · 3`);
         expectNoOverflow();
         // Open again, for the cases after this one (a Device setting).
         cy.get(title).click().should("have.attr", "aria-expanded", "true");
