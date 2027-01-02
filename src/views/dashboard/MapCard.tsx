@@ -10,8 +10,7 @@
 // rest, and says over the map when nothing matches or a Person has no Place
 // that can be drawn, whether the map is live or its still picture.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
-import { Crosshair, Expand, Hand, Maximize2, MessageSquareQuote, X } from "lucide-react";
+import { Crosshair, Hand, Maximize2, MessageSquareQuote } from "lucide-react";
 import { api, type DocSummary, type DocTag, type EventLink, type Journey, type PlaceFact, type PlaceTie } from "@/lib/api";
 import {
   anyChosen,
@@ -25,11 +24,8 @@ import { canDrawMap, type MlMap } from "@/lib/maplibre";
 import { mapCardSlots } from "@/lib/mapCardSlots";
 import { stillPictureOf } from "@/lib/mapStill";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
-import { useBackToClose } from "@/hooks/useBackToClose";
-import { IconButton } from "@/components/IconButton";
 import { mapTagChoices } from "@/lib/mapPeriod";
-import { fieldToYear, formatPeriod, ordered, yearToField, type Period } from "@/lib/period";
-import type { PeriodFields, YearText } from "@/lib/usePeriodFields";
+import { formatPeriod, ordered } from "@/lib/period";
 import { useStore } from "@/lib/store";
 import { useQuery } from "@/lib/useQuery";
 import { useLang, useT } from "@/i18n";
@@ -38,18 +34,12 @@ import { Chips } from "@/components/FilterChips";
 import { FilterToggle } from "@/components/FilterRow";
 import { DocChoiceList, PeriodYears } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
+import { Part, toggle, useCardFilters, useDraftPeriod } from "./cardSetup";
+import { ChosenLine, type Chip } from "./ChosenLine";
+import { EnlargeButton, EnlargedCard, useEnlarge } from "./EnlargedCard";
 import { useMapCardData, type MapCardData } from "./mapCardData";
 import { useMapCardMatch, type MapCardMatch } from "./useMapCardMatch";
-
-/** A card's filters, the same object while they say the same. */
-function useCardFilters(choices: Record<string, unknown>): DashboardMapFilters {
-  const filters = dashboardMapFiltersOf(choices);
-  const key = JSON.stringify(filters);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is what the filters say.
-  return useMemo(() => filters, [key]);
-}
 
 /** A card's set view, the same object while it says the same. */
 function useCardView(choices: Record<string, unknown>): MapCamera | null {
@@ -76,26 +66,16 @@ const viewOfMap = (m: MlMap): MapCamera => {
  */
 export function MapCardView({ card, editing = false, onChoices }: CardViewProps) {
   const t = useT();
-  const filters = useCardFilters(card.choices);
+  const filters = useCardFilters(card.choices, dashboardMapFiltersOf);
   const view = useCardView(card.choices);
   const data = useMapCardData();
   const matched: MapCardMatch = useMapCardMatch(filters, data);
   const id = useId();
   const [live, setLive] = useState<MlMap | null>(null);
-  const [enlarged, setEnlarged] = useState(false);
-  const enlarge = useRef<HTMLButtonElement>(null);
+  // Closing the enlarged Map, however it closes, gives the focus back to Enlarge.
+  const { enlarged, button: enlarge, open, close } = useEnlarge();
   const keepButton = useRef<HTMLButtonElement>(null);
   const mapBox = useRef<HTMLDivElement>(null);
-  const layer = useBackToClose(enlarged, setEnlarged);
-  // Closing the enlarged Map, however it closes, gives the focus back to Enlarge.
-  const wasEnlarged = useRef(false);
-  useEffect(() => {
-    if (enlarged) wasEnlarged.current = true;
-    else if (wasEnlarged.current) {
-      wasEnlarged.current = false;
-      enlarge.current?.focus({ preventScroll: true });
-    }
-  }, [enlarged]);
   // A Place's card or a Cluster's list open on the map: Enlarge, drawn above the
   // map's own layers, would lie over it (its close button on a phone's sheet), so
   // it goes meanwhile. Holding the focus, it hands it to what opened.
@@ -123,7 +103,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
 
   return (
     <div data-testid="map-card" className="-m-3 flex h-[calc(100%+1.5rem)] min-w-0 flex-col">
-      <ChosenLine filters={filters} />
+      <MapChosenLine filters={filters} />
       {editing && onChoices && (
         <div data-testid="map-card-view" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
           {live ? (
@@ -157,7 +137,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
               }}
             >
               <Maximize2 />
-              <span className="min-w-0">{t.dashboard.map_fit_all}</span>
+              <span className="min-w-0">{t.dashboard.fit_all}</span>
             </Button>
           )}
         </div>
@@ -167,18 +147,8 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
       <div ref={mapBox} className="relative isolate min-h-24 min-w-0 flex-1">
         <MapCardMap id={id} filters={filters} view={view} data={data} matched={matched} paused={enlarged} onLive={setLive} onLayer={onLayer} />
         <MapCardNotes match={matched.match} />
-        {!layerOpen && (
-          <IconButton
-            ref={enlarge}
-            label={t.dashboard.map_enlarge}
-            variant="outline"
-            className="absolute top-2 right-2 z-[1001] bg-background/90 shadow-sm"
-            data-testid="map-card-enlarge"
-            onClick={layer.open}
-          >
-            <Expand />
-          </IconButton>
-        )}
+        {/* Gone while enlarged too: its tooltip, left open, would take the Escape meant for a Place's card. */}
+        {!layerOpen && !enlarged && <EnlargeButton ref={enlarge} testid="map-card-enlarge" onClick={open} />}
       </div>
       {enlarged && (
         <EnlargedMap
@@ -187,7 +157,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
           view={view}
           data={data}
           match={matched.match}
-          onClose={layer.close}
+          onClose={close}
         />
       )}
     </div>
@@ -553,8 +523,8 @@ function whenDrawn(m: MlMap, taken: (html: string) => void, failed: () => void):
 
 /**
  * The card's Map over the whole screen, with the same filters and from the
- * same view, closed with its button, Escape or Back (`useBackToClose`). The
- * page under it stays where it was.
+ * same view (`EnlargedCard`). Escape closes a Place's card or a list open on
+ * the Map before the Map itself.
  */
 function EnlargedMap({
   title,
@@ -571,83 +541,24 @@ function EnlargedMap({
   match: DashboardMapMatch | null;
   onClose: () => void;
 }) {
-  const t = useT();
-  const root = useRef<HTMLDivElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
-  const onCloseNow = useRef(onClose);
-  onCloseNow.current = onClose;
-  // Modal: the rest of the page can be neither reached nor read meanwhile.
-  useEffect(() => {
-    const layer = root.current;
-    if (!layer) return;
-    const others = [...document.body.children].filter((el) => el !== layer && !el.hasAttribute("inert"));
-    for (const el of others) el.setAttribute("inert", "");
-    close.current?.focus();
-    return () => {
-      for (const el of others) el.removeAttribute("inert");
-    };
-  }, []);
-  // Escape closes it, unless the Map wants it to close a Place's card or a
-  // list. Heard first, so a layer left open under it (the Enlarge tooltip)
-  // never takes it.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (root.current?.querySelector("[data-testid=map-pin-card], [data-testid=map-cluster-list]")) return;
-      e.preventDefault();
-      e.stopPropagation();
-      onCloseNow.current();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
-  return createPortal(
-    <div
-      ref={root}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="map-card-enlarged-title"
-      data-testid="map-card-enlarged"
-      className="fixed inset-0 z-50 flex min-w-0 flex-col bg-background pt-[var(--safe-top)] pr-[var(--safe-right)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] text-foreground"
-    >
-      <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-3 py-1">
-        <h2 id="map-card-enlarged-title" className="min-w-0 flex-1 truncate text-sm font-medium">
-          {title}
-        </h2>
-        <Button
-          ref={close}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-auto min-h-8 shrink-0 whitespace-normal"
-          data-testid="map-card-enlarged-close"
-          onClick={() => onCloseNow.current()}
-        >
-          <X />
-          {t.dashboard.map_enlarged_close}
-        </Button>
-      </header>
-      <div className="relative min-h-0 min-w-0 flex-1">
-        <MapView card={{ filters, view, data, match }} />
-        <MapCardNotes match={match} />
-      </div>
-    </div>,
-    document.body,
+  return (
+    <EnlargedCard testid="map-card" title={title} busy={mapBusy} onClose={onClose}>
+      <MapView card={{ filters, view, data, match }} />
+      <MapCardNotes match={match} />
+    </EnlargedCard>
   );
 }
 
-/**
- * The chosen filters, as small muted chips, in the order the setup offers
- * them. Two lines at most: more scroll, and the line then takes the focus so
- * a keyboard scrolls it too. A chip cut short says its whole name on hover.
- */
-function ChosenLine({ filters: f }: { filters: DashboardMapFilters }) {
+const mapBusy = (body: HTMLElement) => !!body.querySelector("[data-testid=map-pin-card], [data-testid=map-cluster-list]");
+
+/** The chosen filters, in the order the setup offers them (`ChosenLine`). */
+function MapChosenLine({ filters: f }: { filters: DashboardMapFilters }) {
   const t = useT();
   const s = useStore();
   const title = (id: string) => s.docsById.get(id)?.title ?? id;
   const bookName = (n: number) => s.books.find((b) => b.number === n)?.name ?? String(n);
   const period = ordered(f.period);
-  const chips: { key: string; text: string }[] = [
+  const chips: Chip[] = [
     ...(period ? [{ key: "period", text: formatPeriod(period, { bce: t.bce, ce: t.ce }) }] : []),
     ...f.places.map((id) => ({ key: `place:${id}`, text: title(id) })),
     ...f.tags.map((tag) => ({ key: `tag:${tag}`, text: `#${tag}` })),
@@ -656,38 +567,7 @@ function ChosenLine({ filters: f }: { filters: DashboardMapFilters }) {
     ...f.journeys.map((id) => ({ key: `journey:${id}`, text: title(id) })),
     ...f.characters.map((id) => ({ key: `character:${id}`, text: title(id) })),
   ];
-  const list = useRef<HTMLUListElement>(null);
-  const [scrolls, setScrolls] = useState(false);
-  useLayoutEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    const measure = () => setScrolls(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [chips.length]);
-  return (
-    <ul
-      ref={list}
-      data-testid="map-card-chosen"
-      aria-label={t.dashboard.map_chosen}
-      tabIndex={scrolls ? 0 : undefined}
-      className="flex max-h-[3.75rem] min-w-0 shrink-0 flex-wrap gap-1 overflow-y-auto border-b px-2 py-1.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
-    >
-      {chips.map((c) => (
-        <li
-          key={c.key}
-          data-testid="map-card-chip"
-          data-key={c.key}
-          title={c.text}
-          className="max-w-full min-w-0 truncate rounded-full border px-2 py-0.5 text-[11px] leading-4 text-muted-foreground"
-        >
-          {c.text}
-        </li>
-      ))}
-    </ul>
-  );
+  return <ChosenLine chips={chips} testid="map-card" />;
 }
 
 /** What the setup offers to choose from: the same reads as the Map's. */
@@ -718,46 +598,15 @@ function useChoices() {
   }, [places, rawFacts, journeys, tied]);
 }
 
-/** The Period's two year fields, on the setup's own draft rather than the shared Period. */
-function useDraftPeriod(period: Period | null, onChange: (p: Period | null) => void): PeriodFields {
-  const [from, setFrom] = useState<YearText>(() => yearToField(period?.from ?? null));
-  const [to, setTo] = useState<YearText>(() => yearToField(period?.to ?? null));
-  return {
-    from,
-    to,
-    change: (end, value) => {
-      const a = end === "from" ? value : from;
-      const b = end === "to" ? value : to;
-      setFrom(a);
-      setTo(b);
-      const next = { from: fieldToYear(a.text, a.bce), to: fieldToYear(b.text, b.bce) };
-      onChange(next.from == null && next.to == null ? null : next);
-    },
-    entered: () => {},
-    drop: () => {},
-  };
-}
-
-/** One part of the setup, under its name. */
-function Part({ label, children, testid }: { label: string; children: React.ReactNode; testid: string }) {
-  return (
-    <section data-testid={testid} className="flex min-w-0 flex-col gap-1.5">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
-      {children}
-    </section>
-  );
-}
-
 /** Set up: the card's own filters, saved together. */
 export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
   const t = useT();
   const s = useStore();
-  const saved = useCardFilters(card.choices);
+  const saved = useCardFilters(card.choices, dashboardMapFiltersOf);
   const [draft, setDraft] = useState<DashboardMapFilters>(saved);
   const set = (part: Partial<DashboardMapFilters>) => setDraft((d) => ({ ...d, ...part }));
   const fields = useDraftPeriod(saved.period, (period) => set({ period }));
   const choices = useChoices();
-  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const bookName = (n: number) => s.books.find((b) => b.number === n)?.name ?? String(n);
   const placeDocs = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const characterDocs = useMemo(() => s.docs.filter((d) => d.type === "character"), [s.docs]);
@@ -835,8 +684,8 @@ export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
           docs={characterDocs}
           selected={draft.characters}
           onToggle={(id) => set({ characters: toggle(draft.characters, id) })}
-          placeholder={t.dashboard.map_characters_search}
-          none={t.dashboard.map_characters_none}
+          placeholder={t.dashboard.characters_search}
+          none={t.dashboard.characters_none}
           testid="map-card-character"
           searchTestid="map-card-characters-search"
         />

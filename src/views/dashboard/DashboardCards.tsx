@@ -57,6 +57,7 @@ import { Input } from "@/components/ui/input";
 import { CARD_KINDS, cardKind } from "./cardKinds";
 import { usePageScroller } from "./pageScroller";
 import { MapCardDataProvider } from "./mapCardData";
+import { TimelineCardDataProvider } from "./timelineCardData";
 import { isTypedIn, usePinnedCard } from "./usePinnedCard";
 
 /** Space between cells, in pixels. */
@@ -241,7 +242,7 @@ export function CardGrid({
   const arranged = shown.filter((c) => c.id !== stuckId);
   const pin = usePinnedCard({ pinned, stuckId, order: shown.map((c) => c.id).join(), grid, scroller, gap: GAP_PX });
   return (
-    <MapCardDataProvider on={cards.some((c) => c.kind === "map")}>
+    <CardsData cards={cards}>
       <div
         ref={gridRef}
         data-testid="dashboard-grid"
@@ -286,6 +287,15 @@ export function CardGrid({
       <p data-testid="dashboard-announce" aria-live="polite" className="sr-only">
         {editing ? saying(t, said, cards, stuckId) : ""}
       </p>
+    </CardsData>
+  );
+}
+
+/** What the cards of a kind share, read once for the Dashboard while it holds one (`mapCardData`, `timelineCardData`). */
+function CardsData({ cards, children }: { cards: DashboardCard[]; children: React.ReactNode }) {
+  return (
+    <MapCardDataProvider on={cards.some((c) => c.kind === "map")}>
+      <TimelineCardDataProvider on={cards.some((c) => c.kind === "timeline")}>{children}</TimelineCardDataProvider>
     </MapCardDataProvider>
   );
 }

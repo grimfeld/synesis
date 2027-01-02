@@ -31,8 +31,9 @@ describe("Dashboards list", () => {
     cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", SAMPLE).and("have.focus");
     // A Document card showing the Note the introduction starts from, and a
     // List card of the Notes and Clippings tagged prayer (spec #616), and a
-    // Map card set up on the night's Places, drawn as a picture until clicked.
-    cy.get("[data-testid=dashboard-card]").should("have.length", 3);
+    // Map card set up on the night's Places, drawn as a picture until clicked,
+    // and a Timeline card of Jesus's life (spec #628).
+    cy.get("[data-testid=dashboard-card]").should("have.length", 4);
     cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=card-title]").should("have.text", "Gethsemane and prayer");
     cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=document-card] .cm-content").should("contain", "Gethsemane");
     cy.get("[data-testid=dashboard-card][data-kind=list]").within(() => {
@@ -54,6 +55,12 @@ describe("Dashboards list", () => {
         drawnIds(`${map} [data-testid=map]`).should("deep.equal", [garden.id, city.id].sort());
       }),
     );
+    cy.docByTitle<Doc>("Jesus").then((jesus) => {
+      const timeline = "[data-testid=dashboard-card][data-kind=timeline]";
+      cy.get(timeline).find("[data-testid=card-title]").should("have.text", "The life of Jesus");
+      cy.get(timeline).find("[data-testid=timeline-card-chip]").should("have.length", 1).and("contain", "Jesus");
+      cy.get(timeline).scrollIntoView().find("[data-testid=tl-subject]").should("have.length", 1).and("have.attr", "data-subject", jesus.id);
+    });
   });
 
   it("puts the last used on this Device first, then the others by title", () => {

@@ -39,6 +39,24 @@
         "characters": [],
         "view": { "center": [31.778, 35.237], "zoom": 13 }
       }
+    },
+    {
+      "id": "c-jesustl1",
+      "kind": "timeline",
+      "title": "The life of Jesus",
+      "x": 0,
+      "y": 8,
+      "w": 4,
+      "h": 4,
+      "choices": {
+        "period": null,
+        "places": [],
+        "tags": [],
+        "kinds": [],
+        "dates": [],
+        "search": "",
+        "characters": ["01M26CD0BN1WVNEHFZQRYYV3TR"]
+      }
     }
   ]
 }
