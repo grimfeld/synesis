@@ -25,8 +25,7 @@ import { mapCardSlots } from "@/lib/mapCardSlots";
 import { stillPictureOf } from "@/lib/mapStill";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { mapTagChoices } from "@/lib/mapPeriod";
-import { fieldToYear, formatPeriod, ordered, yearToField, type Period } from "@/lib/period";
-import type { PeriodFields, YearText } from "@/lib/usePeriodFields";
+import { formatPeriod, ordered } from "@/lib/period";
 import { useStore } from "@/lib/store";
 import { useQuery } from "@/lib/useQuery";
 import { useLang, useT } from "@/i18n";
@@ -35,20 +34,12 @@ import { Chips } from "@/components/FilterChips";
 import { FilterToggle } from "@/components/FilterRow";
 import { DocChoiceList, PeriodYears } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
+import { Part, toggle, useCardFilters, useDraftPeriod } from "./cardSetup";
 import { ChosenLine, type Chip } from "./ChosenLine";
 import { EnlargeButton, EnlargedCard, useEnlarge } from "./EnlargedCard";
 import { useMapCardData, type MapCardData } from "./mapCardData";
 import { useMapCardMatch, type MapCardMatch } from "./useMapCardMatch";
-
-/** A card's filters, the same object while they say the same. */
-function useCardFilters(choices: Record<string, unknown>): DashboardMapFilters {
-  const filters = dashboardMapFiltersOf(choices);
-  const key = JSON.stringify(filters);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is what the filters say.
-  return useMemo(() => filters, [key]);
-}
 
 /** A card's set view, the same object while it says the same. */
 function useCardView(choices: Record<string, unknown>): MapCamera | null {
@@ -75,7 +66,7 @@ const viewOfMap = (m: MlMap): MapCamera => {
  */
 export function MapCardView({ card, editing = false, onChoices }: CardViewProps) {
   const t = useT();
-  const filters = useCardFilters(card.choices);
+  const filters = useCardFilters(card.choices, dashboardMapFiltersOf);
   const view = useCardView(card.choices);
   const data = useMapCardData();
   const matched: MapCardMatch = useMapCardMatch(filters, data);
@@ -607,46 +598,15 @@ function useChoices() {
   }, [places, rawFacts, journeys, tied]);
 }
 
-/** The Period's two year fields, on the setup's own draft rather than the shared Period. */
-export function useDraftPeriod(period: Period | null, onChange: (p: Period | null) => void): PeriodFields {
-  const [from, setFrom] = useState<YearText>(() => yearToField(period?.from ?? null));
-  const [to, setTo] = useState<YearText>(() => yearToField(period?.to ?? null));
-  return {
-    from,
-    to,
-    change: (end, value) => {
-      const a = end === "from" ? value : from;
-      const b = end === "to" ? value : to;
-      setFrom(a);
-      setTo(b);
-      const next = { from: fieldToYear(a.text, a.bce), to: fieldToYear(b.text, b.bce) };
-      onChange(next.from == null && next.to == null ? null : next);
-    },
-    entered: () => {},
-    drop: () => {},
-  };
-}
-
-/** One part of the setup, under its name. */
-export function Part({ label, children, testid }: { label: string; children: React.ReactNode; testid: string }) {
-  return (
-    <section data-testid={testid} className="flex min-w-0 flex-col gap-1.5">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
-      {children}
-    </section>
-  );
-}
-
 /** Set up: the card's own filters, saved together. */
 export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
   const t = useT();
   const s = useStore();
-  const saved = useCardFilters(card.choices);
+  const saved = useCardFilters(card.choices, dashboardMapFiltersOf);
   const [draft, setDraft] = useState<DashboardMapFilters>(saved);
   const set = (part: Partial<DashboardMapFilters>) => setDraft((d) => ({ ...d, ...part }));
   const fields = useDraftPeriod(saved.period, (period) => set({ period }));
   const choices = useChoices();
-  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const bookName = (n: number) => s.books.find((b) => b.number === n)?.name ?? String(n);
   const placeDocs = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const characterDocs = useMemo(() => s.docs.filter((d) => d.type === "character"), [s.docs]);

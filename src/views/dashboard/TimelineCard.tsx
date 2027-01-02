@@ -35,19 +35,11 @@ import { DocChoiceList, PeriodYears } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
+import { Part, toggle, useCardFilters, useDraftPeriod } from "./cardSetup";
 import { ChosenLine, type Chip } from "./ChosenLine";
 import { EnlargeButton, EnlargedCard, EnlargedLayer, useEnlarge } from "./EnlargedCard";
-import { Part, useDraftPeriod } from "./MapCard";
 import { useTimelineCardData } from "./timelineCardData";
 import { useTimelineCardMatch } from "./useTimelineCardMatch";
-
-/** A card's filters, the same object while they say the same. */
-function useCardFilters(choices: Record<string, unknown>): DashboardTimelineFilters {
-  const filters = dashboardTimelineFiltersOf(choices);
-  const key = JSON.stringify(filters);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is what the filters say.
-  return useMemo(() => filters, [key]);
-}
 
 /** Whether a Timeline card is set up: something is chosen. */
 export const timelineCardIsSetUp = (choices: Record<string, unknown> | undefined) =>
@@ -62,7 +54,7 @@ export const timelineCardIsSetUp = (choices: Record<string, unknown> | undefined
  */
 export function TimelineCardView({ card }: CardViewProps) {
   const t = useT();
-  const filters = useCardFilters(card.choices);
+  const filters = useCardFilters(card.choices, dashboardTimelineFiltersOf);
   const data = useTimelineCardData();
   const match = useTimelineCardMatch(filters, data);
   const title = card.title || t.dashboard.kinds.timeline;
@@ -285,12 +277,11 @@ function TimelineChosenLine({ filters: f }: { filters: DashboardTimelineFilters 
 export function TimelineCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
   const t = useT();
   const s = useStore();
-  const saved = useCardFilters(card.choices);
+  const saved = useCardFilters(card.choices, dashboardTimelineFiltersOf);
   const [draft, setDraft] = useState<DashboardTimelineFilters>(saved);
   const set = (part: Partial<DashboardTimelineFilters>) => setDraft((d) => ({ ...d, ...part }));
   const fields = useDraftPeriod(saved.period, (period) => set({ period }));
   const data = useTimelineCardData();
-  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const placeDocs = useMemo(() => s.docs.filter((d) => d.type === "place"), [s.docs]);
   const characterDocs = useMemo(() => s.docs.filter((d) => d.type === "character"), [s.docs]);
   // What the main Timeline's filters offer: the Tags of what is dated, and every Date name in play.
