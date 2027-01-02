@@ -19,12 +19,9 @@ export interface KindGroup<D> {
   docs: D[];
 }
 
-/** The key of the group without a kind, in the sidebar's open set and its `data-kind`. */
-export const NO_KIND_KEY = "none";
-
-/** A group's key: its kind, or NO_KIND_KEY. */
+/** A group's key in the sidebar's open set and its `data-kind`: its kind, or "none". */
 export function kindGroupKey(kind: ArtifactKind | null): string {
-  return kind ?? NO_KIND_KEY;
+  return kind ?? "none";
 }
 
 /**

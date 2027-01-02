@@ -1,7 +1,7 @@
-// The sidebar's automatic groups (PLAN §28.6, §61.7): one folded list of
-// groups, each with a chevron row and a count, used by the Sources on their
-// Shelves and the Artifacts by kind; and the one document row of the plain
-// lists. The user's own folders are in SidebarFolders.tsx.
+// The sidebar's automatic folded lists (PLAN §28.6, §61.7): one list of rows,
+// each with a chevron and a count, used by the Sources' Shelves and the
+// Artifacts' groups by kind; and the one document row of the plain lists. The
+// user's own folders are in SidebarFolders.tsx.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
@@ -26,7 +26,7 @@ import { TypeDot } from "./DocLink";
  * open document or that way changes. Only adds: whatever else the reader
  * unfolded stays as it was.
  */
-export function useUnfolded(activeId: string | null, want: readonly string[]) {
+function useUnfolded(activeId: string | null, want: readonly string[]) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (k: string) =>
     setOpen((o) => {
@@ -35,6 +35,7 @@ export function useUnfolded(activeId: string | null, want: readonly string[]) {
       else n.add(k);
       return n;
     });
+  // A string, so a new array with the same keys doesn't unfold again what the reader folded.
   const wantKey = want.join("\n");
   useEffect(() => {
     if (!wantKey) return;
@@ -45,7 +46,7 @@ export function useUnfolded(activeId: string | null, want: readonly string[]) {
 }
 
 /** One group of a `GroupList`: its key in the open set, words, count and data attributes. */
-export interface ListGroup {
+interface ListGroup {
   key: string;
   label: ReactNode;
   count: number;
@@ -56,7 +57,7 @@ export interface ListGroup {
  * Groups as chevron rows with a count; an unfolded group shows `children(g)`
  * beneath it.
  */
-export function GroupList<G extends ListGroup>({
+function GroupList<G extends ListGroup>({
   groups,
   testId,
   open,
@@ -101,7 +102,7 @@ export function GroupList<G extends ListGroup>({
 }
 
 /** A document's button in a sidebar list (`doc-item`): its dot and title; opens it. */
-export function DocItemButton({
+function DocItemButton({
   id,
   type,
   label,
