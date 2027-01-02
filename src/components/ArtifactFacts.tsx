@@ -3,7 +3,16 @@
 // the Place picker (`TieSection`); Holds shows its Passages as links to their
 // pages and keeps any other text as typed, marked not read (ADR 0038). Every
 // value is written as the user typed it: nothing here rewrites their text.
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { ExternalLink, Pencil, Plus } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, fmString, type ArtifactKind, type DocumentPayload } from "@/lib/api";
@@ -193,6 +202,63 @@ function useFocusAfter() {
   return { next, edit, add };
 }
 
+/**
+ * A fact's field, written and closed once the focus has left its whole
+ * editor: the field, the buttons beside it and, while it is open, the Date
+ * picker, whose Popover or Sheet stands elsewhere in the page but whose focus
+ * events reach the editor through React. Asked a moment after the focus
+ * leaves, once it has landed; landing on the page itself (WebKit, clicking
+ * something that is not a field) is leaving too.
+ *
+ * `editor` goes on the editor's box, `onBlur` on the same box; the picker
+ * reports through `pickerOpenChange`, and `reset` is called on opening.
+ */
+function useLeave(leave: () => void, field: { current: HTMLElement | null }) {
+  const editor = useRef<HTMLDivElement>(null);
+  const pickerOpen = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+  const latest = useRef(leave);
+  useLayoutEffect(() => {
+    latest.current = leave;
+  });
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const inEditor = () => {
+    const active = document.activeElement;
+    return !!active && active !== document.body && !!editor.current?.contains(active);
+  };
+  return {
+    editor,
+    reset: () => {
+      window.clearTimeout(timer.current);
+      pickerOpen.current = false;
+    },
+    onBlur: () => {
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        // While the picker is open the field is still being edited.
+        if (pickerOpen.current || inEditor()) return;
+        latest.current();
+      });
+    },
+    pickerOpenChange: (open: boolean) => {
+      pickerOpen.current = open;
+      // Closed with the focus inside it: back to the field, so the editor
+      // still holds it. A click outside then moves it on, and leaves.
+      if (!open && !inEditor()) field.current?.focus();
+    },
+  };
+}
+
+/**
+ * Keeps the focus where it is while a button is pressed: WebKit does not focus
+ * a clicked button, so the focus would leave the editor for the page before
+ * the click. Only for a press on the element itself, not on a picker it opened
+ * (portalled, but its events pass through here).
+ */
+function keepFocus(e: MouseEvent) {
+  if (e.currentTarget.contains(e.target as Node)) e.preventDefault();
+}
+
 /** What an empty fact offers: Add, opening its field. */
 function AddButton({
   name,
@@ -254,11 +320,6 @@ function TextFact({
   const field = useRef<HTMLInputElement>(null);
   const closing = useRef(false);
   const focus = useFocusAfter();
-  const open = () => {
-    setTyped(value);
-    closing.current = false;
-    setEditing(true);
-  };
   const close = (text: string | null, moveFocus: boolean) => {
     if (closing.current) return;
     closing.current = true;
@@ -267,12 +328,19 @@ function TextFact({
     if (moveFocus) focus.next.current = next ? "edit" : "add";
     setEditing(false);
   };
+  const leaving = useLeave(() => close(typed, false), field);
+  const open = () => {
+    setTyped(value);
+    closing.current = false;
+    leaving.reset();
+    setEditing(true);
+  };
   const shown = value.trim();
   return (
     <div data-testid={`hub-artifact-${name}`} className="min-w-0">
       <PanelTitle className="mb-3">{label}</PanelTitle>
       {editing ? (
-        <div className="min-w-0 space-y-1">
+        <div ref={leaving.editor} className="min-w-0 space-y-1" onBlur={leaving.onBlur}>
           <div className="flex min-w-0 items-center gap-2">
             <Input
               ref={field}
@@ -293,21 +361,22 @@ function TextFact({
                   close(null, true);
                 }
               }}
-              onBlur={(e) => {
-                // Into the Date picker beside it: the field is still being edited.
-                if (e.relatedTarget && e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
-                close(e.currentTarget.value, false);
-              }}
             />
             {date && (
-              <DatePicker
-                text={typed}
-                testId={`date-picker-${name}`}
-                onPick={(text) => {
-                  setTyped(text);
-                  close(text, true);
-                }}
-              />
+              <span className="contents" onMouseDown={keepFocus}>
+                <DatePicker
+                  text={typed}
+                  testId={`date-picker-${name}`}
+                  onOpenChange={leaving.pickerOpenChange}
+                  // Each pick is written at once, the field staying open for
+                  // the next, as the Dates section's field does.
+                  onPick={(text) => {
+                    setTyped(text);
+                    const next = text.trim();
+                    if (next !== value.trim()) onCommit(next);
+                  }}
+                />
+              </span>
             )}
           </div>
           {date && <DatePreview text={typed} testId={`date-preview-${name}`} />}
@@ -365,15 +434,10 @@ function HoldsFact({ doc, fm, onFmChange }: Props) {
   });
   const held = data?.holds ?? [];
   const [editing, setEditing] = useState(false);
-  const done = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const closing = useRef(false);
   const focus = useFocusAfter();
   const hint = useId();
-  const open = () => {
-    closing.current = false;
-    setEditing(true);
-  };
   const close = (text: string | null, moveFocus: boolean) => {
     if (closing.current) return;
     closing.current = true;
@@ -383,11 +447,17 @@ function HoldsFact({ doc, fm, onFmChange }: Props) {
     if (moveFocus) focus.next.current = next.length ? "edit" : "add";
     setEditing(false);
   };
+  const leaving = useLeave(() => close(box.current?.value ?? null, false), box);
+  const open = () => {
+    closing.current = false;
+    leaving.reset();
+    setEditing(true);
+  };
   return (
     <div data-testid="hub-artifact-holds" className="min-w-0 sm:col-span-2">
       <PanelTitle className="mb-3">{label}</PanelTitle>
       {editing ? (
-        <div className="grid min-w-0 gap-2">
+        <div ref={leaving.editor} className="grid min-w-0 gap-2" onBlur={leaving.onBlur}>
           <Textarea
             ref={box}
             autoFocus
@@ -404,21 +474,17 @@ function HoldsFact({ doc, fm, onFmChange }: Props) {
                 close(null, true);
               }
             }}
-            onBlur={(e) => {
-              if (e.relatedTarget === done.current) return;
-              close(e.currentTarget.value, false);
-            }}
           />
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
             <p id={hint} className="min-w-0 flex-1 text-xs break-words text-muted-foreground">
               {t.artifact.holds_hint}
             </p>
             <Button
-              ref={done}
               type="button"
               size="sm"
               data-testid="hub-artifact-holds-done"
               className="h-auto min-h-7 max-w-full whitespace-normal"
+              onMouseDown={keepFocus}
               onClick={() => close(box.current?.value ?? "", true)}
             >
               {t.artifact.done}

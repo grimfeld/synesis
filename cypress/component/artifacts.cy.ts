@@ -27,6 +27,22 @@ const FACTS = ["made", "made_at", "found", "found_at", "kept_at", "holds", "url"
 const fact = (name: string, part = "") => `[data-testid=hub-artifact-${name}${part ? `-${part}` : ""}]`;
 const kind = "[data-testid=hub-artifact-kind]";
 
+/**
+ * A click as WebKit (Safari, the app on macOS and iOS) makes it: the pressed
+ * button is not focused, so unless its mousedown is prevented the focus
+ * leaves for the page before the click.
+ */
+const webkitClick = (selector: string) =>
+  cy.get(selector).then(($el) => {
+    const el = $el[0];
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+    el.dispatchEvent(down);
+    const active = el.ownerDocument.activeElement;
+    if (!down.defaultPrevented && active instanceof HTMLElement) active.blur();
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, button: 0 }));
+    el.click();
+  });
+
 function open(title: string, fields: Record<string, unknown> = {}) {
   cy.bridge("create_document", { docType: "artifact", title, fields });
   cy.openApp();
@@ -120,6 +136,57 @@ describe("An Artifact's page", () => {
     cy.get(`${fact("holds", "item")}[data-read=false]`).should("contain", "some marginal notes");
     cy.get(fact("holds", "edit")).should("have.focus");
     writtenMatches("Codex Leningradensis", /^holds:\n {0,2}- Genesis\n {0,2}- ruth 1-4\n {0,2}- some marginal notes$/m);
+  });
+
+  it("writes each part picked for Made, the field staying open", () => {
+    open("Lachish Letters");
+    cy.get(fact("made", "add")).click();
+    cy.get(fact("made", "input")).should("have.focus");
+    cy.get("[data-testid=date-picker-made-open]").click();
+    cy.get("[data-testid=date-picker-made-year]").type("588{enter}");
+    writtenMatches("Lachish Letters", /^made: ["']?588 BCE["']?$/m);
+    cy.get("[data-testid=date-picker-made-month]").click();
+    cy.get("[data-testid=date-picker-made-month-3]").click();
+    writtenMatches("Lachish Letters", /^made: ["']?March 588 BCE["']?$/m);
+    cy.get(fact("made", "input")).should("have.value", "March 588 BCE");
+    cy.get("[data-testid=date-picker-made]").should("be.visible");
+  });
+
+  it("keeps the field open while its picker or Done is pressed, as WebKit does it", () => {
+    open("Lachish Letters");
+    cy.get(fact("made", "add")).click();
+    cy.get(fact("made", "input")).should("have.focus").type("c. 590 BCE");
+    webkitClick("[data-testid=date-picker-made-open]");
+    cy.get("[data-testid=date-picker-made]").should("be.visible");
+    cy.get(fact("made", "input")).should("exist");
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get("[data-testid=date-picker-made]").should("not.exist");
+    cy.get(fact("made", "input")).should("have.focus").and("have.value", "c. 590 BCE");
+
+    cy.get(fact("holds", "add")).click();
+    cy.get(fact("holds", "input")).should("have.focus").type("Jeremiah 34:7");
+    webkitClick(fact("holds", "done"));
+    cy.get(fact("holds", "edit")).should("have.focus");
+    writtenMatches("Lachish Letters", /^holds:\n {0,2}- ["']?Jeremiah 34:7["']?$/m);
+  });
+
+  it("writes what was typed when the focus leaves past the picker or Done", () => {
+    open("Lachish Letters");
+    cy.get(fact("made", "add")).click();
+    cy.get(fact("made", "input")).should("have.focus").type("c. 590 BCE");
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    cy.get("[data-testid=date-picker-made-open]").should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    cy.get(fact("made", "value")).should("have.text", "c. 590 BCE");
+    writtenMatches("Lachish Letters", /^made: ["']?c\. 590 BCE["']?$/m);
+
+    cy.get(fact("holds", "add")).click();
+    cy.get(fact("holds", "input")).should("have.focus").type("Jeremiah 34:7");
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    cy.get(fact("holds", "done")).should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    cy.get(fact("holds", "item")).should("have.length", 1);
+    writtenMatches("Lachish Letters", /^holds:\n {0,2}- ["']?Jeremiah 34:7["']?$/m);
   });
 
   it("opens the web address with its button", () => {
