@@ -879,9 +879,6 @@ export type SiteEdit =
   /** Never the main one. */
   | { kind: "remove"; site: SiteRef };
 
-/** What sort of thing an Artifact is (`ArtifactKind` in crates/engine/src/artifact.rs). */
-export type ArtifactKind = "manuscript" | "inscription" | "seal" | "coin" | "object";
-
 /** One item of an Artifact's Holds (`HeldInfo` in crates/engine/src/api.rs). */
 export interface HeldInfo {
   /** The item as typed; shown as is when it is not read. */
@@ -894,8 +891,6 @@ export interface HeldInfo {
 
 /** What the engine reads of an Artifact's front matter (`ArtifactFacts` in crates/engine/src/api.rs). */
 export interface ArtifactFacts {
-  /** Null for no kind, or a word that is not one of the five. */
-  kind: ArtifactKind | null;
   holds: HeldInfo[];
 }
 

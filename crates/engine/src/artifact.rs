@@ -1,5 +1,6 @@
 //! An Artifact's facts that need reading (CONTEXT.md, Artifact and Holds;
-//! ADR 0038): its kind, and the Passages it Holds.
+//! ADR 0038): where it is kept, as the search reads it, and the Passages it
+//! Holds. Its kind is read by the page itself (`src/lib/artifactKinds.ts`).
 //!
 //! Holds is read here, for the Artifact's own page, and nowhere else: the
 //! index never sees it as Mentions, so Coverage keeps meaning what the user
@@ -9,48 +10,7 @@
 use crate::document::string_list;
 use crate::scripture::Passage;
 use crate::{names, parser};
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-
-/// What sort of thing an Artifact is. All five have the same fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ArtifactKind {
-    Manuscript,
-    Inscription,
-    Seal,
-    Coin,
-    Object,
-}
-
-impl ArtifactKind {
-    pub const ALL: [ArtifactKind; 5] = [
-        ArtifactKind::Manuscript,
-        ArtifactKind::Inscription,
-        ArtifactKind::Seal,
-        ArtifactKind::Coin,
-        ArtifactKind::Object,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ArtifactKind::Manuscript => "manuscript",
-            ArtifactKind::Inscription => "inscription",
-            ArtifactKind::Seal => "seal",
-            ArtifactKind::Coin => "coin",
-            ArtifactKind::Object => "object",
-        }
-    }
-
-    /// The kind a `kind:` text names, in any case. Any other word, or none,
-    /// is no kind: the text stays in the file as the user wrote it.
-    pub fn parse(s: &str) -> Option<ArtifactKind> {
-        let s = s.trim();
-        ArtifactKind::ALL
-            .into_iter()
-            .find(|k| k.as_str().eq_ignore_ascii_case(s))
-    }
-}
 
 /// One item of an Artifact's Holds: the text as typed, and the Passages it
 /// reads as. No Passages means the item is unread.
@@ -58,13 +18,6 @@ impl ArtifactKind {
 pub struct Held {
     pub text: String,
     pub passages: Vec<Passage>,
-}
-
-/// The kind in these front-matter fields.
-pub fn kind(fm: &Map<String, Value>) -> Option<ArtifactKind> {
-    fm.get("kind")
-        .and_then(Value::as_str)
-        .and_then(ArtifactKind::parse)
 }
 
 /// Where the thing is kept, as the search reads it: the `kept_at` text, or

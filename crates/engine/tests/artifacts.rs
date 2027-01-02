@@ -269,22 +269,6 @@ fn holds_written_as_one_text_is_one_item_and_blank_items_are_dropped() {
 }
 
 #[test]
-fn an_artifacts_kind_is_one_of_five_or_none() {
-    use engine::artifact::ArtifactKind;
-    let kind =
-        |k: &str| engine::api::artifact_facts(&format!("---\nkind: {k}\n---\n"), Lang::En).kind;
-    assert_eq!(kind("manuscript"), Some(ArtifactKind::Manuscript));
-    assert_eq!(kind("Inscription"), Some(ArtifactKind::Inscription));
-    assert_eq!(kind("seal"), Some(ArtifactKind::Seal));
-    assert_eq!(kind("coin"), Some(ArtifactKind::Coin));
-    assert_eq!(kind("object"), Some(ArtifactKind::Object));
-    assert_eq!(kind("\"\""), None);
-    // Another word stays in the file and is read as no kind.
-    assert_eq!(kind("papyrus"), None);
-    assert_eq!(ArtifactKind::ALL.len(), 5);
-}
-
-#[test]
 fn what_an_artifact_holds_is_never_a_mention_nor_counted_in_coverage() {
     let (_tmp, mut v) = vault();
     let before = v.coverage().unwrap();

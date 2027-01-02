@@ -459,18 +459,15 @@ pub struct HeldInfo {
 /// The facts of an Artifact the engine reads for its page (ADR 0038).
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactFacts {
-    /// One of the five kinds, or null for none or another word.
-    pub kind: Option<crate::artifact::ArtifactKind>,
     pub holds: Vec<HeldInfo>,
 }
 
-/// What the Artifact with this front matter (as [`place_sites`] takes it) is
-/// and Holds, its Passages named in `lang`. The open page's live front
+/// What the Artifact with this front matter (as [`place_sites`] takes it)
+/// Holds, its Passages named in `lang`. The open page's live front
 /// matter, so an edit not saved yet is already in the answer.
 pub fn artifact_facts(fm: &str, lang: Lang) -> ArtifactFacts {
     let fields = fields(fm);
     ArtifactFacts {
-        kind: crate::artifact::kind(&fields),
         holds: crate::artifact::holds(&fields)
             .into_iter()
             .map(|h| HeldInfo {

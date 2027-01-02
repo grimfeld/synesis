@@ -15,7 +15,8 @@ import {
 } from "react";
 import { ExternalLink, Pencil, Plus } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, fmString, type ArtifactKind, type DocumentPayload } from "@/lib/api";
+import { api, fmString, type DocumentPayload } from "@/lib/api";
+import { ARTIFACT_KINDS, artifactKind } from "@/lib/artifactKinds";
 import { setField } from "@/lib/frontmatter";
 import { HUB_TIES } from "@/lib/tieList";
 import { useQuery } from "@/lib/useQuery";
@@ -36,9 +37,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-
-/** The five kinds, in the order the picker offers them (`ArtifactKind::ALL`). */
-export const ARTIFACT_KINDS: readonly ArtifactKind[] = ["manuscript", "inscription", "seal", "coin", "object"];
 
 /**
  * The Properties an Artifact's page edits with controls of its own, so the
@@ -67,9 +65,8 @@ interface Props {
 export function ArtifactKindLine({ doc, fm, onFmChange }: Props) {
   const t = useT();
   const raw = fmString(doc.frontmatter.kind).trim();
-  const lower = raw.toLowerCase();
-  const known = (ARTIFACT_KINDS as readonly string[]).includes(lower);
-  const value = !raw ? NONE : known ? lower : raw;
+  const known = artifactKind(raw);
+  const value = !raw ? NONE : (known ?? raw);
   return (
     <div className="mt-2 flex min-w-0 items-center gap-2" data-testid="hub-artifact-kind-line">
       <span className="w-14 shrink-0 text-xs text-muted-foreground">{t.kind}</span>
@@ -91,7 +88,7 @@ export function ArtifactKindLine({ doc, fm, onFmChange }: Props) {
               {t.artifact.kinds[k]}
             </SelectItem>
           ))}
-          {raw && !known && (
+          {raw && known === null && (
             <SelectItem value={raw} data-testid="artifact-kind-other">
               {raw}
             </SelectItem>
