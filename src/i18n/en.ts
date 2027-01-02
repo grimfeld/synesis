@@ -806,7 +806,7 @@ export const en = {
     list_source: "Source",
     list_source_pick: "Find a Source by its title",
     list_subject: "Subject",
-    list_subject_pick: "Find a Place, Person, Concept, Event or Journey",
+    list_subject_pick: "Find a Place, Person, Concept, Event, Journey or Translation",
     list_tags: "Tags",
     list_no_tags: "No page carries a Tag yet.",
     list_kinds: "Kinds of page",

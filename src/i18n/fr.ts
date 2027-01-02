@@ -713,7 +713,7 @@ export const fr: Dict = {
     list_source: "Source",
     list_source_pick: "Chercher une Source par son titre",
     list_subject: "Sujet",
-    list_subject_pick: "Chercher un Lieu, un Personnage, un Concept, un Événement ou un Voyage",
+    list_subject_pick: "Chercher un Lieu, un Personnage, un Concept, un Événement, un Voyage ou une Traduction",
     list_tags: "Tags",
     list_no_tags: "Aucune page ne porte encore de Tag.",
     list_kinds: "Sortes de pages",
