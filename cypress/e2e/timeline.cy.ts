@@ -90,8 +90,19 @@ describe("Timeline", () => {
         `[data-testid=tl-lane][data-lane=events] [data-testid=tl-mark][data-doc=${ev.id}]`,
       ).should("have.length", 1);
       cy.docByTitle("Paul").then((paul) => {
-        cy.get(ownMark(paul.id)).should("have.attr", "data-doc", paul.id);
-        cy.get(`${laneOf(paul.id)} [data-doc=${ev.id}]`).should("not.exist");
+        cy.get(`${laneOf(paul.id)} [data-doc=${ev.id}], ${laneOf(paul.id)} [data-docs~="${ev.id}"]`).should("not.exist");
+        // Over the whole Vault's years his death (c. 65 CE) and his conversion
+        // (c. 34 CE), an Event naming him alone, are one Cluster on his row; a
+        // click zooms them apart, his own point and the Event's.
+        cy.docByTitle("Paul's conversion").then((conversion) => {
+          cy.get(`${laneOf(paul.id)} [data-testid=tl-cluster]`)
+            .should("have.attr", "data-docs", `${conversion.id} ${paul.id}`)
+            .click();
+          cy.get(ownMark(paul.id)).should("have.length", 1).and("have.attr", "data-doc", paul.id);
+          cy.get(`${laneOf(paul.id)} [data-testid=tl-mark][data-doc=${conversion.id}]`).should("have.length", 1);
+          cy.get(`${laneOf(paul.id)} [data-testid=tl-mark]`).should("have.length", 2);
+        });
+        fitAll();
         pickByName(paul.id);
         cy.get(`${pickLane} [data-doc=${ev.id}], ${pickLane} [data-docs~="${ev.id}"]`).should("exist");
         cy.get("[data-testid=tl-pick-close]").click();
@@ -1465,10 +1476,16 @@ describe("Timeline", () => {
   it("adds nothing on a double-click on a Cluster, a section's title or the plot's edge", () => {
     cy.get("[data-testid=nav-timeline]").click();
     eventCount().then((before) => {
-      cy.get(head).dblclick(GUTTER / 2, 6);
       cy.get("[data-testid=tl-section-title]").first().dblclick();
       cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").first().dblclick({ force: true });
       cy.wait(300); // the engine writes the Date before the window opens
+      cy.get("[data-testid=new-doc-form]").should("not.exist");
+      // The plot's left edge, in a narrow window: in a wide one the sidebar's rail,
+      // which opens and closes it, lies over those 8 pixels.
+      cy.viewport(700, 900);
+      cy.get("[data-sidebar=rail]").should("not.exist");
+      cy.get(head).dblclick(GUTTER / 2, 6);
+      cy.wait(300);
       cy.get("[data-testid=new-doc-form]").should("not.exist");
       cy.get("h1").should("contain", "Timeline");
       eventCount().should("equal", before);
