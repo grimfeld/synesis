@@ -41,6 +41,7 @@ const capernaum = doc("capernaum", "place");
 const corinth = doc("corinth", "place");
 const troas = doc("troas", "place", null); // no coordinates
 const judah = doc("judah", "place"); // a region holding Bethlehem
+const samaria = doc("samaria", "place", null); // a region with a Border and no pin
 
 const jesus = doc("jesus", "character");
 const paul = doc("paul", "character");
@@ -97,7 +98,11 @@ const base = {
     dated(secondTrip.doc, "end", 52),
     dated(jesus, "born", bce(2)),
     dated(jesus, "died", 33),
+    dated(cana, "start", 30),
   ],
+  // Regions with a Border and no pin: their Border and name are drawn, not a pin.
+  regions: [samaria],
+  eventLinks: [{ event: cana.id, subject: capernaum.id, tie: "place" as const }],
   placeTies: [
     tie(jesus, "born", bethlehem, { start: year(bce(2)), end: year(bce(2)) }),
     tie(jesus, "event", capernaum, { event: cana, start: year(30), end: year(30) }),
@@ -112,6 +117,7 @@ const base = {
   tagsByDoc: facts.tags,
 };
 
+const rome = () => doc("rome", "place");
 const match = (f: Partial<DashboardMapFilters>) => dashboardMapMatch({ ...base, filters: { ...NO_DASHBOARD_MAP_FILTERS, ...f } });
 const ids = (xs: { id: string }[]) => xs.map((x) => x.id).sort();
 
@@ -174,6 +180,41 @@ describe("dashboardMapMatch", () => {
       ids([bethlehem, nazareth]),
     );
     expect(ids(match({ characters: [jesus.id], books: [40] }).places)).toEqual(ids([bethlehem, capernaum]));
+  });
+});
+
+describe("dashboardMapMatch, everything a card draws", () => {
+  it("draws no region without a pin when nothing is chosen, nor for People, Books, Journeys or mentioned only", () => {
+    expect(match({}).regions).toEqual([]);
+    expect(match({ characters: [jesus.id] }).regions).toEqual([]);
+    expect(match({ books: [40] }).regions).toEqual([]);
+    expect(match({ journeys: [secondTrip.doc.id] }).regions).toEqual([]);
+    expect(match({ mentionedOnly: true }).regions).toEqual([]);
+  });
+
+  it("draws a region without a pin its Period, Tags or Places keep, when the other kinds keep it too", () => {
+    // No Span: inside every Period.
+    expect(ids(match({ period: { from: 30, to: 40 } }).regions)).toEqual([samaria.id]);
+    expect(ids(match({ places: [samaria.id] }).regions)).toEqual([samaria.id]);
+    expect(match({ places: [rome().id] }).regions).toEqual([]);
+    expect(match({ tags: ["exile"] }).regions).toEqual([]);
+    // A Book it is never mentioned in: every kind must match.
+    expect(match({ period: { from: 30, to: 40 }, books: [40] }).regions).toEqual([]);
+  });
+
+  it("marks the Events at the Places drawn, only in a Period", () => {
+    const r = match({ characters: [jesus.id], period: { from: 29, to: 31 } });
+    expect(r.events.map((m) => [m.event.id, m.place])).toEqual([[cana.id, capernaum.id]]);
+    expect(match({ characters: [jesus.id] }).events).toEqual([]);
+    // Its Place not drawn: no mark.
+    expect(match({ places: [jerusalem.id], period: { from: 29, to: 31 } }).events).toEqual([]);
+  });
+
+  it("draws the chosen Journeys whole and nothing else of them", () => {
+    const r = match({ journeys: [secondTrip.doc.id] });
+    expect(r.journeys.map((j) => j.doc.id)).toEqual([secondTrip.doc.id]);
+    expect(r.events).toEqual([]);
+    expect(r.regions).toEqual([]);
   });
 });
 

@@ -10,11 +10,14 @@
 // Journey shows its whole route and every Stop whatever the rest say. Places
 // picked one by one stay exactly those (no Place inside a picked region). A
 // Character shows the Places Show on map draws for them (`characterSteps`),
-// as pins with no line; with a Period, only the ties that hold in it.
+// as pins with no line; with a Period, only the ties that hold in it. The
+// same rule gives everything a card draws: its Places, its Journeys, its
+// regions with a Border and no pin, and its Event marks (`DashboardMapMatch`),
+// so the Map reads them in card mode rather than its own filters.
 import type { DatedProperty, DocSummary, EventLink, Journey, PlaceTie, RegionMember } from "./api";
 import { filterPlaces, NO_MAP_FILTERS, restoreMapView, routePoints, type MapCamera, type PlaceFacts } from "./map";
 import { characterPlaceIds, characterSteps } from "./mapFollow";
-import { mapInPeriod } from "./mapPeriod";
+import { mapInPeriod, type EventMark } from "./mapPeriod";
 import { ordered, overlaps, spanOf, type Period } from "./period";
 import { lastYearOf, yearOf } from "./timeline";
 
@@ -88,6 +91,8 @@ export interface DashboardMapInput {
   filters: DashboardMapFilters;
   /** Every Place the Map can draw. */
   places: DocSummary[];
+  /** Regions with a Border and no pin (no coordinates): their Border and name are drawn instead. */
+  regions?: DocSummary[];
   journeys: Journey[];
   facts: PlaceFacts;
   /** What the Period and the Tags weigh, as the main Map gives `mapInPeriod`. */
@@ -105,6 +110,13 @@ export interface DashboardMapMatch {
   places: DocSummary[];
   /** The Journeys drawn whole. */
   journeys: Journey[];
+  /**
+   * The regions with a Border and no pin drawn: only those its Places, Period
+   * or Tags keep, and that every other kind chosen keeps too.
+   */
+  regions: DocSummary[];
+  /** The Event marks, at the Places drawn: only with a Period, as on the main Map. */
+  events: EventMark[];
   /** The chosen Characters with no Place that can be drawn, by id. */
   placeless: string[];
 }
@@ -146,12 +158,19 @@ export function dashboardMapMatch(input: DashboardMapInput): DashboardMapMatch {
 
   const browsing =
     period != null || f.tags.length + f.places.length + f.books.length > 0 || f.mentionedOnly || byCharacters != null;
+  // A region with no pin has no Book, mention or Character to be chosen by: it
+  // is kept only where its Places, Period or Tags keep it.
+  const regionsChosen = period != null || f.tags.length + f.places.length > 0;
   let kept: DocSummary[] = [];
+  let regions: DocSummary[] = [];
+  let events: EventMark[] = [];
   if (browsing) {
     kept = input.places;
-    if (period != null || f.tags.length > 0)
-      kept = mapInPeriod({
+    regions = regionsChosen ? (input.regions ?? []) : [];
+    if (period != null || f.tags.length > 0) {
+      const inPeriod = mapInPeriod({
         places: kept,
+        regions,
         journeys: [],
         events: input.events ?? [],
         characters: input.characters ?? [],
@@ -162,19 +181,30 @@ export function dashboardMapMatch(input: DashboardMapInput): DashboardMapMatch {
         period,
         tags: f.tags,
         tagsByDoc: input.tagsByDoc,
-      }).places;
-    if (f.places.length > 0) {
-      const picked = new Set(f.places);
-      kept = kept.filter((p) => picked.has(p.id));
+      });
+      kept = inPeriod.places;
+      regions = inPeriod.regions;
+      events = inPeriod.events;
     }
-    kept = filterPlaces(kept, { ...NO_MAP_FILTERS, books: f.books, mentionedOnly: f.mentionedOnly }, input.facts);
-    if (byCharacters) {
-      const theirs = byCharacters;
-      kept = kept.filter((p) => theirs.has(p.id));
-    }
+    const others = (docs: DocSummary[]) => {
+      let out = docs;
+      if (f.places.length > 0) {
+        const picked = new Set(f.places);
+        out = out.filter((p) => picked.has(p.id));
+      }
+      out = filterPlaces(out, { ...NO_MAP_FILTERS, books: f.books, mentionedOnly: f.mentionedOnly }, input.facts);
+      if (byCharacters) {
+        const theirs = byCharacters;
+        out = out.filter((p) => theirs.has(p.id));
+      }
+      return out;
+    };
+    kept = others(kept);
+    regions = others(regions);
   }
 
   const shown = new Set(kept.map((p) => p.id));
   const places = [...kept, ...input.places.filter((p) => stops.has(p.id) && !shown.has(p.id))];
-  return { places, journeys, placeless };
+  const drawn = new Set(places.map((p) => p.id));
+  return { places, journeys, regions, events: events.filter((m) => drawn.has(m.place)), placeless };
 }

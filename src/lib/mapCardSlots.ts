@@ -6,18 +6,27 @@
 // from then on. One card at most is live, the one last tapped or clicked
 // (`wake`); waking another puts the first back to its picture. So a page never
 // holds more than `limit` drawing maps and one live one, whatever its size.
+// A card whose map cannot be made, or whose picture cannot be taken, gives
+// its turn back too (`failed`) and shows its map as it is, so one card never
+// keeps the others from drawing; it tries again once it has left the view.
 
-/** `draw`: holds a turn to draw its picture; `live`: tapped, the map moves; `wait`: in line; `idle`: none of these. */
-export type MapCardPhase = "idle" | "wait" | "draw" | "live";
+/**
+ * `draw`: holds a turn to draw its picture; `live`: tapped, the map moves;
+ * `failed`: its picture could not be drawn, it shows its map as it is;
+ * `wait`: in line; `idle`: none of these.
+ */
+export type MapCardPhase = "idle" | "wait" | "draw" | "live" | "failed";
 
 export interface MapCardSlots {
   /** Ask for a turn to draw (a card came into view without its picture). */
   want(id: string): void;
   /** The picture is taken: the turn goes to the next card in line. */
   drawn(id: string): void;
+  /** Its map could not be made, or its picture taken: the turn goes to the next, and it asks no more while in view. */
+  failed(id: string): void;
   /** Make `id` the live card; the one before goes back to its picture. */
   wake(id: string): void;
-  /** `id` stops being live (it left the view, or the page is closing it). */
+  /** `id` stops being live (it left the view, or the page is closing it); one that failed may try again. */
   sleep(id: string): void;
   /** The card is gone: its turn, its place in line and its life go with it. */
   leave(id: string): void;
@@ -28,6 +37,7 @@ export interface MapCardSlots {
 export function createMapCardSlots(limit: number): MapCardSlots {
   const waiting: string[] = [];
   const drawing = new Set<string>();
+  const failed = new Set<string>();
   let live: string | null = null;
   const listeners = new Set<() => void>();
 
@@ -45,13 +55,19 @@ export function createMapCardSlots(limit: number): MapCardSlots {
 
   return {
     want(id) {
-      if (live === id || drawing.has(id) || waiting.includes(id)) return;
+      if (live === id || drawing.has(id) || failed.has(id) || waiting.includes(id)) return;
       waiting.push(id);
       changed();
     },
     drawn(id) {
       drawing.delete(id);
       unqueue(id);
+      changed();
+    },
+    failed(id) {
+      drawing.delete(id);
+      unqueue(id);
+      failed.add(id);
       changed();
     },
     wake(id) {
@@ -62,19 +78,21 @@ export function createMapCardSlots(limit: number): MapCardSlots {
       changed();
     },
     sleep(id) {
-      if (live !== id) return;
-      live = null;
-      changed();
+      const wasLive = live === id;
+      if (wasLive) live = null;
+      if (failed.delete(id) || wasLive) changed();
     },
     leave(id) {
       drawing.delete(id);
       unqueue(id);
+      failed.delete(id);
       if (live === id) live = null;
       changed();
     },
     phaseOf(id) {
       if (live === id) return "live";
       if (drawing.has(id)) return "draw";
+      if (failed.has(id)) return "failed";
       return waiting.includes(id) ? "wait" : "idle";
     },
     subscribe(listener) {

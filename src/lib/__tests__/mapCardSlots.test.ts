@@ -83,4 +83,30 @@ describe("createMapCardSlots", () => {
     s.sleep("a");
     expect(heard).toBe(2);
   });
+
+  it("gives a card's turn to the next when its map cannot be drawn or its picture fails, and keeps it as it is", () => {
+    const s = createMapCardSlots(2);
+    for (const id of ["a", "b", "c", "d"]) s.want(id);
+    s.failed("a");
+    s.failed("b");
+    expect(["a", "b", "c", "d"].map(s.phaseOf)).toEqual(["failed", "failed", "draw", "draw"]);
+    // In view still, it does not ask again: it shows its map as it is.
+    s.want("a");
+    expect(s.phaseOf("a")).toBe("failed");
+    // Woken, it moves; put back, it is as it was.
+    s.wake("a");
+    expect(s.phaseOf("a")).toBe("live");
+    s.wake("c");
+    expect(s.phaseOf("a")).toBe("failed");
+  });
+
+  it("lets a card that failed try again once it has left the view", () => {
+    const s = createMapCardSlots(1);
+    s.want("a");
+    s.failed("a");
+    s.sleep("a");
+    expect(s.phaseOf("a")).toBe("idle");
+    s.want("a");
+    expect(s.phaseOf("a")).toBe("draw");
+  });
 });

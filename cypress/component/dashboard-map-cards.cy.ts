@@ -144,6 +144,74 @@ describe("Map cards on a page", () => {
     });
   });
 
+  it("gives its turn to draw to the others when its picture cannot be taken, and shows its map as it is", () => {
+    idsOf("Corinth", "Ephesus", "Rome", "Babylon").then((id) => {
+      const places = ["Corinth", "Ephesus", "Rome", "Babylon"];
+      const cards = places.map((p, i) => ({ ...wideCard(`c${i}`, 0, { places: [id[p]] }), x: (i % 2) * 2, y: Math.floor(i / 2) * 3, w: 2 }));
+      openWithCards("Failing maps", cards, () => {
+        // The first two cards' canvases cannot be read, as a tainted canvas cannot.
+        cy.window().then((win) => {
+          const proto = win.HTMLCanvasElement.prototype;
+          const read = proto.toDataURL;
+          proto.toDataURL = function (this: HTMLCanvasElement, ...args: Parameters<HTMLCanvasElement["toDataURL"]>) {
+            if (this.closest('[data-card-id="c0"], [data-card-id="c1"]')) throw new win.DOMException("The canvas has been tainted", "SecurityError");
+            return read.apply(this, args);
+          };
+        });
+      });
+      for (const c of ["c0", "c1"]) {
+        cardEl(c).scrollIntoView();
+        phaseOf(c).should("have.attr", "data-phase", "failed");
+        // Its map, as it is: not a blank.
+        cardEl(c).find("[data-testid=map] canvas.maplibregl-canvas").should("exist");
+      }
+      // The other two still draw their pictures.
+      for (const c of ["c2", "c3"]) {
+        cardEl(c).scrollIntoView();
+        cardEl(c).find("[data-testid=map-card-still] img", { timeout: PICTURE_MS }).should("exist");
+        phaseOf(c).should("have.attr", "data-phase", "still");
+      }
+    });
+  });
+
+  it("draws its picture again at its new size once its box changes, never squeezed", () => {
+    cy.viewport(1280, 900);
+    idsOf("Rome").then((id) => {
+      openWithCards("Resized", [wideCard("c1", 0, { places: [id.Rome] })]);
+      const pictureFits = () =>
+        cardEl("c1")
+          .find("[data-testid=map-card-still][data-fresh=true] img", { timeout: PICTURE_MS })
+          .should(($img) => {
+            const img = $img[0] as HTMLImageElement;
+            const box = img.closest("[data-testid=map-card-map]")!.getBoundingClientRect();
+            const drawn = img.getBoundingClientRect();
+            expect(Math.abs(drawn.width - box.width), "the picture as wide as its box").to.be.at.most(10);
+            expect(Math.abs(drawn.height - box.height), "the picture as tall as its box").to.be.at.most(10);
+          });
+      phaseOf("c1").should("have.attr", "data-phase", "still");
+      pictureFits();
+      cy.viewport(900, 900);
+      pictureFits();
+      phaseOf("c1").should("have.attr", "data-phase", "still");
+    });
+  });
+
+  it("gives the focus to the map once woken, with a click or from the keyboard", () => {
+    idsOf("Rome", "Babylon").then((id) => {
+      openWithCards("Focus", [wideCard("c1", 0, { places: [id.Rome] }), wideCard("c2", 3, { places: [id.Babylon] })]);
+      wake("c1");
+      cardEl("c1").find("canvas.maplibregl-canvas").should("have.focus");
+      // Enter or Space on its button: a click with no pointer.
+      cardEl("c2").scrollIntoView();
+      cardEl("c2")
+        .find("[data-testid=map-card-wake]")
+        .focus()
+        .then(($b) => $b[0].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })));
+      phaseOf("c2").should("have.attr", "data-phase", "live");
+      cardEl("c2").find("canvas.maplibregl-canvas").should("have.focus");
+    });
+  });
+
   it("opens on everything it shows, or on the view kept in Edit; moved without Edit, it opens on its kept view again", () => {
     idsOf("Rome", "Babylon").then((id) => {
       openWithCards("A kept view", [wideCard("c1", 0, { places: [id.Rome, id.Babylon] })]).then((d) => {

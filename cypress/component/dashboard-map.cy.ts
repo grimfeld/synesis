@@ -161,19 +161,49 @@ describe("Map card", () => {
     });
   });
 
-  it("says when nothing matches its filters, and names a Character with no Place that can be drawn", () => {
+  it("says when nothing matches its filters, and names a Person with no Place that can be drawn, over its still picture and its live map", () => {
     idsOf("Jesus", "Job", "Rome").then((id) => {
       openWithCards("Empty maps", [
         mapCard("c1", 0, 0, { characters: [id.Jesus], places: [id.Rome] }),
         mapCard("c2", 2, 0, { characters: [id.Job] }),
       ]);
+      // Resting as their still pictures: the notes are still said, outside the picture screen readers skip.
+      for (const c of ["c1", "c2"]) cardEl(c).find("[data-testid=map-card-map]", { timeout: 60000 }).should("have.attr", "data-phase", "still");
       cardEl("c1").find("[data-testid=dashboard-map-empty]").should("be.visible").and("contain", en.dashboard.map_empty);
       cardEl("c1").find("[data-testid=dashboard-map-placeless]").should("not.exist");
       cardEl("c2")
         .find(`[data-testid=dashboard-map-placeless][data-id="${id.Job}"]`)
         .should("be.visible")
         .and("contain", en.dashboard.map_placeless("Job"));
+      cy.get("[data-testid=dashboard-map-empty], [data-testid=dashboard-map-placeless]").each(($p) =>
+        expect($p[0].closest("[aria-hidden=true], [inert]"), "outside the picture").to.equal(null),
+      );
+      // Clear of Enlarge: the note never runs under it.
+      cardEl("c2").then(($c) => {
+        const note = $c[0].querySelector("[data-testid=map-card-notes]")!.getBoundingClientRect();
+        const enlarge = $c[0].querySelector("[data-testid=map-card-enlarge]")!.getBoundingClientRect();
+        expect(note.right, "the notes end before Enlarge").to.be.at.most(enlarge.left);
+      });
+      // Live, the same.
       drawnIn("c2").should("deep.equal", []);
+      cardEl("c2").find(`[data-testid=dashboard-map-placeless][data-id="${id.Job}"]`).should("be.visible");
+    });
+  });
+
+  it("draws its still picture again when what it shows changes on another page: a Note that mentions a Place", () => {
+    cy.bridge<{ summary: Doc }>("create_document", { docType: "place", title: "Cy Tel", fields: { lat: 31.9, lon: 35.2 } }).then(({ summary: tel }) => {
+      // Only Places something mentions, and Cy Tel: nothing yet.
+      openWithCards("Mentioned", [mapCard("c1", 0, 0, { places: [tel.id], mentionedOnly: true })]);
+      cardEl("c1").find("[data-testid=map-card-map]", { timeout: 60000 }).should("have.attr", "data-phase", "still");
+      cardEl("c1").find("[data-testid=dashboard-map-empty]").should("be.visible");
+      cardEl("c1").find(`[data-testid=map-card-still] [data-id="${tel.id}"]`).should("not.exist");
+      // A Note mentions it: a Note's page, not a Place's, yet the card now shows it.
+      cy.bridge<{ summary: Doc }>("create_document", { docType: "note", title: "Cy at the Tel", body: "We stopped at [[Cy Tel]].\n" }).then(({ summary: note }) => {
+        cy.engineEvent("vault:changed", { changed: [note], removed: [] });
+        cardEl("c1").find("[data-testid=dashboard-map-empty]").should("not.exist");
+        cardEl("c1").find(`[data-testid=map-card-still][data-fresh=true] [data-id="${tel.id}"]`, { timeout: 60000 }).should("exist");
+        cardEl("c1").find("[data-testid=map-card-map]", { timeout: 60000 }).should("have.attr", "data-phase", "still");
+      });
     });
   });
 
