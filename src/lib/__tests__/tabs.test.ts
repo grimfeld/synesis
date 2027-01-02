@@ -5,6 +5,7 @@ import {
   initialTabs,
   savedLayout,
   shownTab,
+  tabAfter,
   tabsReducer,
   type TabAction,
   type TabsState,
@@ -213,5 +214,19 @@ describe("cycleTab", () => {
     const s = initialTabs();
     expect(tabsReducer(s, { type: "cycleTab", step: 1 })).toBe(s);
     expect(tabsReducer(s, { type: "cycleTab", step: -1 })).toBe(s);
+  });
+});
+
+describe("the tab one step away", () => {
+  it("is the next or the one before, going round past either end", () => {
+    expect(tabAfter(0, 3, 1)).toBe(1);
+    expect(tabAfter(2, 3, 1)).toBe(0);
+    expect(tabAfter(1, 3, -1)).toBe(0);
+    expect(tabAfter(0, 3, -1)).toBe(2);
+  });
+
+  it("is the same tab when it is the only one", () => {
+    expect(tabAfter(0, 1, 1)).toBe(0);
+    expect(tabAfter(0, 1, -1)).toBe(0);
   });
 });

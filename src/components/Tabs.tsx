@@ -14,7 +14,7 @@ import { cn } from "cn";
 import { useT } from "@/i18n";
 import { useStore } from "@/lib/store";
 import { tabLabel, tabTitles } from "@/lib/tabs";
-import type { View } from "@/lib/panes";
+import { tabAfter, type View } from "@/lib/panes";
 import { IconButton } from "@/components/IconButton";
 import { shortcut } from "@/lib/keys";
 import { focusShownTab } from "@/lib/focusPane";
@@ -71,8 +71,8 @@ export function TabRow() {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const last = tabs.length - 1;
     const to =
-      e.key === "ArrowRight" ? (current === last ? 0 : current + 1)
-      : e.key === "ArrowLeft" ? (current === 0 ? last : current - 1)
+      e.key === "ArrowRight" ? tabAfter(current, tabs.length, 1)
+      : e.key === "ArrowLeft" ? tabAfter(current, tabs.length, -1)
       : e.key === "Home" ? 0
       : e.key === "End" ? last
       : null;

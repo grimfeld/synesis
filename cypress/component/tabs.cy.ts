@@ -85,6 +85,11 @@ describe("Tabs", () => {
     cy.get(tab(0)).should("have.attr", "aria-selected", "true").and("have.focus");
     cy.focused().type("{end}");
     cy.get(tab(2)).should("have.attr", "aria-selected", "true").and("have.focus");
+    // Past either end, the arrows go round.
+    cy.focused().type("{rightarrow}");
+    cy.get(tab(0)).should("have.attr", "aria-selected", "true").and("have.focus");
+    cy.focused().type("{leftarrow}");
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true").and("have.focus");
     cy.get(tab(2)).should("have.attr", "tabindex", "0");
     cy.get(tab(0)).should("have.attr", "tabindex", "-1");
   });

@@ -249,6 +249,11 @@ export function shownTab(s: TabsState): Tab {
   return s.tabs[s.shown] ?? s.tabs[0];
 }
 
+/** The tab `step` away from tab `shown` of `count`, going round past either end. */
+export function tabAfter(shown: number, count: number, step: 1 | -1): number {
+  return (shown + step + count) % count;
+}
+
 export function tabsReducer(s: TabsState, a: TabAction): TabsState {
   switch (a.type) {
     case "newTab":
@@ -266,7 +271,7 @@ export function tabsReducer(s: TabsState, a: TabAction): TabsState {
       return { tabs, shown };
     }
     case "cycleTab":
-      return s.tabs.length < 2 ? s : { ...s, shown: (s.shown + a.step + s.tabs.length) % s.tabs.length };
+      return s.tabs.length < 2 ? s : { ...s, shown: tabAfter(s.shown, s.tabs.length, a.step) };
     case "reset":
       return initialTabs();
     default: {
