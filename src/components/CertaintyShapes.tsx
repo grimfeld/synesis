@@ -98,12 +98,17 @@ export function BarParts({
   rx: number;
   from: Certainty;
   to: Certainty;
-  /** A band's opacity, solid and hatched; a bar's parts are opaque. */
+  /**
+   * A band's opacity, solid and hatched; a bar's parts are opaque. A band's
+   * hatched part gets no outline, a bar's does.
+   */
   fillOpacity?: { solid: number; hatched: number };
 }) {
   const a = parts[0].x;
   const b = parts[parts.length - 1].x2;
   const last = parts.length - 1;
+  // A bar's hatched part is outlined, as a range on its own; a band's is not.
+  const outlined = !fillOpacity;
   return (
     <>
       <defs>
@@ -130,8 +135,9 @@ export function BarParts({
                 height={h}
                 fill={fill}
                 fillOpacity={fillOpacity && (part.hatched ? fillOpacity.hatched : fillOpacity.solid)}
-                stroke={part.hatched && !fillOpacity ? color : undefined}
-                strokeWidth={part.hatched && !fillOpacity ? 1 : undefined}
+                stroke={part.hatched && outlined ? color : undefined}
+                // The clip cuts the stroke's outer half: 2 so 1px shows.
+                strokeWidth={part.hatched && outlined ? 2 : undefined}
               />
             </g>
           );
