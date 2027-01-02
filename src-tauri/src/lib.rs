@@ -1565,7 +1565,10 @@ fn attach_image(
         return Err(format!("not a picture we can store: {path}"));
     }
     let bytes = std::fs::read(&path).map_err(err)?;
-    state.with_vault(|v| engine::attachments::store_cover(v.root(), doc_type, &title, &ext, &bytes))
+    // Shrunk before the Vault's lock is taken: only the write holds it.
+    let (bytes, ext) =
+        engine::attachments::shrink_cover(doc_type, &title, &ext, &bytes).map_err(err)?;
+    state.with_vault(|v| engine::attachments::write_cover(v.root(), &title, &ext, &bytes))
 }
 
 /// Download a remote Cover, or an Artifact's picture, into `Attachments/` and
@@ -1606,8 +1609,11 @@ async fn save_remote_cover(
         .ok_or_else(|| format!("not a picture: {url}"))?
         .to_string();
     let bytes = remote::body(res, remote::COVER_LIMIT).await?;
+    // Shrunk before the Vault's lock is taken: only the write holds it.
+    let (bytes, ext) =
+        engine::attachments::shrink_cover(doc_type, &title, &ext, &bytes).map_err(err)?;
     let state = app.state::<AppState>();
-    state.with_vault(|v| engine::attachments::store_cover(v.root(), doc_type, &title, &ext, &bytes))
+    state.with_vault(|v| engine::attachments::write_cover(v.root(), &title, &ext, &bytes))
 }
 
 /// Read a stored picture back as a data URL.

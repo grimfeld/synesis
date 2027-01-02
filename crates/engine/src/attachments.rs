@@ -59,21 +59,22 @@ pub fn is_supported(path: &str) -> bool {
 /// 2.jpg`, is a folder nobody can read. A caller with no title yet must wait
 /// until it has one.
 pub fn unique_path(root: &Path, title: &str, ext: &str) -> Result<String> {
-    let base = crate::vault::sanitize_title(title).to_lowercase();
-    if title.trim().is_empty() || base == "untitled" {
-        return Err(Error::Invalid(
-            "a Cover needs the Source's title to be named after".into(),
-        ));
-    }
+    let base = cover_base(DocType::Source, title)?;
     Ok(free_path(root, &base, ext))
 }
 
 /// Refuse a `cover` picture for a page with no title yet, in the words of the
 /// page it is for: a Source's Cover, an Artifact's picture (spec #668).
 pub fn require_title(doc_type: DocType, title: &str) -> Result<()> {
+    cover_base(doc_type, title).map(|_| ())
+}
+
+/// The file name a `cover` picture is given, from the page's title, or the
+/// refusal when the title cannot name one: the one rule for both.
+fn cover_base(doc_type: DocType, title: &str) -> Result<String> {
     let base = crate::vault::sanitize_title(title).to_lowercase();
     if !title.trim().is_empty() && base != "untitled" {
-        return Ok(());
+        return Ok(base);
     }
     Err(Error::Invalid(match doc_type {
         DocType::Artifact => "a picture needs the Artifact's title to be named after".into(),
@@ -81,13 +82,36 @@ pub fn require_title(doc_type: DocType, title: &str) -> Result<()> {
     }))
 }
 
-/// Shrink a picture for a page's `cover` Property and copy it into
-/// `Attachments/`, named after `title`; returns the vault-relative path.
+/// Shrink a picture for a page's `cover` Property, touching no file, so a
+/// caller can do it before taking the Vault's lock; `store_cover` writes it.
 ///
 /// A Source's Cover is a thumbnail, kept at `MAX_EDGE`. An Artifact's main
 /// picture is what the person came to see and is read full screen, so it is
-/// kept as a Picture in text is: `PICTURE_MAX_EDGE`, a GIF whole, under
-/// `PICTURE_MAX_BYTES` (spec #668).
+/// kept as a Picture in text is (`keep_as_picture`, spec #668).
+pub fn shrink_cover(
+    doc_type: DocType,
+    title: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> Result<(Vec<u8>, String)> {
+    require_title(doc_type, title)?;
+    if doc_type == DocType::Artifact {
+        keep_as_picture(bytes, ext)
+    } else {
+        shrink(bytes, ext, MAX_EDGE, false)
+    }
+}
+
+/// Copy a picture already shrunk by `shrink_cover` into `Attachments/`, named
+/// after `title`; returns the vault-relative path.
+pub fn write_cover(root: &Path, title: &str, ext: &str, bytes: &[u8]) -> Result<String> {
+    let rel = unique_path(root, title, ext)?;
+    write_attachment(root, &rel, bytes)?;
+    Ok(rel)
+}
+
+/// Shrink a picture for a page's `cover` Property and copy it into
+/// `Attachments/`: `shrink_cover`, then `write_cover`.
 pub fn store_cover(
     root: &Path,
     doc_type: DocType,
@@ -95,27 +119,33 @@ pub fn store_cover(
     ext: &str,
     bytes: &[u8],
 ) -> Result<String> {
-    require_title(doc_type, title)?;
-    let (bytes, ext) = if doc_type == DocType::Artifact {
-        let (bytes, ext) = shrink(bytes, ext, PICTURE_MAX_EDGE, true)?;
-        if bytes.len() > PICTURE_MAX_BYTES {
-            return Err(Error::Invalid(format!(
-                "a picture of {} MB is more than the {} MB a picture may be",
-                bytes.len() >> 20,
-                PICTURE_MAX_BYTES >> 20
-            )));
-        }
-        (bytes, ext)
-    } else {
-        shrink(bytes, ext, MAX_EDGE, false)?
-    };
-    let rel = unique_path(root, title, &ext)?;
-    let abs = root.join(&rel);
+    let (bytes, ext) = shrink_cover(doc_type, title, ext, bytes)?;
+    write_cover(root, title, &ext, &bytes)
+}
+
+/// Bytes kept as a Picture (ADR 0019): shrunk to `PICTURE_MAX_EDGE`, a GIF
+/// whole, and refused past `PICTURE_MAX_BYTES`. A Picture in text and an
+/// Artifact's main picture both go through here.
+pub fn keep_as_picture(bytes: &[u8], ext: &str) -> Result<(Vec<u8>, String)> {
+    let (bytes, ext) = shrink(bytes, ext, PICTURE_MAX_EDGE, true)?;
+    if bytes.len() > PICTURE_MAX_BYTES {
+        return Err(Error::Invalid(format!(
+            "a picture of {} MB is more than the {} MB a Picture may be",
+            bytes.len() >> 20,
+            PICTURE_MAX_BYTES >> 20
+        )));
+    }
+    Ok((bytes, ext))
+}
+
+/// Write `bytes` at the vault-relative `rel`, making `Attachments/` first.
+fn write_attachment(root: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
+    let abs = root.join(rel);
     if let Some(dir) = abs.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&abs, &bytes)?;
-    Ok(rel)
+    std::fs::write(&abs, bytes)?;
+    Ok(())
 }
 
 /// The first of `base.ext`, `base 2.ext`, `base 3.ext`… that no file holds.
@@ -291,20 +321,9 @@ pub fn store_picture(
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let (bytes, ext) = shrink(bytes, &ext, PICTURE_MAX_EDGE, true)?;
-    if bytes.len() > PICTURE_MAX_BYTES {
-        return Err(Error::Invalid(format!(
-            "a picture of {} MB is more than the {} MB a Picture may be",
-            bytes.len() >> 20,
-            PICTURE_MAX_BYTES >> 20
-        )));
-    }
+    let (bytes, ext) = keep_as_picture(bytes, &ext)?;
     let rel = picture_path(root, title, &ext, &bytes, now);
-    let abs = root.join(&rel);
-    if let Some(dir) = abs.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&abs, &bytes)?;
+    write_attachment(root, &rel, &bytes)?;
     Ok(rel)
 }
 
