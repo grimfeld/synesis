@@ -537,6 +537,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const releaseVault = useCallback(async () => {
     if (SECONDARY_WINDOW) throw new Error("the Vault is changed in the main Window");
     await closeOtherWindows();
+    // An Undo still on offer would be written into the next Vault.
+    toast.dismiss();
     await flushPending();
     await live.suspend();
     forgetPictures();

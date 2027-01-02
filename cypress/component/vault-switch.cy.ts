@@ -67,4 +67,21 @@ describe("Switching Vaults", () => {
     cy.openDoc("Cy plan");
     cy.get("[data-testid=picture] img").should("have.attr", "src").and("contain", "navy");
   });
+
+  it("takes back the Undo of the old Vault's Dashboard, which would be written into the new one", () => {
+    cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title: "Cy study", fields: {} }).then(({ summary: d }) =>
+      cy.task("file:write", {
+        path: vaultFile(d.path.replace(/\.md$/, ".dashboard.json")),
+        text: JSON.stringify({ page: d.id, cards: [{ id: "c1", kind: "document", title: "", x: 0, y: 0, w: 2, h: 2, choices: {} }] }),
+      }),
+    );
+    openWithSecondVault();
+    cy.openDoc("Cy study");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=card-remove]").click();
+    cy.get("[data-sonner-toast] [data-action]").should("be.visible");
+    switchToSecond();
+    // At once: left alone, it would go by itself a few seconds later.
+    cy.get("[data-sonner-toast]", { timeout: 300 }).should("not.exist");
+  });
 });

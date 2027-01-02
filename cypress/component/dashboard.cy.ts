@@ -1,9 +1,12 @@
 // A Dashboard's own page (spec #614, ticket #619): its title and Tags, its
 // introduction written in Edit and hidden outside Edit while empty, and the
-// word that its cards file cannot be read, which it then never writes.
+// word that its cards file cannot be read, which it then never writes. Its
+// cards (spec #615, ticket #621): added, titled, moved, resized and removed in
+// Edit, with Undo, and saved in the cards file.
 import { en } from "../../src/i18n/en";
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { VAULT } from "../support/engine";
+import { cdp, realClick } from "../support/realInput";
 import { until } from "../support/until";
 
 const vaultFile = (rel: string) => `${VAULT}/${rel}`;
@@ -130,6 +133,632 @@ describe("Dashboard page", () => {
       cy.task("file:write", { path: cardsFile(d), text: "{" });
       cy.engineEvent("vault:changed", { changed: [d], removed: [] });
       cy.get("[data-testid=dashboard-cards-unreadable]").should("be.visible");
+    });
+  });
+});
+
+type Card = { id: string; kind: string; title: string; x: number; y: number; w: number; h: number; choices: Record<string, unknown>; [k: string]: unknown };
+type CardsFile = { page?: string; cards: Card[]; [k: string]: unknown };
+
+const card = (id: string, x: number, y: number, extra: Partial<Card> = {}): Card => ({
+  id,
+  kind: "document",
+  title: "",
+  x,
+  y,
+  w: 2,
+  h: 2,
+  choices: {},
+  ...extra,
+});
+
+/** A Dashboard whose cards file holds `file`, opened. */
+function openWithCards(title: string, file: (page: string) => CardsFile) {
+  return cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary: d }) => {
+    cy.task("file:write", { path: cardsFile(d), text: JSON.stringify(file(d.id)) });
+    cy.openApp();
+    cy.openDoc(title);
+    cy.get("[data-testid=dashboard-page]").should("be.visible");
+    return cy.wrap(d);
+  });
+}
+
+const readCards = (d: Doc) => cy.task<string>("file:read", cardsFile(d)).then((t) => JSON.parse(t) as CardsFile);
+/** Waits until the cards file says what `ok` wants. */
+const cardsSaved = (d: Doc, what: string, ok: (f: CardsFile) => boolean) =>
+  until(what, () => cy.task<string>("file:read", cardsFile(d)), (t) => {
+    try {
+      return ok(JSON.parse(t) as CardsFile);
+    } catch {
+      return false;
+    }
+  });
+
+const cardEl = (id: string) => cy.get(`[data-testid=dashboard-card][data-card-id="${id}"]`);
+
+/** Drags `handle` of card `id` by `cols` columns and `rows` rows of the grid. */
+function dragBy(id: string, handle: "card-move" | "card-resize", cols: number, rows: number) {
+  cy.get("[data-testid=dashboard-grid]").then(($g) => {
+    const g = $g[0];
+    const cell = g.getBoundingClientRect().width / Number(g.dataset.columns);
+    const row = Number(g.dataset.rowPx);
+    cardEl(id)
+      .find(`[data-testid=${handle}]`)
+      .then(($h) => {
+        const r = $h[0].getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        const at = (f: number) => ({ pointerId: 1, pointerType: "mouse", clientX: x + f * cols * cell, clientY: y + f * rows * row });
+        cy.wrap($h)
+          .trigger("pointerdown", { ...at(0), button: 0 })
+          .trigger("pointermove", at(0.5))
+          .trigger("pointermove", at(1))
+          .trigger("pointerup", at(1));
+      });
+  });
+}
+
+describe("Dashboard cards", () => {
+  beforeEach(() => cy.openApp());
+
+  it("says an empty Dashboard has no cards and adds one from the list of kinds, not set up, then another of the same kind", () => {
+    cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title: "Acts in order", fields: {} }).then(({ summary: d }) => {
+      cy.openApp();
+      cy.openDoc("Acts in order");
+      cy.get("[data-testid=dashboard-cards-empty]").should("be.visible");
+      // Outside Edit the top bar offers no Add card; the empty Dashboard does.
+      cy.get("[data-testid=dashboard-add-card]").should("not.exist");
+      cy.get("[data-testid=dashboard-add-card-empty]").click();
+      cy.get("[data-testid=dashboard-add-kind-document]").should("contain", en.dashboard.kinds.document).click();
+      // Adding enters Edit, and the focus lands in the new card's title.
+      cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "true");
+      cy.get("[data-testid=dashboard-cards-empty]").should("not.exist");
+      cy.get("[data-testid=dashboard-card]").should("have.length", 1).first().as("first");
+      cy.get("@first").find("[data-testid=card-title-input]").should("have.focus");
+      cy.get("@first").find("[data-testid=card-not-set-up]").should("contain", en.dashboard.card_not_set_up);
+      cy.get("@first").find("[data-testid=card-setup]").should("be.visible");
+      cardsSaved(d, "the new card saved", (f) => f.cards.length === 1);
+      readCards(d).then((f) => {
+        expect(f.page).to.equal(d.id);
+        expect(f.cards[0]).to.include({ kind: "document", title: "", x: 0, y: 0, w: 2, h: 2 });
+        expect(f.cards[0].choices).to.deep.equal({});
+      });
+      // The same kind again, from the top bar: a card of its own beside the first.
+      cy.get("[data-testid=dashboard-add-card]").click();
+      cy.get("[data-testid=dashboard-add-kind-document]").click();
+      cy.get("[data-testid=dashboard-card]").should("have.length", 2);
+      cy.get("[data-testid=dashboard-card]").last().find("[data-testid=card-title-input]").should("have.focus");
+      cardsSaved(d, "the second card saved", (f) => f.cards.length === 2);
+      readCards(d).then((f) => {
+        expect(f.cards[0].id).not.to.equal(f.cards[1].id);
+        expect(f.cards[1]).to.include({ kind: "document", x: 2, y: 0 });
+      });
+    });
+  });
+
+  it("titles a card in Edit, and offers no tool outside Edit", () => {
+    openWithCards("Titled study", (page) => ({ page, cards: [card("c1", 0, 0)] })).then((d) => {
+      cardEl("c1").find("[data-testid=card-title]").should("contain", en.dashboard.kinds.document);
+      for (const tool of ["card-title-input", "card-move", "card-resize", "card-remove", "card-setup"])
+        cardEl("c1").find(`[data-testid=${tool}]`).should("not.exist");
+      cardEl("c1").find("[data-testid=card-not-set-up]").should("contain", en.dashboard.card_not_set_up);
+      cy.get("[data-testid=dashboard-edit]").should("contain", en.dashboard.edit).click();
+      // Done ends Edit.
+      cy.get("[data-testid=dashboard-edit]").should("contain", en.dashboard.done);
+      cardEl("c1").should("have.attr", "data-editing", "true");
+      cardEl("c1").find("[data-testid=card-title-input]").type("Gethsemane{enter}");
+      cardsSaved(d, "the title saved", (f) => f.cards[0]?.title === "Gethsemane");
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("c1").find("[data-testid=card-title]").should("contain", "Gethsemane");
+      cardEl("c1").find("[data-testid=card-title-input]").should("not.exist");
+    });
+  });
+
+  it("moves a card by dragging it, pushing down the one it lands on", () => {
+    openWithCards("Moved study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      dragBy("b", "card-move", -2, 0);
+      cardsSaved(d, "the move saved", (f) => f.cards.find((c) => c.id === "b")?.x === 0);
+      readCards(d).then((f) => {
+        expect(f.cards.find((c) => c.id === "b")).to.include({ x: 0, y: 0, w: 2, h: 2 });
+        expect(f.cards.find((c) => c.id === "a")).to.include({ x: 0, y: 2 });
+      });
+      cardEl("b").should("have.css", "grid-row-start", "1");
+      cardEl("a").should("have.css", "grid-row-start", "3");
+    });
+  });
+
+  it("draws two cards a file holds at one spot one below the other, and writes nothing for viewing them", () => {
+    const file = (page: string) => ({ page, cards: [card("a", 0, 0), card("n1", 2, 0), card("n2", 2, 0)] });
+    openWithCards("Merged study", file).then((d) => {
+      cardEl("n1").should("have.css", "grid-row-start", "1");
+      cardEl("n2").should("have.css", "grid-row-start", "3").and("have.css", "grid-column-start", "3");
+      readCards(d).then((f) => expect(f).to.deep.equal(file(d.id)));
+      // The next change starts from the cards as drawn.
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-title-input]").type("Settled{enter}");
+      cardsSaved(d, "the title saved", (f) => f.cards[0]?.title === "Settled");
+      readCards(d).then((f) => expect(f.cards.find((c) => c.id === "n2")).to.include({ x: 2, y: 2 }));
+    });
+  });
+
+  it("resizes a card by dragging its corner, in whole cells", () => {
+    openWithCards("Resized study", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      dragBy("a", "card-resize", 1, 1);
+      cardsSaved(d, "the size saved", (f) => f.cards[0]?.w === 3);
+      readCards(d).then((f) => expect(f.cards[0]).to.include({ x: 0, y: 0, w: 3, h: 3 }));
+    });
+  });
+
+  it("removes a card, moves the focus to the next, and Undo puts it back whole", () => {
+    const middle = card("b", 2, 0, { title: "The arrest", choices: { page: "abc" }, later: { kept: true } });
+    openWithCards("Removed study", (page) => ({ page, cards: [card("a", 0, 0), middle, card("c", 0, 2)], layout: "future" })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardEl("b").should("not.exist");
+      cardEl("c").should("have.focus");
+      cardsSaved(d, "the removal saved", (f) => f.cards.length === 2);
+      readCards(d).then((f) => {
+        expect(f.cards.map((c) => c.id)).to.deep.equal(["a", "c"]);
+        expect(f.layout).to.equal("future");
+      });
+      cy.contains("[data-sonner-toast]", en.dashboard.card_removed).find("[data-action]").click();
+      cardEl("b").should("have.focus").find("[data-testid=card-title-input]").should("have.value", "The arrest");
+      cardsSaved(d, "the card put back", (f) => f.cards.length === 3);
+      readCards(d).then((f) => {
+        expect(f.cards.map((c) => c.id)).to.deep.equal(["a", "b", "c"]);
+        expect(f.cards[1]).to.deep.equal(middle);
+        expect(f.layout).to.equal("future");
+      });
+    });
+  });
+
+  it("puts the focus on the card Undo put back when Undo is reached from the keyboard", () => {
+    openWithCards("Undone by key", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardEl("c").should("have.focus");
+      // Into the toast from the card that holds the focus, and a real Space on
+      // Undo (`cy.press` sends an Enter without the character a button needs).
+      cy.get("[data-sonner-toast] [data-action]").focus().should("have.focus");
+      cy.press(Cypress.Keyboard.Keys.SPACE);
+      cardEl("b").should("exist");
+      cardsSaved(d, "the card put back", (f) => f.cards.length === 3);
+      cardEl("b").should("have.focus");
+    });
+  });
+
+  it("keeps a change made in one Pane when the same Dashboard changes in the other", () => {
+    cy.viewport(1000, 800);
+    openWithCards("Shared study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.runCommand("Open in other Pane");
+      const pane = (i: number) => cy.get("[data-testid=pane]").eq(i);
+      pane(0).find("[data-testid=dashboard-edit]").click();
+      pane(0).find('[data-card-id="a"] [data-testid=card-title-input]').type("The upper room{enter}");
+      pane(1).find('[data-card-id="a"] [data-testid=card-title]').should("contain", "The upper room");
+      pane(1).find("[data-testid=dashboard-edit]").click();
+      pane(1).find('[data-card-id="b"] [data-testid=card-remove]').click();
+      pane(0).find('[data-card-id="b"]').should("not.exist");
+      cardsSaved(d, "both changes saved", (f) => f.cards.length === 1 && f.cards[0].title === "The upper room");
+    });
+  });
+
+  it("keeps another Device's card and the change made while the cards were read again", () => {
+    openWithCards("Synced study", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      // Another Device adds a card; the merged file is announced, and its read is slow.
+      readCards(d).then((f) => cy.task("file:write", { path: cardsFile(d), text: JSON.stringify({ ...f, cards: [...f.cards, card("z", 2, 0, { title: "From the phone" })] }) }));
+      let release = () => {};
+      cy.answer("get_dashboard", (_, real) => new Promise((resolve) => (release = () => resolve(real()))));
+      cy.engineEvent("vault:changed", { changed: [], removed: [], dashboards: [d.id] });
+      cardEl("a").find("[data-testid=card-title-input]").type("Typed meanwhile{enter}");
+      cy.then(() => release());
+      cardEl("z").should("exist");
+      cardEl("a").find("[data-testid=card-title-input]").should("have.value", "Typed meanwhile");
+      cardsSaved(d, "both changes kept", (f) =>
+        f.cards.find((c) => c.id === "a")?.title === "Typed meanwhile" && f.cards.find((c) => c.id === "z")?.title === "From the phone",
+      );
+    });
+  });
+
+  it("keeps the newer cards when Undo comes after leaving the Dashboard and coming back", () => {
+    cy.bridge("create_document", { docType: "note", title: "Elsewhere", fields: {}, body: "Away.\n" });
+    openWithCards("Returned study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardsSaved(d, "the removal saved", (f) => f.cards.length === 1);
+      // Hovered, the toast stays while the Dashboard is left and opened again.
+      cy.contains("[data-sonner-toast]", en.dashboard.card_removed).should("be.visible");
+      cy.get("[data-sonner-toast]").trigger("mouseover");
+      cy.openDoc("Elsewhere");
+      cy.get("[data-testid=doc-title]").should("have.value", "Elsewhere");
+      cy.openDoc("Returned study");
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-title-input]").type("Newer{enter}");
+      cardsSaved(d, "the newer title saved", (f) => f.cards[0]?.title === "Newer");
+      cy.get("[data-sonner-toast] [data-action]").click();
+      cardEl("b").should("exist");
+      cardsSaved(d, "the card put back among the newer cards", (f) => f.cards.length === 2 && f.cards.find((c) => c.id === "a")?.title === "Newer");
+    });
+  });
+
+  it("says when the cards could not be saved, and writes the next change", () => {
+    openWithCards("Unsaved study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      let failed = false;
+      cy.answer("save_dashboard", (_, real) => {
+        if (failed) return real();
+        failed = true;
+        return Promise.reject("the disk is full");
+      });
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-title-input]").type("First try{enter}");
+      cy.contains("[data-sonner-toast]", en.dashboard.cards_save_failed).should("be.visible");
+      readCards(d).then((f) => expect(f.cards[0].title).to.equal(""));
+      cardEl("b").find("[data-testid=card-title-input]").type("Second try{enter}");
+      cardsSaved(d, "the next change saved, the first with it", (f) =>
+        f.cards.find((c) => c.id === "b")?.title === "Second try" && f.cards.find((c) => c.id === "a")?.title === "First try",
+      );
+    });
+  });
+
+  it("moves the focus to Add card when the last card is removed, and changes no page", () => {
+    openWithCards("Last card", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
+      cy.task<string>("file:read", vaultFile(d.path)).then((page) => {
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("a").find("[data-testid=card-remove]").click();
+        cy.get("[data-testid=dashboard-add-card]").should("have.focus");
+        cardsSaved(d, "the removal saved", (f) => f.cards.length === 0);
+        cy.task<string>("file:read", vaultFile(d.path)).should("equal", page);
+      });
+    });
+  });
+
+  it("arranges cards in Reading mode too", () => {
+    cy.window().then((w) => w.localStorage.setItem("synesis.readingMode", "1"));
+    openWithCards("Read study", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").should("be.enabled").click();
+      cardEl("a").find("[data-testid=card-title-input]").type("Still arranged{enter}");
+      cardsSaved(d, "the title saved", (f) => f.cards[0]?.title === "Still arranged");
+    });
+  });
+});
+
+// The Document card (ticket #622): one page, named by its id in `choices.page`.
+describe("Document card", () => {
+  beforeEach(() => cy.openApp());
+
+  /** A page made through the engine, yielding its summary. */
+  const makePage = (docType: string, title: string, fields: Record<string, unknown>, body: string) =>
+    cy.bridge<{ summary: Doc }>("create_document", { docType, title, fields, body }).then(({ summary }) => summary);
+
+  it("is set up by picking a page, then shows its Properties and its text, read only, and hands the focus to the card", () => {
+    makePage("note", "Watching in the garden", { date: "AD 33" }, "Stay here and keep watch with me.\n").then((note) => {
+      openWithCards("Set-up study", (page) => ({ page, cards: [card("c1", 0, 0, { h: 3 })] })).then((d) => {
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("c1").find("[data-testid=card-not-set-up] [data-testid=card-setup]").should("be.enabled").click();
+        cardEl("c1").find("[data-testid=document-card-picker]").should("have.focus").type("Watching in");
+        cardEl("c1").find(`[data-testid=picker-option][data-id="${note.id}"]`).click();
+        cardEl("c1").should("have.focus");
+        cardsSaved(d, "the page chosen", (f) => f.cards[0]?.choices.page === note.id);
+        readCards(d).then((f) => expect(f.cards[0].choices).to.deep.equal({ page: note.id, title: "Watching in the garden" }));
+        cy.get("[data-testid=dashboard-edit]").click();
+        cardEl("c1").find("[data-testid=document-card]").as("shown");
+        cy.get("@shown").find("[data-testid=properties]").should("have.attr", "data-locked");
+        cy.get("@shown")
+          .find("[data-testid=properties] input")
+          .should(($i) => expect([...$i].map((e) => (e as HTMLInputElement).value)).to.include("AD 33"));
+        cy.get("@shown").find(".cm-content").should("contain", "Stay here and keep watch with me.").and("have.attr", "contenteditable", "false");
+        // A page's own words, not its Hub's lists.
+        cy.get("@shown").find("[data-testid^=hub-]").should("not.exist");
+        // Untitled, the card is named after its page.
+        cardEl("c1").find("[data-testid=card-title]").should("contain", "Watching in the garden");
+      });
+    });
+  });
+
+  it("shows its Properties' values in a card one column wide", () => {
+    // A Pane near 768px: the grid still has four columns, each narrow.
+    cy.viewport(800, 800);
+    makePage("note", "Sleeping disciples", { date: "AD 33" }, "The spirit is willing.\n").then((note) => {
+      openWithCards("Narrow study", (page) => ({
+        page,
+        cards: [card("c1", 0, 0, { w: 1, h: 3, choices: { page: note.id, title: "Sleeping disciples" } })],
+      }));
+      cy.get("[data-testid=dashboard-grid]")
+        .should("have.attr", "data-columns", "4")
+        .and(($g) => expect($g[0].getBoundingClientRect().width).to.be.within(640, 760));
+      cardEl("c1")
+        .find("[data-testid=property-date] input")
+        .should("be.visible")
+        .should("have.value", "AD 33")
+        .and(($i) => expect($i[0].getBoundingClientRect().width).to.be.greaterThan(60));
+    });
+  });
+
+  it("gives the focus back to Set up when it is cancelled, and changes nothing", () => {
+    openWithCards("Cancelled study", (page) => ({ page, cards: [card("c1", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("c1").find("[data-testid=card-setup]").click();
+      cardEl("c1").find("[data-testid=document-card-cancel]").click();
+      cardEl("c1").find("[data-testid=document-card-picker]").should("not.exist");
+      cardEl("c1").find("[data-testid=card-setup]").should("have.focus");
+      readCards(d).then((f) => expect(f.cards[0].choices).to.deep.equal({}));
+    });
+  });
+  it("keeps showing its page once renamed, and opens it from its title", () => {
+    makePage("note", "Simon asleep", {}, "Could you not watch one hour?\n").then((note) => {
+      openWithCards("Renamed study", (page) => ({ page, cards: [card("c1", 0, 0, { choices: { page: note.id, title: "Simon asleep" } })] }));
+      cardEl("c1").find("[data-testid=document-card] .cm-content").should("contain", "Could you not watch one hour?");
+      cy.bridge("rename_document", { id: note.id, title: "Peter asleep" });
+      cy.engineEvent("vault:changed", { changed: [{ ...note, title: "Peter asleep" }], removed: [] });
+      cardEl("c1").find("[data-testid=card-title]").should("contain", "Peter asleep").click();
+      cy.get("[data-testid=doc-title]").should("have.value", "Peter asleep");
+    });
+  });
+
+  it("stays when its page is deleted, naming what is missing", () => {
+    makePage("note", "Malchus's ear", {}, "One of them struck the servant.\n").then((note) => {
+      openWithCards("Missing study", (page) => ({
+        page,
+        cards: [card("c1", 0, 0, { choices: { page: note.id, title: "Malchus's ear" } }), card("c2", 2, 0, { choices: { page: "gone-long-ago" } })],
+      })).then((d) => {
+        cardEl("c1").find("[data-testid=document-card]").should("exist");
+        cy.bridge("delete_document", { id: note.id });
+        cy.engineEvent("vault:changed", { changed: [], removed: [note.path] });
+        cardEl("c1").find("[data-testid=document-card-missing]").should("contain", en.dashboard.document_missing("Malchus's ear"));
+        cardEl("c1").find("[data-testid=card-title]").should("contain", "Malchus's ear").and("match", "h2");
+        // Chosen by an app that kept no title: still said, without a name.
+        cardEl("c2").find("[data-testid=document-card-missing]").should("contain", en.dashboard.document_missing_unnamed);
+        readCards(d).then((f) => expect(f.cards).to.have.length(2));
+      });
+    });
+  });
+
+  it("opens a link in its text, and Back returns to the same spot on the Dashboard", () => {
+    const long = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the night.`).join("\n\n");
+    makePage("note", "The cock crowed", {}, "Peter wept bitterly.\n").then(() =>
+      makePage("note", "A long night", {}, `${long}\n\nThen [[The cock crowed]].\n`).then((note) => {
+        openWithCards("Far study", (page) => ({
+          page,
+          cards: [card("c0", 0, 0, { h: 4 }), card("c1", 0, 4, { h: 3, choices: { page: note.id, title: "A long night" } })],
+        }));
+        // A long text scrolls inside its card on a computer.
+        cardEl("c1").find("[data-testid=document-card]").should("have.attr", "data-scrolls", "card").and("have.css", "overflow-y", "auto");
+        cy.get("[data-testid=dashboard-scroll]").scrollTo("bottom");
+        cardEl("c1").find("[data-testid=document-card]").scrollTo("bottom");
+        cy.get("[data-testid=dashboard-scroll]").then(($p) => {
+          const pageTop = $p[0].scrollTop;
+          expect(pageTop).to.be.greaterThan(0);
+          cardEl("c1")
+            .find("[data-testid=document-card]")
+            .then(($c) => {
+              const cardTop = $c[0].scrollTop;
+              expect(cardTop).to.be.greaterThan(0);
+              cardEl("c1").find(".cm-wikilink").contains("The cock crowed").click();
+              cy.get("[data-testid=doc-title]").should("have.value", "The cock crowed");
+              cy.get("[data-testid=doc-back]").click();
+              cy.get("[data-testid=dashboard-scroll]").should(($q) => expect($q[0].scrollTop).to.be.closeTo(pageTop, 2));
+              cardEl("c1")
+                .find("[data-testid=document-card]")
+                .should(($d) => expect($d[0].scrollTop).to.be.closeTo(cardTop, 2));
+            });
+        });
+      }),
+    );
+  });
+
+  /** An Event in a card, at a Place and with two Characters. */
+  const openEventCard = () =>
+    makePage("event", "The arrest in the garden", { place: "[[Gethsemane]]", characters: ["[[Jesus]]", "[[Peter|Simon Peter]]"] }, "").then((event) =>
+      openWithCards("Arrest study", (page) => ({
+        page,
+        cards: [card("c1", 0, 0, { h: 4, choices: { page: event.id, title: "The arrest in the garden" } })],
+      })),
+    );
+
+  it("opens a link in its Properties with the mouse, its Properties still locked", () => {
+    openEventCard();
+    cardEl("c1").find("[data-testid=properties]").should("match", ":disabled");
+    cardEl("c1").find("[data-testid=property-place] input").should("have.value", "[[Gethsemane]]").and("be.disabled");
+    // A real press: Cypress sends no click to anything inside a disabled
+    // fieldset, a link included, though the browser does.
+    cardEl("c1").find("[data-testid=property-place-open]").should("be.visible").then(($a) => realClick($a[0]));
+    cy.get("[data-testid=doc-title]").should("have.value", "Gethsemane");
+    cy.get(`[aria-label="${en.back}"]`).click();
+    // Several links in one Property: each opens its own page, by its name.
+    cardEl("c1").find("[data-testid=property-characters-open]").should("have.length", 2).eq(0).should("have.text", "Jesus");
+    cardEl("c1").contains("[data-testid=property-characters-open]", "Simon Peter").should("be.visible").then(($a) => realClick($a[0]));
+    cy.get("[data-testid=doc-title]").should("have.value", "Peter");
+  });
+
+  it("opens a link in its Properties from the keyboard", () => {
+    openEventCard();
+    cardEl("c1").find("[data-testid=card-title]").focus();
+    // Past the locked fields, straight to the links, in the order shown.
+    for (const name of ["Open Gethsemane", "Jesus"]) {
+      cy.press(Cypress.Keyboard.Keys.TAB);
+      cy.focused().should(($a) => expect($a.attr("aria-label") ?? $a.text()).to.equal(name));
+    }
+    // A real Enter, as a keyboard sends it: a synthetic one clicks nothing.
+    for (const type of ["keyDown", "keyUp"])
+      cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+    cy.get("[data-testid=doc-title]").should("have.value", "Jesus");
+  });
+
+  it("on a phone, leaves a swipe on a long text to the page, and shows a Source's Cover", () => {
+    cy.viewport(390, 844);
+    makePage("source", "The Gospel of Mark", { kind: "book" }, Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1}.`).join("\n\n")).then((src) => {
+      openWithCards("Phone study", (page) => ({ page, cards: [card("c1", 0, 0, { choices: { page: src.id, title: "The Gospel of Mark" } })] }));
+      cardEl("c1").find("[data-testid=document-card-cover]").should("be.visible");
+      cardEl("c1")
+        .find("[data-testid=document-card]")
+        .should("have.attr", "data-scrolls", "page")
+        .and("have.css", "overflow-y", "hidden")
+        .then(($c) => expect($c[0].scrollHeight).to.be.greaterThan($c[0].clientHeight));
+    });
+  });
+
+  it("on a phone, fades a card's last lines only when its text is cut", () => {
+    cy.viewport(390, 844);
+    makePage("note", "A short word", {}, "Arise.\n").then((short) =>
+      makePage("note", "A long watch", {}, Array.from({ length: 40 }, (_, i) => `Watch ${i + 1}.`).join("\n\n")).then((long) => {
+        openWithCards("Faded study", (page) => ({
+          page,
+          cards: [
+            card("fits", 0, 0, { h: 4, choices: { page: short.id, title: "A short word" } }),
+            card("cut", 0, 4, { h: 2, choices: { page: long.id, title: "A long watch" } }),
+          ],
+        }));
+        cardEl("cut").find(".cm-content").should("contain", "Watch 1.");
+        cardEl("cut").find("[data-testid=document-card]").should("have.attr", "data-cut", "true").and("not.have.css", "mask-image", "none");
+        cardEl("fits").find(".cm-content").should("contain", "Arise.");
+        cardEl("fits").find("[data-testid=document-card]").should("have.attr", "data-cut", "false").and("have.css", "mask-image", "none");
+      }),
+    );
+  });
+});
+
+/** The ids of the cards as the page shows them, top to bottom. */
+const shownOrder = () =>
+  cy.get("[data-testid=dashboard-card]").then(($c) => [...$c].map((e) => e.getAttribute("data-card-id")));
+
+describe("Dashboard cards on a phone, in a narrow Pane and from the keyboard", () => {
+  beforeEach(() => cy.openApp());
+
+  it("stacks the cards in one column on a phone, in the grid's order, with no tool outside Edit", () => {
+    cy.viewport(390, 844);
+    openWithCards("Phone study", (page) => ({ page, cards: [card("b", 2, 0), card("c", 0, 2), card("a", 0, 0)] })).then(() => {
+      cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+      shownOrder().should("deep.equal", ["a", "b", "c"]);
+      for (const tool of ["card-move-up", "card-move-down", "card-shorter", "card-taller", "card-remove"])
+        cy.get(`[data-testid=${tool}]`).should("not.exist");
+      cy.get("[data-testid=dashboard-edit]").click();
+      // In Edit, buttons instead of the grip and the corner.
+      cardEl("b").within(() => {
+        for (const tool of ["card-move-up", "card-move-down", "card-shorter", "card-taller", "card-remove", "card-setup"])
+          cy.get(`[data-testid=${tool}]`).should("be.visible");
+        cy.get("[data-testid=card-move]").should("not.exist");
+        cy.get("[data-testid=card-resize]").should("not.exist");
+        cy.get("[data-testid=card-arrange]").should("have.attr", "role", "group").and("have.attr", "aria-label", en.dashboard.card_arrange);
+      });
+      cardEl("a").find("[data-testid=card-move-up]").should("be.disabled");
+      cardEl("c").find("[data-testid=card-move-down]").should("be.disabled");
+    });
+  });
+
+  it("moves a card up and down with its buttons, and the focus stays on the card's button", () => {
+    cy.viewport(390, 844);
+    openWithCards("Reordered study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("c").find("[data-testid=card-move-up]").click();
+      shownOrder().should("deep.equal", ["a", "c", "b"]);
+      cardEl("c").find("[data-testid=card-move-up]").should("have.focus");
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_position(2, 3));
+      // At the top its Move up turns off: the focus goes to its Move down.
+      cardEl("c").find("[data-testid=card-move-up]").click();
+      shownOrder().should("deep.equal", ["c", "a", "b"]);
+      cardEl("c").find("[data-testid=card-move-down]").should("have.focus");
+      cardsSaved(d, "the new order saved", (f) =>
+        [...f.cards].sort((p, q) => p.y - q.y || p.x - q.x).map((c) => c.id).join() === "c,a,b",
+      );
+      cy.focused().click();
+      shownOrder().should("deep.equal", ["a", "c", "b"]);
+      cardEl("c").find("[data-testid=card-move-down]").should("have.focus");
+    });
+  });
+
+  it("makes a card taller and shorter with its buttons, never under one row", () => {
+    cy.viewport(390, 844);
+    openWithCards("Sized study", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-taller]").click().should("have.focus");
+      cardsSaved(d, "taller saved", (f) => f.cards[0]?.h === 3);
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_height(3));
+      cardEl("a").find("[data-testid=card-shorter]").click();
+      cardEl("a").find("[data-testid=card-shorter]").click();
+      cardsSaved(d, "shorter saved", (f) => f.cards[0]?.h === 1);
+      // One row is the least: Shorter turns off and the focus goes to Taller.
+      cardEl("a").find("[data-testid=card-shorter]").should("be.disabled");
+      cardEl("a").find("[data-testid=card-taller]").should("have.focus");
+      readCards(d).then((f) => expect(f.cards[0]).to.include({ x: 0, y: 0, w: 2, h: 1 }));
+    });
+  });
+
+  it("makes a card taller and shorter without moving the others in the column", () => {
+    cy.viewport(390, 844);
+    openWithCards("Tall study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2), card("d", 2, 2)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-taller]").click();
+      cardsSaved(d, "taller saved", (f) => f.cards[0]?.h === 3);
+      shownOrder().should("deep.equal", ["a", "b", "c", "d"]);
+      cardEl("a").find("[data-testid=card-shorter]").click();
+      cardsSaved(d, "shorter saved", (f) => f.cards[0]?.h === 2);
+      shownOrder().should("deep.equal", ["a", "b", "c", "d"]);
+    });
+  });
+
+  it("removes a card in one column and moves the focus to the next one shown, else Add card", () => {
+    cy.viewport(390, 844);
+    openWithCards("Stack removed", (page) => ({ page, cards: [card("c", 0, 2), card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-remove]").click();
+      cardEl("b").should("have.focus");
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardEl("c").should("have.focus");
+      cardEl("c").find("[data-testid=card-remove]").click();
+      cy.get("[data-testid=dashboard-add-card]").should("have.focus");
+      cardsSaved(d, "every removal saved", (f) => f.cards.length === 0);
+    });
+  });
+
+  it("adds a card on a phone and puts the focus in its title", () => {
+    cy.viewport(390, 844);
+    openWithCards("Phone added", (page) => ({ page, cards: [card("a", 0, 0)] })).then(() => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cy.get("[data-testid=dashboard-add-card]").click();
+      cy.get("[data-testid=dashboard-add-kind-document]").click();
+      cy.get("[data-testid=dashboard-card]").should("have.length", 2).last().find("[data-testid=card-title-input]").should("have.focus");
+    });
+  });
+
+  it("stacks the cards in one column in a narrow Pane on a computer", () => {
+    cy.viewport(1000, 800);
+    openWithCards("Side by side", (page) => ({ page, cards: [card("b", 2, 0), card("a", 0, 0)] })).then(() => {
+      cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+      cy.runCommand("Open in other Pane");
+      cy.get("[data-testid=pane] [data-testid=dashboard-grid]").should("have.length", 2).each(($g) => expect($g).to.have.attr("data-layout", "column"));
+      cy.get("[data-testid=pane]").first().find("[data-testid=dashboard-card]").then(($c) => {
+        expect([...$c].map((e) => e.getAttribute("data-card-id"))).to.deep.equal(["a", "b"]);
+      });
+    });
+  });
+
+  it("moves and resizes a card from the keyboard on a computer, and says where it went", () => {
+    openWithCards("Keyed study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      // The introduction and the cards share one left edge.
+      cy.get("[data-testid=dashboard-grid]").then(($g) =>
+        cy.get("[data-testid=dashboard-intro]").should(($i) =>
+          expect($i[0].getBoundingClientRect().left).to.be.closeTo($g[0].getBoundingClientRect().left, 1),
+        ),
+      );
+      cardEl("b").find("[data-testid=card-move]").should("have.attr", "aria-label").and("contain", en.dashboard.card_move);
+      cardEl("b").find("[data-testid=card-move]").focus();
+      cy.focused().type("{leftarrow}{leftarrow}");
+      cardsSaved(d, "the keyed move saved", (f) => f.cards.find((c) => c.id === "b")?.x === 0);
+      cardEl("b").find("[data-testid=card-move]").should("have.focus");
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_place(1, 1));
+      readCards(d).then((f) => expect(f.cards.find((c) => c.id === "a")).to.include({ x: 0, y: 2 }));
+      cy.focused().type("{downarrow}");
+      cardsSaved(d, "moved down", (f) => f.cards.find((c) => c.id === "b")?.y === 1);
+      cardEl("b").find("[data-testid=card-resize]").focus();
+      cy.focused().type("{rightarrow}{uparrow}");
+      cardsSaved(d, "the keyed resize saved", (f) => {
+        const b = f.cards.find((c) => c.id === "b");
+        return b?.w === 3 && b.h === 1;
+      });
+      cardEl("b").find("[data-testid=card-resize]").should("have.focus");
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_size(3, 1));
     });
   });
 });

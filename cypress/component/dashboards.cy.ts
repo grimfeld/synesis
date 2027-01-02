@@ -28,6 +28,10 @@ describe("Dashboards list", () => {
     cy.get("[data-testid=dashboard-page]").should("be.visible");
     // The row went with the list: the focus lands on the opened page's title.
     cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", SAMPLE).and("have.focus");
+    // Its one card is a Document card showing the Note the introduction starts from.
+    cy.get("[data-testid=dashboard-card]").should("have.length", 1);
+    cy.get("[data-testid=dashboard-card] [data-testid=card-title]").should("have.text", "Gethsemane and prayer");
+    cy.get("[data-testid=dashboard-card] [data-testid=document-card] .cm-content").should("contain", "Gethsemane");
   });
 
   it("puts the last used on this Device first, then the others by title", () => {
