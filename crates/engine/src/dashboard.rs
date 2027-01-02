@@ -124,9 +124,10 @@ impl Dashboard {
     /// an id (`sourceTitle`) and Tags are never ids. A link in the page's
     /// text is not a choice and never counts.
     pub fn is_about(&self, id: &str) -> bool {
+        let is_id = |s: &str| s.trim() == id;
         let holds = |v: &Value| match v {
-            Value::String(s) => s.trim() == id,
-            Value::Array(items) => items.iter().any(|i| i.as_str().map(str::trim) == Some(id)),
+            Value::String(s) => is_id(s),
+            Value::Array(items) => items.iter().any(|i| i.as_str().is_some_and(is_id)),
             _ => false,
         };
         !id.is_empty() && self.cards.iter().any(|c| c.choices.values().any(holds))
