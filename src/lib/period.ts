@@ -3,6 +3,7 @@
 // tested once (`test:unit`), so the two views cannot drift apart:
 //
 // - whatever overlaps the Period is in; whatever lies wholly outside it is out;
+//   a Date that is a range overlaps it when any of its years does;
 // - a Character or Event with no Date is out, and counted, so the view can say
 //   how many it left out;
 // - a Place with no Span is in, whatever the Period;
@@ -26,7 +27,7 @@ import type {
   RegionMember,
 } from "./api";
 import { fold } from "./names";
-import { SPAN_PAIRS, yearOf } from "./timeline";
+import { lastYearOf, SPAN_PAIRS, yearOf } from "./timeline";
 
 /**
  * A stretch of years, astronomical (0 is 1 BCE) and inclusive at both ends.
@@ -92,9 +93,9 @@ export interface PeriodItem {
 export function spanOf(type: DocType, dates: DatedProperty[]): Span | null {
   const parsed = dates.filter((d) => d.date);
   if (parsed.length === 0) return null;
-  const ys = parsed.map((d) => yearOf(d.date!));
-  let from = Math.min(...ys);
-  let to = Math.max(...ys);
+  // A range counts through its last year (ADR 0036).
+  let from = Math.min(...parsed.map((d) => yearOf(d.date!)));
+  let to = Math.max(...parsed.map((d) => lastYearOf(d.date!)));
   if (type === "place") {
     const has = new Set(parsed.map((d) => d.name));
     if (!SPAN_PAIRS.some(([a, b]) => has.has(a) || has.has(b))) return null;
@@ -194,7 +195,7 @@ export function tiesOf(placeTies: PlaceTie[], eventLinks: EventLink[]): Tie[] {
     out.push({
       doc: t.character.id,
       place: t.place.id,
-      when: a && b ? { from: yearOf(a), to: yearOf(b) } : null,
+      when: a && b ? { from: yearOf(a), to: lastYearOf(b) } : null,
     });
   }
   for (const l of eventLinks) out.push({ doc: l.event, place: l.subject, when: "own" });

@@ -174,7 +174,7 @@ function page(id: string, type: DocType, title = id): DocSummary {
 }
 
 function when(d: DocSummary, name: string, year: number, text = String(year)): DatedProperty {
-  return { doc: d, name, text, date: { year, month: null, day: null, certainty: "exact" }, precision: "year" };
+  return { doc: d, name, text, date: { year, month: null, day: null, certainty: "exact", last_year: null }, precision: "year" };
 }
 
 function tie(character: DocSummary, at: DocSummary, kind: PlaceTie["kind"], extra: Partial<PlaceTie> = {}): PlaceTie {

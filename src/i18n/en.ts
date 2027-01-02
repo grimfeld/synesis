@@ -1,5 +1,8 @@
 import type { DistanceUnit, StopStatus } from "@/lib/api";
 
+/** `s` ending a sentence: its full stop, unless it ends in one already ("av. n. è."). */
+const stop = (s: string) => (s.endsWith(".") ? s : `${s}.`);
+
 export const en = {
   app: "Synesis",
   demo_banner: "Demo: a sample vault in your browser. Nothing you write is kept.",
@@ -597,6 +600,8 @@ export const en = {
     guess: "Guess (?)",
     year: "Year",
     year_invalid: "Year must be 1 or more",
+    /** Opened on a range, which the picker cannot show (ADR 0036). */
+    range: "This Date is a range. Picking a year replaces it.",
     era: "Era",
     month: "Month",
     day: "Day",
@@ -632,12 +637,27 @@ export const en = {
     value: (name: string) => `“${name}” reads as a value, not a name. Choose another.`,
   },
   date_precision: { year: "year", month: "month", day: "day" },
+  /**
+   * The line under a Date field when the Date is a range: one moment within
+   * its years, not a Span (ADR 0036). `from` and `to` are the years, the era
+   * after the first only when the range crosses eras.
+   */
+  date_range: {
+    exact: (from: string, to: string) =>
+      `One moment between ${from} and ${stop(to)} For a start and an end, use two Dates.`,
+    approximate: (from: string, to: string) =>
+      `Approximate: one moment between ${from} and ${stop(to)} For a start and an end, use two Dates.`,
+    guess: (from: string, to: string) =>
+      `A guess: one moment between ${from} and ${stop(to)} For a start and an end, use two Dates.`,
+  },
   /** Why a Date field's value is not a Date, under the field as you type. */
   date_errors: {
     no_era: "Not a Date: no era. Add BCE or CE, as in “c. 1513 BCE”.",
     unknown_month: "Not a Date: unknown month. Write it like “14 Nisan 33 CE”.",
-    span_in_one_value:
-      "Not a Date: this holds two. A Span is two Dates: put the start and the end in two Properties, such as Start and End.",
+    range_of_days:
+      "Not a Date: a range is of years or centuries, not days or months. Write one day, like “14 Nisan 33 CE”, or a range of years, like “180–100 BCE”.",
+    backwards_range:
+      "Not a Date: this range runs backwards. Put the earlier year first, as in “180–100 BCE”.",
     unreadable:
       "Not a Date the app can read. Write it like “c. 1513 BCE” or “14 Nisan 33 CE”.",
   },

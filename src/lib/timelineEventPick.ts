@@ -4,7 +4,7 @@
 // recorded and concludes nothing: an age is Dates subtracted, "about" when
 // the Dates cannot settle it.
 import type { BibleDate, DatedProperty, DocSummary, EventLink } from "./api";
-import { clampView, yearOf, type Lane, type Mark, type View } from "./timeline";
+import { clampView, markEnd, yearOf, type Lane, type Mark, type View } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 
 /** An age in whole years, and whether the Dates leave it uncertain. */
@@ -53,8 +53,14 @@ export interface AliveThen extends Age {
  * the Dates cannot tell them apart from it. A Character with one Date, or
  * one that does not read, is not counted: there is no Span to hold it.
  * Eldest first, each with their age at `at` (`ageAt`).
+ *
+ * Until "perhaps" is drawn (#659), a Date that is a range (ADR 0036) settles
+ * nothing: a Character whose Born or Died is one is left out, and an Event
+ * dated by one lists nobody. Such Dates were refused before, so nobody
+ * listed before goes missing.
  */
 export function aliveAt(rows: DatedProperty[], at: BibleDate): AliveThen[] {
+  if (at.last_year != null) return [];
   const lives = new Map<string, { doc: DocSummary; born?: BibleDate; died?: BibleDate }>();
   for (const r of rows) {
     if (r.doc.type !== "character" || !r.date || (r.name !== "born" && r.name !== "died")) continue;
@@ -65,6 +71,7 @@ export function aliveAt(rows: DatedProperty[], at: BibleDate): AliveThen[] {
   const out: AliveThen[] = [];
   for (const { doc, born, died } of lives.values()) {
     if (!born || !died) continue;
+    if (born.last_year != null || died.last_year != null) continue;
     if (order(born, at).cmp > 0 || order(at, died).cmp > 0) continue;
     out.push({ doc, born, died, ...ageAt(born, at) });
   }
@@ -171,11 +178,11 @@ export function eventNeighbours(marks: Mark[], current: Mark): EventNeighbours {
 
 /**
  * Where stepping to an Event moves the view: centred on its Date (a Span's
- * middle), as wide as `view` is; a Span longer than that is shown whole,
- * with a tenth of it to spare on each side.
+ * middle, or a range's), as wide as `view` is; a Span longer than that is
+ * shown whole, with a tenth of it to spare on each side.
  */
-export function viewOnEvent(m: Pick<Mark, "from" | "to">, [from, to]: View): View {
-  const end = m.to ?? m.from;
+export function viewOnEvent(m: Pick<Mark, "from" | "to" | "rangeEnd">, [from, to]: View): View {
+  const end = markEnd(m);
   const long = end - m.from;
   const width = Math.max(to - from, long * 1.2);
   const mid = (m.from + end) / 2;

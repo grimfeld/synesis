@@ -59,7 +59,7 @@ function dated(d: DocSummary, name: string, year: number): DatedProperty {
     doc: d,
     name,
     text: `${Math.abs(year)}`,
-    date: { year, month: null, day: null, certainty: "exact" },
+    date: { year, month: null, day: null, certainty: "exact", last_year: null },
     precision: "year",
   };
 }
@@ -794,6 +794,18 @@ describe("placeRow (how a Character's row draws its marks)", () => {
     ]);
   });
 
+  it("keeps a range of the Character's own that starts in a short lasting Event's year: it is drawn as a bar", () => {
+    const reign = m("reign", 300, 310, true);
+    const ruled = { ...m("jehu:ruled", 300), rangeEnd: 330 };
+    expect(placeRow([own, reign, ruled], own, x, right).placed.map((p) => p.key)).to.deep.equal([
+      "jehu:born-died",
+      "jehu:ruled",
+      "reign",
+    ]);
+    const after = { ...m("jehu:after", 310), rangeEnd: 330 };
+    expect(placeRow([own, reign, after], own, x, right).placed.map((p) => p.key)).to.include("jehu:after");
+  });
+
   it("keeps an Event's point at a short lasting Event's end: only the Character's own Dates give way", () => {
     const reign = m("reign", 300, 310, true);
     const call = m("call", 310, null, true);
@@ -900,5 +912,58 @@ describe("placeSubject and subjectStops (a Subject's Tab stops)", () => {
     expect(subject("cy").bar).to.equal(null);
     expect(stops("cy", [0, 300])).to.deep.equal(["name", "c1", "c2"]);
     expect(stops("cy", [60, 300])).to.deep.equal(["name", "c2"]);
+  });
+});
+
+describe("a Date that is a range in the rows (ADR 0036)", () => {
+  const coin = doc("coin", "Coin", "concept");
+  const rangeRow = (d: DocSummary, name: string, year: number, last: number): DatedProperty => ({
+    doc: d,
+    name,
+    text: "range",
+    date: { year, month: null, day: null, certainty: "exact", last_year: last },
+    precision: "year",
+  });
+
+  it("takes its whole width, to the end of its last year", () => {
+    // One year per pixel, a short name: the bar from 0 to 81 is what counts.
+    const it = { ...item("r", 0, null, 10), rangeEnd: 81 };
+    expect(footprintYears(it, 1)).to.deep.equal([0, 81]);
+  });
+
+  it("takes at least its minimum width when zoomed out", () => {
+    const it = { ...item("r", 0, null, 0), rangeEnd: 1 };
+    const [a, b] = footprintYears(it, 10);
+    expect(a).to.equal(0);
+    expect(b).to.be.at.least(100);
+  });
+
+  it("packs a later Subject beside it only past its last year", () => {
+    const a = { ...item("a", 0, null, 10), rangeEnd: 101 };
+    const b = item("b", 50, null, 10);
+    const c = item("c", 200, null, 10);
+    const [s] = packRows([a, b, c], 1);
+    expect(ids(s.rows)).to.deep.equal([["a", "c"], ["b"]]);
+  });
+
+  it("keeps its row in view while any of its years is on screen", () => {
+    const sections = packRows([{ ...item("a", 0, null, 10), rangeEnd: 101 }], 1);
+    expect(ids(rowsInView(sections, 90, 95)[0].rows)).to.deep.equal([["a"]]);
+  });
+
+  it("carries the range end from the Lane into the row", () => {
+    const lanes = lanesOf([rangeRow(coin, "minted", -179, -99)]);
+    const [s] = rowSubjects([lanes.get("coin")!], () => 10);
+    expect(s.from).to.equal(-179);
+    expect(s.to).to.equal(null);
+    expect(s.rangeEnd).to.equal(-98);
+    expect(s.bar?.rangeEnd).to.equal(-98);
+  });
+
+  it("carries a range among a Character's other marks", () => {
+    const jacob = doc("jacob", "Jacob");
+    const lanes = lanesOf([dated(jacob, "born", -1836), rangeRow(jacob, "moved", -1800, -1790)]);
+    const [s] = rowSubjects([lanes.get("jacob")!], () => 10);
+    expect(s.more).to.deep.equal([{ from: -1800, to: null, runsOn: undefined, rangeEnd: -1789 }]);
   });
 });

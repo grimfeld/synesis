@@ -3,11 +3,13 @@ import { CircleAlert } from "lucide-react";
 import { cn } from "cn";
 import { api, type DatePreview as Reading } from "@/lib/api";
 import { datePreviewText } from "@/lib/datePreview";
+import { useDateWords } from "@/lib/useDateWords";
 import { useLang, useT } from "@/i18n";
 
 /**
  * Under a Date field, live as you type: how the app reads the value
  * ("c. 1513 BCE · year", as the picker writes it), or why it is not a Date.
+ * A range says it is one moment between its years, not a Span (ADR 0036).
  *
  * The engine reads the text (`read_date`); this only writes its answer out in
  * the app language. The field's text is never touched (ADR 0005).
@@ -26,6 +28,7 @@ export function DatePreview({
 }) {
   const t = useT();
   const lang = useLang();
+  const words = useDateWords(lang);
   const [reading, setReading] = useState<Reading | null>(null);
   const value = text.trim();
   useEffect(() => {
@@ -48,7 +51,7 @@ export function DatePreview({
     };
   }, [value, lang]);
   if (!value || !reading) return null;
-  const shown = datePreviewText(reading, t);
+  const shown = datePreviewText(reading, t, words?.eras);
   return (
     <p
       id={id}

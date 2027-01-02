@@ -6,6 +6,7 @@ import { pickTie } from "./docTypes";
 import { tieEntry } from "./tieList";
 import {
   clampView,
+  markEnd,
   MIN_VIEW_YEARS,
   TIMELINE_LIMITS,
   type Lane,
@@ -43,11 +44,11 @@ export function pickedLane(lanes: Lane[], pick: TimelinePick): Lane | null {
   return { ...lane, marks: lane.marks.map((m) => (m.echo ? { ...m, echo: false } : m)) };
 }
 
-/** The years `marks` cover, a Span that runs on up to the drawing limit. */
+/** The years `marks` cover, a range to the end of its last year, a Span that runs on up to the drawing limit. */
 function yearsOf(marks: Mark[]): View | null {
   if (marks.length === 0) return null;
   const lo = Math.min(...marks.map((m) => m.from));
-  const hi = Math.max(...marks.map((m) => (m.runsOn ? TIMELINE_LIMITS[1] : (m.to ?? m.from))));
+  const hi = Math.max(...marks.map((m) => (m.runsOn ? TIMELINE_LIMITS[1] : markEnd(m))));
   return [lo, hi];
 }
 
@@ -277,6 +278,8 @@ export function layoutPickedLane(
   const extent = new Map<Placed, [number, number]>(
     placed.map((p) => [p, [labelX(p, plot), labelX(p, plot)]]),
   );
+  // A lone range has its hatched bar's ends (`placeMarks`): it is a bar here,
+  // as in the rows, never merged into a Cluster once placed.
   const isPoint = (p: Placed) => p.x2 == null;
   let cur = placed;
   let barsFirst = true;
