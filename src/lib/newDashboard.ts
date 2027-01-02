@@ -42,16 +42,27 @@ export function cardsAbout(page: Pick<DocSummary, "id" | "title" | "type">, dash
 
 /**
  * Makes the Dashboard about `page`, then opens it here, the focus on its
- * title. Its card is written before the Dashboard is announced, so a page's
- * Dashboards line that refetches finds it about the page.
+ * title. Creating the page announces it while it has no card yet, so it is
+ * announced again once its card is saved: a page's Dashboards line refetches
+ * then and finds it about the page. When the card cannot be saved, the page
+ * just made is deleted again, so no empty Dashboard is left behind and a
+ * second press does not make another, and the error goes on to the caller.
  */
 export async function newDashboardAbout(
-  s: Pick<ReturnType<typeof useStore>, "createDoc" | "announceChanged" | "openDoc">,
+  s: Pick<ReturnType<typeof useStore>, "createDoc" | "announceChanged" | "announceRemoved" | "openDoc">,
   page: Pick<DocSummary, "id" | "title" | "type">,
 ): Promise<void> {
   const d = await s.createDoc("dashboard", page.title, undefined, undefined, false);
   const id = d.summary.id;
-  await api.saveDashboard(id, cardsAbout(page, id));
+  try {
+    await api.saveDashboard(id, cardsAbout(page, id));
+  } catch (e) {
+    await api.deleteDocument(id).then(
+      () => s.announceRemoved([d.summary.path]),
+      (gone) => console.error("could not delete the Dashboard left without its card", gone),
+    );
+    throw e;
+  }
   await s.announceChanged([id]);
   openDashboard(s, id);
 }

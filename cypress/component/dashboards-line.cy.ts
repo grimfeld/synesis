@@ -117,6 +117,17 @@ describe("Dashboards line", () => {
     titles([SUBJECT, SUBJECT]);
   });
 
+  it("leaves no Dashboard behind when its card cannot be saved, the focus staying on New Dashboard", () => {
+    cy.answer("save_dashboard", () => Promise.reject("disk full"));
+    cy.openDoc(SOURCE);
+    cy.get("[data-testid=hub-dashboard-new]").click();
+    cy.contains("[data-sonner-toast]", "disk full").should("be.visible");
+    dashboardsTitled(SOURCE).should("have.length", 0);
+    cy.hubTitle(SOURCE);
+    cy.get("[data-testid=hub-dashboard]").should("not.exist");
+    cy.get("[data-testid=hub-dashboard-new]").should("have.focus");
+  });
+
   it("moves the focus to the new Dashboard, not to one of the same name open in the other Pane", () => {
     cy.openDoc(SUBJECT);
     cy.get("[data-testid=hub-dashboard-new]").click();
