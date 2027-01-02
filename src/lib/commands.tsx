@@ -15,6 +15,7 @@ import {
   Code,
   Download,
   Info,
+  LayoutDashboard,
   Columns2,
   Copy,
   Lock,
@@ -88,6 +89,7 @@ export interface Command {
 
 const TYPE_ICON: Partial<Record<DocType, LucideIcon>> = {
   composition: PenLine,
+  dashboard: LayoutDashboard,
 };
 
 /**

@@ -48,11 +48,12 @@ export function KnownPlaceNotice({ known, onOpen }: { known: KnownPlaces; onOpen
  * After a Place is opened from a dialog, the focus goes to its title on its
  * page once the page shows it, rather than back to `<body>`. Gives up after
  * about two seconds (a page that never opens keeps the focus where it was).
+ * `page` is what holds the title: a Hub's header unless said otherwise.
  */
-export function focusOpenedTitle(title: string) {
+export function focusOpenedTitle(title: string, page = "[data-testid=hub-header]") {
   let frames = 120;
   const find = () =>
-    [...document.querySelectorAll<HTMLTextAreaElement>("[data-testid=hub-header] [data-testid=doc-title]")].find(
+    [...document.querySelectorAll<HTMLTextAreaElement>(`${page} [data-testid=doc-title]`)].find(
       (el) => el.value === title,
     );
   const tick = () => {

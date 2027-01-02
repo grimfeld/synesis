@@ -12,6 +12,7 @@ import { eventSheet, eventsLane, laneOf, pickSheet, subjects, unseeWheelHint } f
 import { en } from "../../src/i18n/en";
 import { VIEW_KINDS } from "../../src/lib/views";
 import { fr } from "../../src/i18n/fr";
+import { VAULT } from "../support/engine";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -96,6 +97,60 @@ describe("Locale layout", () => {
         cy.get("[data-testid=settings-sync]").scrollIntoView().should("be.visible");
         expectNoOverflow();
       });
+
+      // A Dashboard's page (spec #614): its title beside Edit, long Tags, its
+      // introduction in and out of Edit, and the word that its cards file
+      // cannot be read, at 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's page inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "The Acts of the Apostles, from Jerusalem to Rome, journey by journey";
+          cy.bridge<{ summary: { path: string } }>("create_document", {
+            docType: "dashboard",
+            title,
+            fields: { tags: ["missionary-journeys-of-the-apostle-paul", "early-congregation"] },
+            body: "What the congregation lived through, from Pentecost to Paul's house arrest in Rome (Acts 2:1–28:31).\n",
+          }).then(({ summary }) =>
+            cy.task("file:write", { path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`, text: "{" }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-intro]").should("be.visible");
+          cy.get("[data-testid=dashboard-cards-unreadable]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=dashboard-intro] .cm-content").should("have.attr", "contenteditable", "true");
+          expectNoOverflow();
+        });
+      }
+
+      // The Dashboards list (spec #614): long titles, and with none, the
+      // sentence saying so and New Dashboard, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps the Dashboards list inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          cy.bridge("create_document", {
+            docType: "dashboard",
+            title: "Paul's missionary journeys, from Antioch to Rome, with every congregation he visited",
+            fields: {},
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-dashboards]").click();
+          cy.get("[data-testid=dashboards-row]").should("have.length", 2);
+          cy.get("[data-testid=dashboards-new]").should("be.visible");
+          expectNoOverflow();
+          cy.query<{ id: string }[]>({ kind: "list", docType: "dashboard" }).then((docs) => {
+            for (const d of docs) cy.bridge("delete_document", { id: d.id });
+          });
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-dashboards]").click();
+          cy.get("[data-testid=dashboards-empty]").should("be.visible");
+          cy.get("[data-testid=dashboards-new]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
 
       // The Copernicus licence (Article 6) asks for its notice word for word and
       // a sentence on its organisations' liability in the legal notice: About

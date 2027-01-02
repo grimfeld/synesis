@@ -7,6 +7,7 @@ use engine::api::{
     self, BookMeta, DetectedRange, DocumentPayload, LinkResult, MentionRef, NameEntry,
 };
 use engine::canvas::Canvas;
+use engine::dashboard::Dashboard;
 use engine::document::DocType;
 use engine::index::{DocSummary, GraphLevel, Linkable};
 use engine::merge_queue::MergeQueue;
@@ -261,6 +262,7 @@ fn announce_merged(app: &AppHandle, changed: Vec<DocSummary>) {
                 changed,
                 removed: vec![],
                 boards: vec![],
+                dashboards: vec![],
                 folders: vec![],
             },
         );
@@ -1481,6 +1483,22 @@ fn save_board(state: State<AppState>, id: String, board: Canvas) -> CmdResult<()
     r
 }
 
+/// A Dashboard's cards, from the file beside its page (ADR 0035). An error
+/// when that file cannot be read; it is then never written over.
+#[tauri::command]
+fn get_dashboard(state: State<AppState>, id: String) -> CmdResult<Dashboard> {
+    state.with_vault_mut(|v| v.read_dashboard(&id))
+}
+
+#[tauri::command]
+fn save_dashboard(state: State<AppState>, id: String, dashboard: Dashboard) -> CmdResult<()> {
+    let r = state.with_vault_mut(|v| v.write_dashboard(&id, &dashboard));
+    if r.is_ok() {
+        pairing::after_write(&state);
+    }
+    r
+}
+
 /// The text each Board card shows for its document (PLAN §17.12).
 ///
 /// One call per Board rather than one per card: a Board is read as a whole,
@@ -1966,6 +1984,8 @@ pub fn run() {
             history,
             get_board,
             save_board,
+            get_dashboard,
+            save_dashboard,
             save_border,
             import_border,
             use_rough_border,
