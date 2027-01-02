@@ -29,6 +29,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AddCardMenu, CardGrid, type CardControl } from "./dashboard/DashboardCards";
+import { PageScroller } from "./dashboard/pageScroller";
 import { useDashboardCards } from "./dashboard/useDashboardCards";
 
 /** Of two buttons, the one that takes the focus when the other turns off. */
@@ -128,8 +129,14 @@ export function DashboardView({ id }: { id: string }) {
   };
 
   // Back from a page a card opened comes back to the same spot (spec #615).
-  // The cards' rows are fixed, so the page is as tall as it will be once they are read.
+  // The cards' rows are fixed, so the page is as tall as it will be once they are read;
+  // a List card in one column keeps the heights its rows had (`ListCard.tsx`).
   const scroll = useKeptScroll<HTMLDivElement>("page", d.doc !== null && (cards.dashboard !== null || cards.failed));
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const scrollRef = (el: HTMLDivElement | null) => {
+    scroll.ref.current = el;
+    if (el !== scroller) setScroller(el);
+  };
 
   const doc = d.doc;
   if (!doc)
@@ -209,7 +216,7 @@ export function DashboardView({ id }: { id: string }) {
           <Trash2 />
         </IconButton>
       </header>
-      <div ref={scroll.ref} onScroll={scroll.onScroll} data-testid="dashboard-scroll" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={scroll.onScroll} data-testid="dashboard-scroll" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto w-full px-8 pt-8", width)}>
           {/* The page's top bar: its title on the left, Edit on the right. */}
           <div className="flex min-w-0 items-start gap-3">
@@ -288,11 +295,13 @@ export function DashboardView({ id }: { id: string }) {
                 <AddCardMenu onAdd={addCard} testId="dashboard-add-card-empty" align="start" />
               </div>
             ) : (
-              <CardGrid
-                cards={cards.dashboard.cards}
-                editing={editing}
-                actions={{ place: placeCard, move: moveCard, resizeRows: resizeCardRows, update: cards.update, remove: removeCard }}
-              />
+              <PageScroller.Provider value={scroller}>
+                <CardGrid
+                  cards={cards.dashboard.cards}
+                  editing={editing}
+                  actions={{ place: placeCard, move: moveCard, resizeRows: resizeCardRows, update: cards.update, remove: removeCard }}
+                />
+              </PageScroller.Provider>
             ))}
           {cards.failed && (
             <div

@@ -2,9 +2,10 @@
 // that match a Source, Tags, a Subject and kinds of page, chosen in Set up and
 // kept in the card's `choices` (`src/lib/listCard.ts`). The engine finds and
 // orders them (`api.listCard`); each Note (and each Clipping, known by its
-// words) shows its full text in the app's editor, locked. Only the rows near the card's view are drawn: the others
-// keep their place at the height they last had, so the card scrolls as if
-// all were there. It asks again at every change in the Vault, so a new Note
+// words) shows its full text in the app's editor, locked. Only the rows near
+// what the card shows are drawn (what the page shows, where the card takes its
+// content's height in one column): the others keep their place at the height
+// they last had, so the card, or the page, scrolls as if all were there. It asks again at every change in the Vault, so a new Note
 // that matches appears. Showing a page is not a Mention, and a card's choices
 // are its own: nothing here reads or changes the main views' filters.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
@@ -26,8 +27,8 @@ import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { DocPicker } from "@/components/Dialogs";
 import { Chips } from "@/components/FilterChips";
 import { Button } from "@/components/ui/button";
-import { useIsMobile } from "@/hooks/use-mobile";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
+import { usePageScroller } from "./pageScroller";
 
 /** Whether a List card's choices name anything to show. */
 export const listCardIsSetUp = (card: DashboardCard): boolean => listIsSetUp(listChoices(card.choices));
@@ -45,7 +46,7 @@ export function listCardName(card: DashboardCard, docsById: Map<string, DocSumma
 
 /** A row's height before it was ever drawn, in pixels. */
 const ROW_GUESS_PX = 160;
-/** How far past the card's view rows are drawn ahead, in pixels. */
+/** How far past what the card, or the page, shows rows are drawn ahead, in pixels. */
 const DRAW_AHEAD = "400px 0px";
 /**
  * The height each row had when last drawn, by card and page: a row drawn
@@ -60,7 +61,7 @@ const rowHeights = new Map<string, number>();
 const showsText = (d: DocSummary) => d.type === "note" || d.type === "clipping";
 
 /** A card that is set up: what matches, or why nothing is shown. */
-export function ListCardView({ card }: CardViewProps) {
+export function ListCardView({ card, grows }: CardViewProps) {
   const t = useT();
   const choices = listChoices(card.choices);
   const { data } = useQuery<ListCard>({
@@ -88,7 +89,7 @@ export function ListCardView({ card }: CardViewProps) {
         {t.dashboard.list_nothing}
       </p>
     );
-  return <Rows card={card} items={state.items} />;
+  return <Rows card={card} items={state.items} grows={grows} />;
 }
 
 function Notice({ children }: { children: ReactNode }) {
@@ -100,20 +101,21 @@ function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-function Rows({ card, items }: { card: DashboardCard; items: ListItem[] }) {
+function Rows({ card, items, grows }: { card: DashboardCard; items: ListItem[]; grows: boolean }) {
   const t = useT();
   const { docsById } = useStore();
   const names = useNames();
-  const isMobile = useIsMobile();
   const [hover, setHover] = useState<HoverState | null>(null);
   const env = useEditorEnv(names, setHover);
-  // Back from a link opened here comes back to the same row.
-  const scroll = useKeptScroll<HTMLDivElement>(`card:${card.id}`, true);
+  // Back from a link opened here comes back to the same row: the card's own
+  // scroll, or, where the card grows, the page's (rows keep their heights).
+  const scroll = useKeptScroll<HTMLDivElement>(`card:${card.id}`, !grows);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const setRef = (el: HTMLDivElement | null) => {
     scroll.ref.current = el;
     if (el !== box) setBox(el);
   };
+  const page = usePageScroller();
   // Each drawn editor draws only its lines in sight: a scroll asks them to
   // measure (as the Document card does).
   const editors = useRef(new Set<EditorView>());
@@ -121,42 +123,23 @@ function Rows({ card, items }: { card: DashboardCard; items: ListItem[] }) {
     scroll.onScroll(e);
     for (const v of editors.current) v.requestMeasure();
   };
-  // On a phone the last lines fade where the list is cut, and only there.
-  const content = useRef<HTMLUListElement>(null);
-  const [cut, setCut] = useState(false);
-  useLayoutEffect(() => {
-    const inner = content.current;
-    if (!isMobile || !box || !inner) return;
-    const check = () => setCut(box.scrollHeight > box.clientHeight + 1);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(box);
-    ro.observe(inner);
-    return () => ro.disconnect();
-  }, [isMobile, box]);
   return (
     <div
       ref={setRef}
-      onScroll={onScroll}
+      onScroll={grows ? undefined : onScroll}
       data-testid="list-card"
-      // A long list scrolls inside the card on a computer. On a phone a swipe
-      // on the card scrolls the page, never the card: the list is cut.
-      data-scrolls={isMobile ? "page" : "card"}
-      data-cut={isMobile ? cut : undefined}
-      className={cn(
-        "-m-3 h-[calc(100%+1.5rem)] min-w-0 p-3",
-        isMobile
-          ? cn("overflow-hidden", cut && "[mask-image:linear-gradient(to_bottom,black_75%,transparent)]")
-          : "thin-scroll overflow-y-auto",
-      )}
+      // A long list scrolls inside the card on a computer. In one column (a
+      // phone, a narrow Pane) the card is as tall as the list and the page
+      // scrolls through it: a swipe on a phone never scrolls a card.
+      data-scrolls={grows ? "page" : "card"}
+      className={cn("min-w-0", !grows && "-m-3 h-[calc(100%+1.5rem)] thin-scroll overflow-y-auto p-3")}
     >
       <ul
-        ref={content}
         aria-label={t.dashboard.list_items(card.title || listCardName(card, docsById) || t.dashboard.kinds.list)}
         className="flex min-w-0 flex-col gap-3"
       >
         {items.map((i) => (
-          <Row key={i.doc.id} cardId={card.id} doc={i.doc} locator={i.locator} root={box} env={env} editors={editors.current} />
+          <Row key={i.doc.id} cardId={card.id} doc={i.doc} locator={i.locator} root={grows ? page : box} env={env} editors={editors.current} />
         ))}
       </ul>
       {hover && <HoverCard state={hover} onClose={() => setHover(null)} />}
@@ -164,7 +147,7 @@ function Rows({ card, items }: { card: DashboardCard; items: ListItem[] }) {
   );
 }
 
-/** Whether `el` is within `DRAW_AHEAD` of what `root` shows. */
+/** Whether `el` is within `DRAW_AHEAD` of what `root` (the card's box, or the page's) shows. */
 function useNear(el: HTMLElement | null, root: HTMLElement | null): boolean {
   const [near, setNear] = useState(false);
   useEffect(() => {

@@ -13,6 +13,12 @@ import { ListCardSetup, ListCardView, listCardIsSetUp, listCardName } from "./Li
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
   card: DashboardCard;
+  /**
+   * The card takes its content's height and the page scrolls through it: a
+   * kind that `growsInColumn`, in the one-column layout. Else the card has
+   * its rows' height.
+   */
+  grows: boolean;
 }
 
 /** What a kind's `Setup` is given, shown in the card's body in Edit. */
@@ -46,6 +52,11 @@ export interface CardKind {
   nameOf?: (card: DashboardCard, docsById: Map<string, DocSummary>) => string;
   /** The title outside Edit, in place of a plain heading (with `data-testid="card-title"`). */
   Heading?: ComponentType<CardHeadingProps>;
+  /**
+   * In the one-column layout (a phone, a narrow Pane), a card that is set up
+   * takes its content's height, so the page scrolls through all of it.
+   */
+  growsInColumn?: boolean;
 }
 
 /** A Document card shows one page, named by its id in `choices.page` (`DocumentCard.tsx`). */
@@ -72,6 +83,9 @@ const listKind: CardKind = {
   View: ListCardView,
   Setup: ListCardSetup,
   nameOf: listCardName,
+  // On a phone a swipe on a card scrolls the page, so a list cut to the
+  // card's rows could not be read to its end.
+  growsInColumn: true,
 };
 
 /** Every kind, in Add card's order. */

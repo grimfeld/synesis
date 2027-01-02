@@ -39,6 +39,8 @@ import { CARD_KINDS, cardKind } from "./cardKinds";
 
 /** Space between cells, in pixels. */
 const GAP_PX = 12;
+/** The height of `h` of the grid's rows and the gaps between them, in pixels. */
+const rowsPx = (h: number) => h * GRID_ROW_PX + (h - 1) * GAP_PX;
 
 type Box = Pick<DashboardCard, "x" | "y" | "w" | "h">;
 
@@ -158,7 +160,9 @@ export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; 
         className="grid min-w-0"
         style={{
           gridTemplateColumns: column ? "minmax(0, 1fr)" : `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
-          gridAutoRows: `${GRID_ROW_PX}px`,
+          // In one column each card is a row of its own, as tall as its
+          // rows say (`rowsPx`) or, for a kind that grows, as its content.
+          gridAutoRows: column ? "auto" : `${GRID_ROW_PX}px`,
           gap: `${GAP_PX}px`,
         }}
       >
@@ -306,6 +310,8 @@ function CardBox({
 
   const Setup = kind?.Setup;
   const View = kind?.View;
+  const showsView = !(editing && settingUp && Setup) && setUp && !!View;
+  const grows = column !== null && showsView && !!kind?.growsInColumn;
   return (
     <article
       ref={article}
@@ -313,11 +319,12 @@ function CardBox({
       data-card-id={card.id}
       data-kind={card.kind}
       data-editing={editing}
+      data-grows={grows}
       tabIndex={-1}
       aria-label={name}
       style={
         column
-          ? { gridColumn: "1", gridRow: `span ${box.h}` }
+          ? { gridColumn: "1", ...(grows ? {} : { height: rowsPx(box.h) }) }
           : { gridColumn: `${box.x + 1} / span ${box.w}`, gridRow: `${box.y + 1} / span ${box.h}` }
       }
       className={cn(
@@ -428,7 +435,10 @@ function CardBox({
           </IconButton>
         </div>
       )}
-      <div className="thin-scroll min-h-0 min-w-0 flex-1 overflow-auto p-3 text-sm">
+      <div
+        data-testid="card-body"
+        className={cn("min-w-0 p-3 text-sm", grows ? "flex-none" : "thin-scroll min-h-0 flex-1 overflow-auto")}
+      >
         {editing && settingUp && Setup ? (
           <Setup
             card={card}
@@ -443,7 +453,7 @@ function CardBox({
             }}
           />
         ) : setUp && View ? (
-          <View card={card} />
+          <View card={card} grows={grows} />
         ) : (
           <div data-testid="card-not-set-up" className="flex min-w-0 flex-col items-start gap-2">
             <p className="min-w-0 text-muted-foreground">{t.dashboard.card_not_set_up}</p>

@@ -835,17 +835,68 @@ describe("List card", () => {
     });
   });
 
-  it("on a phone, leaves a swipe on a long list to the page", () => {
+  it("on a phone, grows to its list so the page scrolls to the last Note, drawing only those in view, and Back returns to the same spot", () => {
     cy.viewport(390, 844);
-    manyNotes(4, "phone");
+    manyNotes(12, "phone");
     makePage("note", "Far page", {}, "End.\n");
-    openWithCards("Phone list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["phone"] }, { h: 3 })] }));
-    items("c1").first().find(".cm-content").should("contain", "Note 1, line 1.");
+    openWithCards("Phone list", (page) => ({
+      page,
+      cards: [listCard("c1", 0, 0, { tags: ["phone"] }, { h: 3 }), card("c2", 0, 3, { h: 2 })],
+    }));
+    items("c1").should("have.length", 12).first().find(".cm-content").should("contain", "Note 1, line 1.");
+    // No box of its own to scroll, nothing cut: the card is as tall as its list.
+    cardEl("c1").should("have.attr", "data-grows", "true");
     cardEl("c1")
       .find("[data-testid=list-card]")
       .should("have.attr", "data-scrolls", "page")
-      .and("have.attr", "data-cut", "true")
-      .and("have.css", "overflow-y", "hidden");
+      .and("have.css", "overflow-y", "visible")
+      .and("have.css", "mask-image", "none");
+    cardEl("c1").then(($c) => expect($c[0].getBoundingClientRect().height).to.be.greaterThan(844));
+    // The card that does not grow keeps its rows' height.
+    cardEl("c2").should("have.attr", "data-grows", "false").invoke("outerHeight").should("be.closeTo", 2 * 96 + 12, 2);
+    items("c1").last().should("have.attr", "data-drawn", "false");
+    until(
+      "the page scrolled to the card's last Note",
+      () =>
+        cy
+          .get("[data-testid=dashboard-scroll]")
+          .scrollTo("bottom")
+          .then(($p) => {
+            const p = $p[0];
+            const last = p.querySelector("[data-card-id=c1] [data-testid=list-card-item]:last-child");
+            const settled = !p.querySelector("[data-drawn=loading]");
+            return settled && last?.getAttribute("data-drawn") === "true" && p.scrollTop + p.clientHeight >= p.scrollHeight - 1;
+          }),
+      (ok) => ok,
+    );
+    items("c1").last().find(".cm-content").should("contain", "Note 12, line 12.");
+    items("c1").last().find(".cm-wikilink").contains("Far page").scrollIntoView().should("be.visible");
+    items("c1").first().should("have.attr", "data-drawn", "false");
+    cy.get("[data-testid=dashboard-scroll]").then(($p) => {
+      const pageTop = $p[0].scrollTop;
+      expect(pageTop).to.be.greaterThan(0);
+      items("c1").last().find(".cm-wikilink").contains("Far page").click();
+      cy.get("[data-testid=doc-title]").should("have.value", "Far page");
+      cy.get("[data-testid=doc-back]").click();
+      cy.get("[data-testid=dashboard-scroll]").should(($q) => expect($q[0].scrollTop).to.be.closeTo(pageTop, 2));
+      items("c1").last().should("have.attr", "data-drawn", "true");
+    });
+  });
+
+  it("grows to its list in a narrow Pane on a computer too, and keeps its rows' height in the grid", () => {
+    cy.viewport(1000, 800);
+    manyNotes(3, "narrow");
+    makePage("note", "Far page", {}, "End.\n");
+    openWithCards("Narrow list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["narrow"] }, { h: 2 })] }));
+    cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
+    cardEl("c1").should("have.attr", "data-grows", "false").invoke("outerHeight").should("be.closeTo", 2 * 96 + 12, 2);
+    cardEl("c1").find("[data-testid=list-card]").should("have.attr", "data-scrolls", "card").and("have.css", "overflow-y", "auto");
+    cy.runCommand("Open in other Pane");
+    cy.get("[data-testid=pane]").first().as("pane");
+    cy.get("@pane").find("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+    cy.get("@pane").find("[data-card-id=c1]").should("have.attr", "data-grows", "true");
+    cy.get("@pane").find("[data-card-id=c1] [data-testid=list-card]").should("have.attr", "data-scrolls", "page");
+    cy.get("@pane").find("[data-card-id=c1] [data-testid=list-card-item]").should("have.length", 3);
   });
 });
 
