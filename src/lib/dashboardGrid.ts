@@ -5,7 +5,9 @@
 //
 // Cards never overlap: the one just moved, resized or put back keeps its
 // place, and those it now covers go down below it (`settle`). Nothing moves
-// up on its own, so a removal leaves its gap and Undo finds it free.
+// up on its own, so a removal leaves its gap and Undo finds it free. A file
+// that holds cards on top of each other anyway (two Devices' new cards at one
+// spot, a hand edit) is drawn and changed as `resolveOverlaps` settles it.
 
 /** What the grid reads of a card. Other keys ride along untouched. */
 export interface GridBox {
@@ -29,14 +31,30 @@ const overlaps = (a: GridBox, b: GridBox) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 const rows = (h: number) => Math.min(MAX_CARD_ROWS, Math.max(1, Math.round(h)));
-const same = <C extends GridBox>(card: C, x: number, y: number, w: number, h: number): C =>
-  card.x === x && card.y === y && card.w === w && card.h === h ? card : { ...card, x, y, w, h };
+
+/** Whether two boxes have the same place and size. */
+export const sameBox = (a: Omit<GridBox, "id">, b: Omit<GridBox, "id">) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
+/** `card` at this place and size: the same object when it is there already. */
+const withBox = <C extends GridBox>(card: C, x: number, y: number, w: number, h: number): C =>
+  sameBox(card, { x, y, w, h }) ? card : { ...card, x, y, w, h };
+
+/** `card` moved down until it covers none of `placed`. */
+function pushBelow<B extends GridBox>(card: B, placed: readonly GridBox[]): B {
+  let cur = card;
+  for (let hit = placed.filter((p) => overlaps(p, cur)); hit.length; hit = placed.filter((p) => overlaps(p, cur)))
+    cur = { ...cur, y: Math.max(...hit.map((p) => p.y + p.h)) };
+  return cur;
+}
+
+/** `card`, or `moved` when its place or size differs. */
+const keepIfSame = <C extends GridBox>(card: C, moved: C): C => (sameBox(card, moved) ? card : moved);
 
 /** The card in whole cells, inside the columns, below the top and at most `MAX_CARD_ROWS` tall. */
 export function clampToGrid<C extends GridBox>(card: C, cols: number = GRID_COLUMNS): C {
   const w = Math.min(cols, Math.max(1, Math.round(card.w)));
   const x = Math.min(cols - w, Math.max(0, Math.round(card.x)));
-  return same(card, x, Math.max(0, Math.round(card.y)), w, rows(card.h));
+  return withBox(card, x, Math.max(0, Math.round(card.y)), w, rows(card.h));
 }
 
 /**
@@ -46,7 +64,7 @@ export function clampToGrid<C extends GridBox>(card: C, cols: number = GRID_COLU
 export function resizeInGrid<C extends GridBox>(card: C, cols: number = GRID_COLUMNS): C {
   const x = Math.min(cols - 1, Math.max(0, Math.round(card.x)));
   const w = Math.min(cols - x, Math.max(1, Math.round(card.w)));
-  return same(card, x, Math.max(0, Math.round(card.y)), w, rows(card.h));
+  return withBox(card, x, Math.max(0, Math.round(card.y)), w, rows(card.h));
 }
 
 /**
@@ -81,17 +99,29 @@ export function settle<C extends GridBox>(cards: readonly C[], fixedId: string, 
     .map((c) => clampToGrid(c, cols))
     .sort((a, b) => a.y - b.y || a.x - b.x);
   for (const c of others) {
-    let cur = c;
-    for (let hit = placed.filter((p) => overlaps(p, cur)); hit.length; hit = placed.filter((p) => overlaps(p, cur)))
-      cur = { ...cur, y: Math.max(...hit.map((p) => p.y + p.h)) };
+    const cur = pushBelow(c, placed);
     placed.push(cur);
     moved.set(c.id, cur);
   }
-  return cards.map((c) => {
-    if (c.id === fixedId) return c;
-    const m = moved.get(c.id)!;
-    return m.x === c.x && m.y === c.y && m.w === c.w && m.h === c.h ? c : m;
-  });
+  return cards.map((c) => (c.id === fixedId ? c : keepIfSame(c, moved.get(c.id)!)));
+}
+
+/**
+ * The cards with none on top of another and each inside the grid: going down
+ * the reading order, the earliest keeps its place (the earlier in `cards` at
+ * one spot) and each later one it covers goes down below it, as `settle`
+ * pushes. Same order as `cards`; a card that doesn't move is the same object.
+ */
+export function resolveOverlaps<C extends GridBox>(cards: readonly C[], cols: number = GRID_COLUMNS): C[] {
+  const placed: GridBox[] = [];
+  const moved = new Map<C, C>();
+  const drawn = cards.map((c) => [c, clampToGrid(c, cols)] as const).sort(([, a], [, b]) => a.y - b.y || a.x - b.x);
+  for (const [c, box] of drawn) {
+    const cur = pushBelow(box, placed);
+    placed.push(cur);
+    moved.set(c, cur);
+  }
+  return cards.map((c) => keepIfSame(c, moved.get(c)!));
 }
 
 /** `cards` with `card` put back at `index` (or last) and its place, settled. */
@@ -134,15 +164,11 @@ export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, 
     let cur = clampToGrid({ ...c, ...spot.get(c) }, cols);
     const prev = placed[placed.length - 1];
     if (prev && (cur.y < prev.y || (cur.y === prev.y && cur.x <= prev.x))) cur = { ...cur, y: cur.x > prev.x ? prev.y : prev.y + 1 };
-    for (let hit = placed.filter((p) => overlaps(p, cur)); hit.length; hit = placed.filter((p) => overlaps(p, cur)))
-      cur = { ...cur, y: Math.max(...hit.map((p) => p.y + p.h)) };
+    cur = pushBelow(cur, placed);
     placed.push(cur);
     moved.set(c, cur);
   }
-  return cards.map((c) => {
-    const m = moved.get(c)!;
-    return m.x === c.x && m.y === c.y && m.w === c.w && m.h === c.h ? c : m;
-  });
+  return cards.map((c) => keepIfSame(c, moved.get(c)!));
 }
 
 /** Below this width, in pixels, the grid's four columns are too narrow: one column. */

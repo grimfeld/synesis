@@ -266,6 +266,20 @@ describe("Dashboard cards", () => {
     });
   });
 
+  it("draws two cards a file holds at one spot one below the other, and writes nothing for viewing them", () => {
+    const file = (page: string) => ({ page, cards: [card("a", 0, 0), card("n1", 2, 0), card("n2", 2, 0)] });
+    openWithCards("Merged study", file).then((d) => {
+      cardEl("n1").should("have.css", "grid-row-start", "1");
+      cardEl("n2").should("have.css", "grid-row-start", "3").and("have.css", "grid-column-start", "3");
+      readCards(d).then((f) => expect(f).to.deep.equal(file(d.id)));
+      // The next change starts from the cards as drawn.
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-title-input]").type("Settled{enter}");
+      cardsSaved(d, "the title saved", (f) => f.cards[0]?.title === "Settled");
+      readCards(d).then((f) => expect(f.cards.find((c) => c.id === "n2")).to.include({ x: 2, y: 2 }));
+    });
+  });
+
   it("resizes a card by dragging its corner, in whole cells", () => {
     openWithCards("Resized study", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
       cy.get("[data-testid=dashboard-edit]").click();

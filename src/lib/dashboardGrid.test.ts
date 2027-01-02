@@ -1,9 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CARD_ROWS, clampToGrid, isOneColumn, moveInOrder, newCardId, placeNew, readingOrder, resizeInGrid, restoreAt, settle } from "./dashboardGrid";
+import {
+  MAX_CARD_ROWS,
+  clampToGrid,
+  isOneColumn,
+  moveInOrder,
+  newCardId,
+  placeNew,
+  readingOrder,
+  resizeInGrid,
+  resolveOverlaps,
+  restoreAt,
+  settle,
+} from "./dashboardGrid";
 
 type Box = { id: string; x: number; y: number; w: number; h: number };
 const box = (id: string, x: number, y: number, w = 1, h = 1): Box => ({ id, x, y, w, h });
 const places = (cards: Box[]) => cards.map((c) => `${c.id}@${c.x},${c.y} ${c.w}x${c.h}`);
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** mulberry32: the same layouts every run, so a failure can be replayed. */
+function seeded(seed: number) {
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
+  return { rand, int };
+}
 
 describe("placeNew", () => {
   it("puts the first card at the top left", () => {
@@ -79,6 +104,50 @@ describe("settle", () => {
   it("keeps a card's other keys", () => {
     const cards = [{ ...box("a", 0, 0), title: "Acts", future: 1 }, box("b", 0, 0)];
     expect(settle(cards, "b", 4)[0]).toEqual({ id: "a", x: 0, y: 1, w: 1, h: 1, title: "Acts", future: 1 });
+  });
+});
+
+describe("resolveOverlaps", () => {
+  it("leaves cards that don't overlap as they are, the same objects", () => {
+    const cards = [box("a", 0, 0, 2, 2), box("b", 2, 0, 2, 2)];
+    const out = resolveOverlaps(cards, 4);
+    expect(out[0]).toBe(cards[0]);
+    expect(out[1]).toBe(cards[1]);
+  });
+
+  it("moves the later of two cards at one spot down below the earlier", () => {
+    // Two Devices each put a new card in the first free spot.
+    const cards = [box("a", 0, 0, 2, 2), box("n1", 2, 0, 2, 2), box("n2", 2, 0, 2, 2)];
+    expect(places(resolveOverlaps(cards, 4))).toEqual(["a@0,0 2x2", "n1@2,0 2x2", "n2@2,2 2x2"]);
+  });
+
+  it("pushes a chain down: each card below the one that now covers it", () => {
+    const cards = [box("c", 0, 2, 2, 1), box("b", 0, 1, 2, 2), box("a", 0, 0, 2, 2)];
+    expect(places(resolveOverlaps(cards, 4))).toEqual(["c@0,4 2x1", "b@0,2 2x2", "a@0,0 2x2"]);
+  });
+
+  it("keeps a card's other keys", () => {
+    const cards = [box("a", 0, 0), { ...box("b", 0, 0), title: "Acts", future: 1 }];
+    expect(resolveOverlaps(cards, 4)[1]).toEqual({ id: "b", x: 0, y: 1, w: 1, h: 1, title: "Acts", future: 1 });
+  });
+
+  it("leaves no two cards overlapping and every card inside the grid, on any layout (seeded)", () => {
+    const { rand, int } = seeded(0x682);
+    for (let run = 0; run < 500; run++) {
+      const cols = rand() < 0.8 ? 4 : int(1, 6);
+      // As a file may hold them: anywhere, any size, some off the grid.
+      const cards = Array.from({ length: int(1, 10) }, (_, k) => box(`k${k}`, int(-1, cols + 1), int(-1, 6), int(0, cols + 1), int(0, 4)));
+      const out = resolveOverlaps(cards, cols);
+      const label = JSON.stringify({ run, cols, cards: places(cards) });
+      expect(out.map((c) => c.id), label).toEqual(cards.map((c) => c.id));
+      for (const a of out) {
+        expect(a.x >= 0 && a.y >= 0 && a.w >= 1 && a.h >= 1 && a.x + a.w <= cols, label).toBe(true);
+        for (const b of out) if (a !== b) expect(overlap(a, b), label).toBe(false);
+      }
+      // Nothing to settle a second time.
+      const again = resolveOverlaps(out, cols);
+      again.forEach((c, i) => expect(c, label).toBe(out[i]));
+    }
   });
 });
 
@@ -165,16 +234,7 @@ describe("moveInOrder", () => {
   });
 
   it("swaps exactly the card and its neighbour in the reading order, on any layout (seeded)", () => {
-    // mulberry32: the same layouts every run, so a failure can be replayed.
-    let seed = 0x615;
-    const rand = () => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
-    const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const { rand, int } = seeded(0x615);
     for (let run = 0; run < 500; run++) {
       const cols = rand() < 0.8 ? 4 : int(1, 6);
       let cards: Box[] = [];

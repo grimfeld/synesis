@@ -4,7 +4,10 @@
 // copy, and every save goes after the one before it on one chain, so no view
 // writes a stale list over another's change. Keyed by Vault root and
 // Dashboard id; `useDashboardCards` subscribes with useSyncExternalStore.
+// Cards a file holds on top of each other are settled as they are read
+// (`resolveOverlaps`), and written so only with the next change.
 import { api, type Dashboard, type DashboardCard } from "@/lib/api";
+import { GRID_COLUMNS, resolveOverlaps } from "@/lib/dashboardGrid";
 
 export interface CardsState {
   /** The cards file as read and changed since; null until read, or when it cannot be. */
@@ -76,7 +79,7 @@ export const dashboardCards = {
         (d) => {
           if (!current()) return;
           for (const l of [...e.readListeners]) l();
-          set(e, { dashboard: d, failed: false });
+          set(e, { dashboard: { ...d, cards: resolveOverlaps(d.cards, GRID_COLUMNS) }, failed: false });
         },
         // Reported in place, where the cards would be: not a console fault.
         () => {

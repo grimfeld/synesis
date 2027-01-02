@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { Dashboard, DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, restoreAt, settle } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, restoreAt, sameBox, settle } from "@/lib/dashboardGrid";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import { cardsKey, dashboardCards } from "./dashboardCardsStore";
@@ -85,7 +85,7 @@ export function useDashboardCards(
   const place = (cardId: string, box: Pick<DashboardCard, "x" | "y" | "w" | "h">) => {
     const all = cards();
     const was = all.find((c) => c.id === cardId);
-    if (!was || (was.x === box.x && was.y === box.y && was.w === box.w && was.h === box.h)) return false;
+    if (!was || sameBox(was, box)) return false;
     save(settle(all.map((c) => (c === was ? { ...c, ...box } : c)), cardId, GRID_COLUMNS));
     return true;
   };
