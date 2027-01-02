@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HebrewMonthEntry } from "../api";
 import {
+  EMPTY_SEGMENTS,
   datePick,
   daysOf,
   INITIAL_PICK,
@@ -355,5 +356,60 @@ describe("datePick", () => {
     expect(s.segments).toEqual(INITIAL_PICK.segments);
     expect(s.reckoning).toBe("common");
     expect(datePick(s, { type: "commitYear" })).toBe(s);
+  });
+});
+
+describe("datePick on a range", () => {
+  /** The engine reads "180–100 BC (Kenyon)": a range, approximate when `certainty` says so. */
+  const readRange = (certainty: "exact" | "approximate" = "exact", bce = true, lastBce = true): PickAction => ({
+    type: "read",
+    text: "180–100 BC (Kenyon)",
+    reading: { ...reading, certainty, era_year: 180, bce, last: { era_year: 100, bce: lastBce } },
+  });
+
+  it("opens with its fields empty but for the range's era, and says it is a range", () => {
+    const s = after(readRange("approximate"));
+    expect(s.range).toBe(true);
+    expect(s.segments).toEqual({ ...EMPTY_SEGMENTS, bce: true });
+    expect(s.reckoning).toBe("christian");
+    expect(s.write).toBeNull();
+    expect(after(readRange("exact", false, false)).segments.bce).toBe(false);
+  });
+
+  it("keeps the first year's era when the range crosses eras", () => {
+    expect(after(readRange("exact", true, false)).segments.bce).toBe(true);
+  });
+
+  it("writes nothing until a year is entered, whatever else is tapped", () => {
+    const s = after(
+      readRange(),
+      { type: "opened" },
+      { type: "certainty", certainty: "approximate" },
+      { type: "era", bce: false },
+      { type: "calendar", calendar: "hebrew", months: [] },
+      { type: "calendar", calendar: "civil", months: [] },
+      { type: "month", month: 4 },
+      { type: "day", day: 2 },
+      { type: "commitYear" },
+    );
+    expect(s.write).toBeNull();
+    expect(s.range).toBe(true);
+  });
+
+  it("replaces the range once a year is entered, with what was tapped before", () => {
+    const s = after(
+      readRange(),
+      { type: "opened" },
+      { type: "certainty", certainty: "approximate" },
+      { type: "typeYear", year: "150" },
+      { type: "commitYear" },
+    );
+    expect(s.write?.date).toEqual({ era_year: 150, bce: true, certainty: "approximate", month: null, day: null });
+    expect(s.range).toBe(false);
+  });
+
+  it("forgets the range when the field is emptied or holds a single Date", () => {
+    expect(datePick(after(readRange()), { type: "cleared" }).range).toBe(false);
+    expect(datePick(after(readRange()), read("1000 BC")).range).toBe(false);
   });
 });
