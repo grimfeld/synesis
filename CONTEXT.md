@@ -167,6 +167,10 @@ _Avoid_: Leg, Waypoint, Station
 A text of the Bible in one language, as a step in its history: the Septuagint, the Vulgate, Tyndale's New Testament. Also covers a text in the original languages, such as the Masoretic Text, marked as an original-language text. May have a language, a start and an end, translators, and the Translations it was made from. Created manually by the user.
 _Avoid_: Version (a saved moment of a Composition), edition, Bible (a printed one that the user quotes is a Source)
 
+**Descent**:
+How Translations come from one another: each names those it was made from, and the ones made from it are read from the other side.
+_Avoid_: Genealogy, Kinship (between People)
+
 **Date**:
 A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span. May be a range or a century ("180–100 BCE", "3rd century BCE"), when all that is known is that the moment falls within those years. A range is one Date, not a Span: it says when something happened, not how long it lasted.
 _Avoid_: Timestamp, year (a year is one precision of Date); unknown Date (a guess has a value)
