@@ -150,6 +150,8 @@ export const fr: Dict = {
   tl_event_characters: "Personnages",
   tl_event_alive: "En vie alors",
   tl_event_age: (n: string, about: boolean) => (about ? `environ ${n} ans` : `${n} ans`),
+  tl_event_age_range: (low: string | null, high: string) => (low == null ? `jusqu’à ${high} ans` : `${low} à ${high} ans`),
+  tl_event_perhaps: (age: string) => `peut-être, ${age}`,
   tl_event_alive_none: "Aucun Personnage ayant une Date de naissance et de mort n’était en vie alors.",
   tl_event_alive_all: (n: string) => `Afficher les ${n}`,
   tl_cluster_label: (n: number, names: string) => `${n} ensemble : ${names}`,

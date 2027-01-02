@@ -865,6 +865,31 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
+      // "Alive then" with a Born that is a range (#659): "peut-être,
+      // jusqu’à 20 ans" beside a long name wraps inside the sheet.
+      it("keeps a perhaps-alive entry of the picked Event's card inside the sheet on a phone", () => {
+        const name = "Baruch the Scribe, Son of Neriah, Who Wrote at the Mouth of Jeremiah";
+        cy.bridge("create_document", { docType: "character", title: name, fields: { born: "4640–4610 BCE", died: "4560 BCE" } });
+        cy.bridge("create_document", { docType: "event", title: "Cy Scroll begun", fields: { start: "4620 BCE" } });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle("Cy Scroll begun").then((ev) => {
+          cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${ev.id}]`).click({ force: true });
+          cy.get(eventSheet).should("have.attr", "data-event", ev.id);
+        });
+        cy.get("[data-testid=tl-event-alive-item]").should("have.length", 1).and("have.attr", "data-perhaps", "true");
+        cy.get("[data-testid=tl-event-alive], [data-testid=tl-event-alive-item]").each(($el) => {
+          const r = $el[0].getBoundingClientRect();
+          const box = $el[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(r.right, "inside the sheet").to.be.lte(box.right);
+          expect(r.left, "inside the sheet").to.be.gte(box.left);
+          expect($el[0].scrollWidth, "text inside its box").to.be.lte($el[0].clientWidth + 1);
+        });
+        expectNoOverflow();
+      });
+
       // A hidden Subject with a long title in the hidden entry's list of
       // Lanes, beside "Personnage" and "Afficher" on a 320px phone: the title
       // takes the ellipsis, the row stays inside the popover.
