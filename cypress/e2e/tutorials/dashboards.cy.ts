@@ -154,7 +154,7 @@ describe("Tutorial: Dashboards", () => {
     bySource().contains("[data-testid=list-card-item]", "Joy that lasts").find("[data-testid=list-card-locator]").should("contain", "par. 7");
     cy.tutorialNext();
 
-    // 6. Pin the List card of the Tag prayer in Edit: on a computer the grid is
+    // 6. Pin the first List card made (step 5's, of the Tag prayer) in Edit: on a computer the grid is
     // unchanged; on a phone it comes first, stuck at the top, and its chevron
     // folds it to its title and opens it again, the focus staying on the chevron.
     cy.tutorialStep(5);
