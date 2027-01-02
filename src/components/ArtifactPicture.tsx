@@ -19,6 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PictureFullScreen } from "@/components/PictureFullScreen";
 
+/** The picture's buttons: their labels wrap rather than widen the row. */
+const SMALL = "h-auto min-h-8 max-w-full text-left whitespace-normal";
+
 /**
  * Where the focus goes once the picture's editor closes, it is removed or
  * saved: to the picture's Change button, or to Add. The two stand in
@@ -123,7 +126,6 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
       setFocus("picture");
     }
   };
-  const small = "h-auto min-h-8 max-w-full text-left whitespace-normal";
   return (
     <div data-testid="hub-artifact-picture" className="-mx-6 -mt-6 min-w-0 md:col-span-2">
       <div className="overflow-hidden rounded-t-2xl bg-muted">
@@ -191,7 +193,7 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
               size="sm"
               variant="outline"
               data-testid="hub-artifact-picture-change"
-              className={small}
+              className={SMALL}
               onClick={() => setEditing(true)}
             >
               <Pencil />
@@ -203,7 +205,7 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
                 size="sm"
                 variant="outline"
                 data-testid="hub-artifact-picture-save-copy"
-                className={small}
+                className={SMALL}
                 disabled={busy}
                 onClick={saveCopy}
               >
@@ -216,7 +218,7 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
               size="sm"
               variant="ghost"
               data-testid="hub-artifact-picture-remove"
-              className={small}
+              className={SMALL}
               onClick={() => {
                 onFmChange(removeField(fm, "cover"));
                 setFocus("add");
@@ -263,7 +265,7 @@ export function ArtifactPictureAdd({ doc, fm, onFmChange, focus, setFocus }: Pro
           size="sm"
           variant="outline"
           data-testid="hub-artifact-picture-add"
-          className="h-auto min-h-8 max-w-full text-left whitespace-normal"
+          className={SMALL}
           onClick={() => setEditing(true)}
         >
           <ImagePlus />
@@ -325,7 +327,6 @@ function PictureEditor({
       setBusy(false);
     }
   };
-  const small = "h-auto min-h-8 max-w-full text-left whitespace-normal";
   return (
     <div data-testid="hub-artifact-picture-editor" className="grid min-w-0 gap-2">
       <label htmlFor={id} className="text-xs font-medium text-muted-foreground">
@@ -351,7 +352,7 @@ function PictureEditor({
         }}
       />
       <div className="flex min-w-0 flex-wrap gap-2">
-        <Button type="button" size="sm" data-testid="hub-artifact-picture-use" className={small} disabled={busy} onClick={use}>
+        <Button type="button" size="sm" data-testid="hub-artifact-picture-use" className={SMALL} disabled={busy} onClick={use}>
           {t.artifact.picture.use}
         </Button>
         <Button
@@ -359,7 +360,7 @@ function PictureEditor({
           size="sm"
           variant="outline"
           data-testid="hub-artifact-picture-device"
-          className={small}
+          className={SMALL}
           disabled={busy}
           onClick={fromDevice}
         >
@@ -371,7 +372,7 @@ function PictureEditor({
           size="sm"
           variant="ghost"
           data-testid="hub-artifact-picture-cancel"
-          className={small}
+          className={SMALL}
           onClick={() => onClose(false)}
         >
           {t.artifact.picture.cancel}
