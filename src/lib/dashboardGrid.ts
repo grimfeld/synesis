@@ -20,29 +20,50 @@ export interface GridBox {
 export const GRID_COLUMNS = 4;
 /** Height of one row, in pixels. */
 export const GRID_ROW_PX = 96;
+/** The most rows a card takes, however tall its file says it is. */
+export const MAX_CARD_ROWS = 24;
 /** A new card's size, in cells. */
 export const NEW_CARD_SIZE = { w: 2, h: 2 } as const;
 
 const overlaps = (a: GridBox, b: GridBox) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** The card in whole cells, inside the columns and below the top. */
+const rows = (h: number) => Math.min(MAX_CARD_ROWS, Math.max(1, Math.round(h)));
+const same = <C extends GridBox>(card: C, x: number, y: number, w: number, h: number): C =>
+  card.x === x && card.y === y && card.w === w && card.h === h ? card : { ...card, x, y, w, h };
+
+/** The card in whole cells, inside the columns, below the top and at most `MAX_CARD_ROWS` tall. */
 export function clampToGrid<C extends GridBox>(card: C, cols: number = GRID_COLUMNS): C {
   const w = Math.min(cols, Math.max(1, Math.round(card.w)));
-  const h = Math.max(1, Math.round(card.h));
   const x = Math.min(cols - w, Math.max(0, Math.round(card.x)));
-  const y = Math.max(0, Math.round(card.y));
-  return card.x === x && card.y === y && card.w === w && card.h === h ? card : { ...card, x, y, w, h };
+  return same(card, x, Math.max(0, Math.round(card.y)), w, rows(card.h));
 }
 
-/** The first spot, row by row, where a `w`×`h` card fits whole and covers none. */
+/**
+ * The card being resized, in whole cells: its corner goes no further than the
+ * right edge, and the card stays where it stands rather than moving left.
+ */
+export function resizeInGrid<C extends GridBox>(card: C, cols: number = GRID_COLUMNS): C {
+  const x = Math.min(cols - 1, Math.max(0, Math.round(card.x)));
+  const w = Math.min(cols - x, Math.max(1, Math.round(card.w)));
+  return same(card, x, Math.max(0, Math.round(card.y)), w, rows(card.h));
+}
+
+/**
+ * The first spot, row by row, where a `w`×`h` card fits whole and covers none.
+ * A spot first frees up at the top or where a card ends, so only those rows
+ * are tried, and below the last card every row is free.
+ */
 export function placeNew(cards: readonly GridBox[], w: number, h: number, cols: number = GRID_COLUMNS): { x: number; y: number } {
   const width = Math.min(w, cols);
-  for (let y = 0; ; y++)
+  const drawn = cards.map((c) => clampToGrid(c, cols));
+  const tops = [...new Set([0, ...drawn.map((c) => c.y + c.h)])].sort((a, b) => a - b);
+  for (const y of tops)
     for (let x = 0; x + width <= cols; x++) {
       const spot = { id: "", x, y, w: width, h };
-      if (!cards.some((c) => overlaps(c, spot))) return { x, y };
+      if (!drawn.some((c) => overlaps(c, spot))) return { x, y };
     }
+  return { x: 0, y: tops[tops.length - 1] };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampToGrid, isOneColumn, moveInOrder, newCardId, placeNew, readingOrder, restoreAt, settle } from "./dashboardGrid";
+import { MAX_CARD_ROWS, clampToGrid, isOneColumn, moveInOrder, newCardId, placeNew, readingOrder, resizeInGrid, restoreAt, settle } from "./dashboardGrid";
 
 type Box = { id: string; x: number; y: number; w: number; h: number };
 const box = (id: string, x: number, y: number, w = 1, h = 1): Box => ({ id, x, y, w, h });
@@ -22,6 +22,12 @@ describe("placeNew", () => {
   it("fills a gap a removal left", () => {
     expect(placeNew([box("a", 0, 0, 2, 2), box("c", 0, 2, 2, 2)], 2, 2, 4)).toEqual({ x: 2, y: 0 });
   });
+
+  it("finds a spot at once past an oversized card, under it as drawn", () => {
+    expect(placeNew([box("a", 0, 0, 4, 1e9)], 2, 2, 4)).toEqual({ x: 0, y: MAX_CARD_ROWS });
+    expect(placeNew([box("a", 0, 1e9, 4, 1)], 2, 2, 4)).toEqual({ x: 0, y: 0 });
+    expect(placeNew([box("a", 0, 0, 4, 1), box("b", 0, 1e9, 4, 1)], 2, 2, 4)).toEqual({ x: 0, y: 1 });
+  });
 });
 
 describe("clampToGrid", () => {
@@ -32,6 +38,22 @@ describe("clampToGrid", () => {
 
   it("rounds a place that came from a drag to whole cells", () => {
     expect(clampToGrid(box("a", 1.4, 2.6, 1.5, 0.6), 4)).toMatchObject({ x: 1, y: 3, w: 2, h: 1 });
+  });
+
+  it("caps a card's rows, however tall the file says it is", () => {
+    expect(clampToGrid(box("a", 0, 0, 1, 1e9), 4).h).toBe(MAX_CARD_ROWS);
+  });
+});
+
+describe("resizeInGrid", () => {
+  it("stops a card widened at the right edge there, where it stands", () => {
+    expect(resizeInGrid(box("a", 3, 0, 2, 1), 4)).toMatchObject({ x: 3, y: 0, w: 1, h: 1 });
+    expect(resizeInGrid(box("a", 2, 1, 3, 2), 4)).toMatchObject({ x: 2, y: 1, w: 2, h: 2 });
+  });
+
+  it("keeps a card at least one cell and its rows capped", () => {
+    expect(resizeInGrid(box("a", 1, 0, 0, 0), 4)).toMatchObject({ x: 1, w: 1, h: 1 });
+    expect(resizeInGrid(box("a", 0, 0, 1, 1e9), 4).h).toBe(MAX_CARD_ROWS);
   });
 });
 

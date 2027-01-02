@@ -21,7 +21,7 @@ import {
 import { ArrowDown, ArrowUp, FoldVertical, GripVertical, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
 import { cn } from "cn";
 import type { DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, GRID_ROW_PX, clampToGrid, isOneColumn, readingOrder } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, GRID_ROW_PX, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import type { Dict } from "@/i18n/en";
@@ -246,8 +246,10 @@ function CardBox({
     const dx = Math.round((e.clientX - s.px) / col);
     const dy = Math.round((e.clientY - s.py) / row);
     const b = s.box;
-    const moved = s.mode === "move" ? { ...b, x: b.x + dx, y: b.y + dy } : { ...b, w: b.w + dx, h: b.h + dy };
-    const { x, y, w, h } = clampToGrid({ id: card.id, ...moved }, GRID_COLUMNS);
+    const { x, y, w, h } =
+      s.mode === "move"
+        ? clampToGrid({ id: card.id, ...b, x: b.x + dx, y: b.y + dy }, GRID_COLUMNS)
+        : resizeInGrid({ id: card.id, ...b, w: b.w + dx, h: b.h + dy }, GRID_COLUMNS);
     return { x, y, w, h };
   };
   const dragHandlers = (mode: "move" | "resize") => ({
@@ -283,14 +285,17 @@ function CardBox({
     if (!d || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
     const [dx, dy] = d;
-    const moved = mode === "move" ? { ...box, x: box.x + dx, y: box.y + dy } : { ...box, w: box.w + dx, h: box.h + dy };
-    const { x, y, w, h } = clampToGrid({ id: card.id, ...moved }, GRID_COLUMNS);
+    const { x, y, w, h } =
+      mode === "move"
+        ? clampToGrid({ id: card.id, ...box, x: box.x + dx, y: box.y + dy }, GRID_COLUMNS)
+        : resizeInGrid({ id: card.id, ...box, w: box.w + dx, h: box.h + dy }, GRID_COLUMNS);
     actions.place(card.id, { x, y, w, h }, mode === "move" ? "card-move" : "card-resize");
     onSaid(mode === "move" ? "place" : "size");
   };
   const keys = "ArrowUp ArrowDown ArrowLeft ArrowRight";
   const heightBy = (dh: number, control: CardControl) => {
-    actions.place(card.id, { ...box, h: Math.max(1, box.h + dh) }, control);
+    const { x, y, w, h } = resizeInGrid({ id: card.id, ...box, h: box.h + dh }, GRID_COLUMNS);
+    actions.place(card.id, { x, y, w, h }, control);
     onSaid("height");
   };
   const moveBy = (step: -1 | 1, control: CardControl) => {
