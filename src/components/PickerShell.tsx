@@ -61,6 +61,7 @@ export function PickerShell({
   disabled,
   triggerless,
   anchor,
+  onCloseAutoFocus,
   className,
   children,
 }: {
@@ -92,6 +93,12 @@ export function PickerShell({
    * `onOpenChange(false)`. A phone ignores it (the bottom Sheet).
    */
   anchor?: HTMLElement;
+  /**
+   * Once the closed picker has let go of the focus (the Sheet's focus trap
+   * and the Popover's both hand it back here): prevent the event to put it
+   * somewhere else than the button that opened it.
+   */
+  onCloseAutoFocus?: (e: Event) => void;
   /** For the picker's content box. */
   className?: string;
   children: ReactNode;
@@ -143,6 +150,7 @@ export function PickerShell({
           data-shell="sheet"
           onFocusOutside={triggerless ? (e) => e.preventDefault() : undefined}
           onEscapeKeyDown={keepForQuestion}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
             "gap-2 pr-[calc(var(--safe-right)+1rem)] pb-[calc(var(--safe-bottom)+1.5rem)] pl-[calc(var(--safe-left)+1rem)]",
             className,
@@ -174,6 +182,7 @@ export function PickerShell({
         // button: that is not the person leaving the picker.
         onFocusOutside={triggerless ? (e) => e.preventDefault() : undefined}
         onEscapeKeyDown={keepForQuestion}
+        onCloseAutoFocus={onCloseAutoFocus}
         // Opened from a modal dialog, it stands outside it: the dialog's scroll
         // lock, which listens on the document, would keep its list from scrolling.
         onWheel={(e) => e.stopPropagation()}

@@ -170,6 +170,28 @@ describe("An Artifact's page", () => {
     writtenMatches("Lachish Letters", /^holds:\n {0,2}- ["']?Jeremiah 34:7["']?$/m);
   });
 
+  it("keeps Made's field open and focused when its phone Sheet closes", () => {
+    cy.viewport(390, 844);
+    open("Lachish Letters");
+    cy.get(fact("made", "add")).click();
+    cy.get(fact("made", "input")).should("have.focus").type("c. 590 BCE");
+    cy.get("[data-testid=date-picker-made-open]").click();
+    cy.get("[data-testid=date-picker-made]").should("have.attr", "data-shell", "sheet");
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get("[data-testid=date-picker-made]").should("not.exist");
+    cy.get(fact("made", "input")).should("have.focus").and("have.value", "c. 590 BCE");
+    // The Sheet's own close button, then a tap on the page beside the Sheet.
+    cy.get("[data-testid=date-picker-made-open]").click();
+    cy.get("[data-testid=date-picker-made] [data-slot=sheet-close]").click();
+    cy.get("[data-testid=date-picker-made]").should("not.exist");
+    cy.get(fact("made", "input")).should("have.focus");
+    cy.get("[data-testid=date-picker-made-open]").click();
+    cy.get("[data-testid=date-picker-made]").should("be.visible");
+    cy.get("[data-slot=sheet-overlay]").click("top");
+    cy.get("[data-testid=date-picker-made]").should("not.exist");
+    cy.get(fact("made", "input")).should("have.focus");
+  });
+
   it("writes what was typed when the focus leaves past the picker or Done", () => {
     open("Lachish Letters");
     cy.get(fact("made", "add")).click();

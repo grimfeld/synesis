@@ -208,7 +208,8 @@ function useFocusAfter() {
  * something that is not a field) is leaving too.
  *
  * `editor` goes on the editor's box, `onBlur` on the same box; the picker
- * reports through `pickerOpenChange`, and `reset` is called on opening.
+ * reports through `pickerOpenChange` and `pickerCloseAutoFocus`, and `reset`
+ * is called on opening.
  */
 function useLeave(leave: () => void, field: { current: HTMLElement | null }) {
   const editor = useRef<HTMLDivElement>(null);
@@ -237,11 +238,20 @@ function useLeave(leave: () => void, field: { current: HTMLElement | null }) {
         latest.current();
       });
     },
+    // Still open while closing: the phone Sheet's focus trap holds the focus
+    // until it has gone, and would pull back a focus moved any sooner.
     pickerOpenChange: (open: boolean) => {
-      pickerOpen.current = open;
-      // Closed with the focus inside it: back to the field, so the editor
-      // still holds it. A click outside then moves it on, and leaves.
-      if (!open && !inEditor()) field.current?.focus();
+      if (open) pickerOpen.current = true;
+    },
+    // The closed picker has let go of the focus. Dropped on the page (Escape,
+    // the Sheet's X, a tap beside it): back to the field, so the editor still
+    // holds it. Moved to another control by a click: that is leaving.
+    pickerCloseAutoFocus: (e: Event) => {
+      e.preventDefault();
+      pickerOpen.current = false;
+      const active = document.activeElement;
+      if (!active || active === document.body) field.current?.focus();
+      else if (!inEditor()) latest.current();
     },
   };
 }
@@ -365,6 +375,7 @@ function TextFact({
                   text={typed}
                   testId={`date-picker-${name}`}
                   onOpenChange={leaving.pickerOpenChange}
+                  onCloseAutoFocus={leaving.pickerCloseAutoFocus}
                   // Each pick is written at once, the field staying open for
                   // the next, as the Dates section's field does.
                   onPick={(text) => {
