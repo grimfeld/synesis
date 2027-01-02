@@ -303,6 +303,15 @@ describe("Map cards on a page", () => {
         closedAgain();
         // Closed by its button or Escape, it leaves no step behind for Back.
         cy.window().then((win) => expect((win.history.state ?? {}).synesisLayer).to.equal(undefined));
+        // Nor does a page opened from it: the enlarged Map goes with the Dashboard, its step with it.
+        cardEl("c3").find("[data-testid=map-card-enlarge]").click();
+        cy.window().then((win) => expect((win.history.state ?? {}).synesisLayer).to.be.a("string"));
+        mapSettledAt(`${enlarged} [data-testid=map]`);
+        cy.get(`${enlarged} [data-testid=map] [data-testid=map-pin] .map-pin`).click({ force: true });
+        cy.get(`${enlarged} [data-testid=map-pin-card-open]`).click();
+        cy.get(enlarged).should("not.exist");
+        cy.get("[data-testid=dashboard-page]").should("not.exist");
+        cy.window().should((win) => expect((win.history.state ?? {}).synesisLayer).to.equal(undefined));
       });
     });
   });

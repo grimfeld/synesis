@@ -2,7 +2,9 @@
 // an enlarged Map card). Opening it adds a step to the page's history, so
 // Back (the Android button or gesture, a browser's Back) takes that step away
 // and closes it instead of leaving the app; closing it any other way (its
-// button, Escape) takes the step back itself, so the history is as before.
+// button, Escape) takes the step back itself, so the history is as before,
+// and so does the layer going away while open (a page opened from it): no
+// step is left for Back to take to nothing.
 // Opened from the handler that opens it, not from an effect: StrictMode runs
 // effects twice, and each run would add a step.
 import { useCallback, useEffect, useRef } from "react";
@@ -43,6 +45,17 @@ export function useBackToClose(isOpen: boolean, setOpen: (open: boolean) => void
     window.addEventListener("popstate", onBack);
     return () => window.removeEventListener("popstate", onBack);
   }, [isOpen]);
+
+  // Gone while open: its step, still on top, goes with it. StrictMode's
+  // rehearsal of this cleanup runs before anything opened, with no step yet.
+  useEffect(
+    () => () => {
+      const id = step.current;
+      step.current = null;
+      if (id && (history.state as Record<string, unknown> | null)?.[KEY] === id) history.back();
+    },
+    [],
+  );
 
   return { open, close };
 }
