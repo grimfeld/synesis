@@ -20,6 +20,7 @@ function doc(id: string, type: DocType, at: [number, number] | null = type === "
     verse: null,
     lat: at ? at[0] : null,
     lon: at ? at[1] : null,
+    artifact_kind: null,
     first_verse: null,
     start: null,
     end: null,

@@ -419,7 +419,7 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   // A card's, as the main Map keeps them; the shared Tags' choices are the main Map's alone.
   const cardDated = cardData?.dated;
   const datedData = useMemo(
-    () => (isCard ? (cardDated ? { ...cardDated, rows: timelineRows(cardDated.rows), docTags: NO_DOC_TAGS } : null) : ownDated),
+    () => (isCard ? (cardDated ? { ...cardDated, docTags: NO_DOC_TAGS } : null) : ownDated),
     [isCard, cardDated, ownDated],
   );
   // Places the gazetteer could give a kind (PLAN §27.13), for the main Map's legend's offer.
