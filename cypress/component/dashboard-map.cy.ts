@@ -47,8 +47,14 @@ function openWithCards(title: string, cards: Card[]) {
 const cardEl = (id: string) => cy.get(`[data-testid=dashboard-card][data-card-id="${id}"]`);
 const cardMap = (id: string) => `[data-testid=dashboard-card][data-card-id="${id}"] [data-testid=map]`;
 
-/** The ids of the Places a card's map draws, a Cluster's included, once it is still. */
+/**
+ * The ids of the Places a card's map draws, a Cluster's included, once it is
+ * still. A card shows a picture until it is clicked (ticket #630): clicked, its
+ * map is live.
+ */
 function drawnIn(id: string) {
+  cardEl(id).find("[data-testid=map-card-wake]").click();
+  cardEl(id).find("[data-testid=map-card-map]").should("have.attr", "data-phase", "live");
   mapSettledAt(cardMap(id));
   return cy.get(cardMap(id)).then(($m) => {
     const ids = new Set<string>();

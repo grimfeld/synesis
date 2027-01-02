@@ -12,7 +12,7 @@
 // Character shows the Places Show on map draws for them (`characterSteps`),
 // as pins with no line; with a Period, only the ties that hold in it.
 import type { DatedProperty, DocSummary, EventLink, Journey, PlaceTie, RegionMember } from "./api";
-import { filterPlaces, NO_MAP_FILTERS, routePoints, type PlaceFacts } from "./map";
+import { filterPlaces, NO_MAP_FILTERS, restoreMapView, routePoints, type MapCamera, type PlaceFacts } from "./map";
 import { characterPlaceIds, characterSteps } from "./mapFollow";
 import { mapInPeriod } from "./mapPeriod";
 import { ordered, overlaps, spanOf, type Period } from "./period";
@@ -64,6 +64,15 @@ export function dashboardMapFiltersOf(choices: Record<string, unknown> | undefin
     journeys: strings(c.journeys),
     characters: strings(c.characters),
   };
+}
+
+/**
+ * The view set for a card in Edit (`choices.view`, centre as latitude then
+ * longitude, as the main Map keeps its own), or null: the card opens with
+ * everything it shows in view. Never one of its filters.
+ */
+export function dashboardMapViewOf(choices: Record<string, unknown> | undefined): MapCamera | null {
+  return restoreMapView(choices?.view);
 }
 
 /** Whether anything is chosen: a card with nothing chosen is not set up. */

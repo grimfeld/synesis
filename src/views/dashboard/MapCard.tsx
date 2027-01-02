@@ -6,15 +6,23 @@
 // main Map's code (`MapView` with `cardFilters`), in its map type and pin
 // colours. The card shows its chosen filters on a line of small chips above
 // the map, which fills the rest.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquareQuote } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { Crosshair, Expand, Hand, Maximize2, MessageSquareQuote, X } from "lucide-react";
 import { api, type DocSummary, type DocTag, type EventLink, type Journey, type PlaceFact, type PlaceTie } from "@/lib/api";
 import {
   anyChosen,
   dashboardMapFiltersOf,
+  dashboardMapViewOf,
   type DashboardMapFilters,
 } from "@/lib/dashboardMap";
-import { placeBooks, type PlaceFacts } from "@/lib/map";
+import { placeBooks, type MapCamera, type PlaceFacts } from "@/lib/map";
+import { canDrawMap, type MlMap } from "@/lib/maplibre";
+import { mapCardSlots } from "@/lib/mapCardSlots";
+import { stillPictureOf } from "@/lib/mapStill";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useBackToClose } from "@/hooks/useBackToClose";
+import { IconButton } from "@/components/IconButton";
 import { mapTagChoices } from "@/lib/mapPeriod";
 import { fieldToYear, formatPeriod, ordered, yearToField, type Period } from "@/lib/period";
 import type { PeriodFields, YearText } from "@/lib/usePeriodFields";
@@ -29,26 +37,431 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
 
-/** A card's filters, the same object while its `choices` say the same. */
+/** A card's filters, the same object while they say the same. */
 function useCardFilters(choices: Record<string, unknown>): DashboardMapFilters {
-  const key = JSON.stringify(choices ?? {});
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is what `choices` say.
-  return useMemo(() => dashboardMapFiltersOf(choices), [key]);
+  const filters = dashboardMapFiltersOf(choices);
+  const key = JSON.stringify(filters);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is what the filters say.
+  return useMemo(() => filters, [key]);
+}
+
+/** A card's set view, the same object while it says the same. */
+function useCardView(choices: Record<string, unknown>): MapCamera | null {
+  const view = dashboardMapViewOf(choices);
+  const key = JSON.stringify(view);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is what the view says.
+  return useMemo(() => view, [key]);
 }
 
 /** Whether a Map card is set up: something is chosen. */
 export const mapCardIsSetUp = (choices: Record<string, unknown> | undefined) => anyChosen(dashboardMapFiltersOf(choices));
 
-/** A Map card that is set up: its chosen filters, then the map. */
-export function MapCardView({ card }: CardViewProps) {
+/** A view as a card keeps it: rounded, so saving the same view writes the same file. */
+const viewOfMap = (m: MlMap): MapCamera => {
+  const c = m.getCenter();
+  const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+  return { center: [round(c.lat, 5), round(c.lng, 5)], zoom: round(m.getZoom(), 3) };
+};
+
+/**
+ * A Map card that is set up: its chosen filters, then the map. In Edit, a
+ * line to keep the view the map shows as the one it opens on, or to go back
+ * to everything it shows. Enlarge fills the screen with the same map.
+ */
+export function MapCardView({ card, editing = false, onChoices }: CardViewProps) {
+  const t = useT();
   const filters = useCardFilters(card.choices);
+  const view = useCardView(card.choices);
+  const id = useId();
+  const [live, setLive] = useState<MlMap | null>(null);
+  const [enlarged, setEnlarged] = useState(false);
+  const enlarge = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const mapBox = useRef<HTMLDivElement>(null);
+  const layer = useBackToClose(enlarged, setEnlarged);
+  // Closing the enlarged Map, however it closes, gives the focus back to Enlarge.
+  const wasEnlarged = useRef(false);
+  useEffect(() => {
+    if (enlarged) wasEnlarged.current = true;
+    else if (wasEnlarged.current) {
+      wasEnlarged.current = false;
+      enlarge.current?.focus({ preventScroll: true });
+    }
+  }, [enlarged]);
+  // Show everything takes itself away: the focus goes to Keep this view, else the map's button.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || view) return;
+    refocus.current = false;
+    (keepButton.current ?? mapBox.current?.querySelector<HTMLElement>("[data-testid=map-card-wake]"))?.focus();
+  });
+
   return (
     <div data-testid="map-card" className="-m-3 flex h-[calc(100%+1.5rem)] min-w-0 flex-col">
       <ChosenLine filters={filters} />
-      <div className="relative min-h-0 min-w-0 flex-1">
-        <MapView cardFilters={filters} />
+      {editing && onChoices && (
+        <div data-testid="map-card-view" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
+          {live ? (
+            <Button
+              ref={keepButton}
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-auto min-h-7 whitespace-normal"
+              data-testid="map-card-keep-view"
+              onClick={() => onChoices({ ...card.choices, view: viewOfMap(live) })}
+            >
+              <Crosshair />
+              <span className="min-w-0">{t.dashboard.map_keep_view}</span>
+            </Button>
+          ) : (
+            <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t.dashboard.map_view_hint}</p>
+          )}
+          {view && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-auto min-h-7 whitespace-normal"
+              data-testid="map-card-fit-all"
+              onClick={() => {
+                const rest = { ...card.choices };
+                delete rest.view;
+                refocus.current = true;
+                onChoices(rest);
+              }}
+            >
+              <Maximize2 />
+              <span className="min-w-0">{t.dashboard.map_fit_all}</span>
+            </Button>
+          )}
+        </div>
+      )}
+      {/* Isolated: the buttons over the map stack only within the card, under dialogs and sheets. */}
+      <div ref={mapBox} className="relative isolate min-h-0 min-w-0 flex-1">
+        <MapCardMap id={id} filters={filters} view={view} paused={enlarged} onLive={setLive} />
+        <IconButton
+          ref={enlarge}
+          label={t.dashboard.map_enlarge}
+          variant="outline"
+          className="absolute top-2 right-2 z-[1001] bg-background/90 shadow-sm"
+          data-testid="map-card-enlarge"
+          onClick={layer.open}
+        >
+          <Expand />
+        </IconButton>
       </div>
+      {enlarged && (
+        <EnlargedMap title={card.title || t.dashboard.kinds.map} filters={filters} view={view} onClose={layer.close} />
+      )}
     </div>
+  );
+}
+
+/** Whether `el` is at least partly on screen, inside whatever scrolls it. */
+function useInView(el: React.RefObject<HTMLElement | null>) {
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting));
+    io.observe(node);
+    return () => io.disconnect();
+  }, [el]);
+  return inView;
+}
+
+/**
+ * The card's map, drawn only once the card comes into view, and then as a
+ * still picture until it is tapped or clicked (`mapCardSlots`): a browser keeps
+ * only a few live WebGL maps and blanks the oldest. Until its picture is taken
+ * the card shows the map drawing, or says it is about to; a button over it all
+ * says that a tap (a click) makes it move, and lets the page scroll over it on
+ * a phone. Tapped, the map moves, zooms and opens what is on it, from its set
+ * view; it goes back to its picture when another card is tapped or it leaves
+ * the view, so it opens on its set view again.
+ */
+function MapCardMap({
+  id,
+  filters,
+  view,
+  paused,
+  onLive,
+}: {
+  id: string;
+  filters: DashboardMapFilters;
+  view: MapCamera | null;
+  /** Enlarged: the card's own map rests meanwhile. */
+  paused: boolean;
+  onLive: (m: MlMap | null) => void;
+}) {
+  const t = useT();
+  const s = useStore();
+  const phone = useIsMobile();
+  const drawable = useMemo(() => canDrawMap(), []);
+  const phase = useSyncExternalStore(mapCardSlots.subscribe, () => mapCardSlots.phaseOf(id));
+  const box = useRef<HTMLDivElement>(null);
+  const wakeButton = useRef<HTMLButtonElement>(null);
+  const inView = useInView(box);
+  // A new Skin or theme paints the map anew: the picture is drawn again.
+  const [skin, setSkin] = useState(0);
+  useEffect(() => {
+    const on = () => setSkin((n) => n + 1);
+    window.addEventListener("skin:applied", on);
+    return () => window.removeEventListener("skin:applied", on);
+  }, []);
+  // What a Map card can show changes with the pages of Places, Journeys,
+  // Characters and Events, not with a Note typed in.
+  const drawnFrom = useMemo(
+    () =>
+      s.docs
+        .filter((d) => DRAWN_FROM.has(d.type))
+        .map((d) => `${d.id}@${d.mtime}`)
+        .join(" "),
+    [s.docs],
+  );
+  // The picture stands for these filters and this view, in this map type and
+  // Skin, from these pages.
+  const pictureKey = JSON.stringify([filters, view, s.mapType, skin, drawnFrom]);
+  const [picture, setPicture] = useState<{ key: string; html: string } | null>(null);
+  const fresh = picture?.key === pictureKey ? picture.html : null;
+  const [map, setMap] = useState<MlMap | null>(null);
+
+  useEffect(() => {
+    if (drawable && inView && !fresh && !paused) mapCardSlots.want(id);
+  }, [drawable, inView, fresh, paused, id]);
+  useEffect(() => {
+    if (!inView || paused) mapCardSlots.sleep(id);
+  }, [inView, paused, id]);
+  useEffect(() => () => mapCardSlots.leave(id), [id]);
+
+  // Drawing: the picture is taken once the map is drawn and still.
+  useEffect(() => {
+    if (!map || phase !== "draw") return;
+    return whenDrawn(map, (html) => {
+      setPicture({ key: pictureKey, html });
+      mapCardSlots.drawn(id);
+    });
+  }, [map, phase, pictureKey, id]);
+
+  const isLive = phase === "live";
+  useEffect(() => onLive(isLive ? map : null), [isLive, map, onLive]);
+
+  // Woken from the keyboard, the focus goes to the map; a map put back to its
+  // picture while it held the focus hands it to the button that wakes it.
+  const focusMap = useRef(false);
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (isLive && map && focusMap.current) {
+      focusMap.current = false;
+      map.getCanvas().focus({ preventScroll: true });
+    }
+  }, [isLive, map]);
+  useEffect(() => {
+    if (isLive || !hadFocus.current) return;
+    hadFocus.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) wakeButton.current?.focus({ preventScroll: true });
+  }, [isLive]);
+
+  const mounted = !drawable || phase === "draw" || phase === "live";
+  return (
+    <div ref={box} data-testid="map-card-map" data-phase={mounted ? phase : fresh ? "still" : "wait"} className="absolute inset-0">
+      {mounted ? (
+        <LiveMap filters={filters} view={view} onMap={setMap} onLeave={(focused) => (hadFocus.current ||= focused)} />
+      ) : fresh ? (
+        <div data-testid="map-card-still" className="relative isolate size-full overflow-hidden" dangerouslySetInnerHTML={{ __html: fresh }} />
+      ) : (
+        <div data-testid="map-card-waiting" className="flex size-full min-w-0 items-center justify-center bg-muted p-3 text-center text-xs text-muted-foreground">
+          <p className="min-w-0">{t.dashboard.map_drawing}</p>
+        </div>
+      )}
+      {drawable && !isLive && (
+        <button
+          ref={wakeButton}
+          type="button"
+          data-testid="map-card-wake"
+          className="absolute inset-0 z-[1000] flex min-w-0 cursor-pointer items-end justify-center p-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+          onClick={(e) => {
+            // Enter or Space: the focus follows to the map.
+            focusMap.current = e.detail === 0;
+            mapCardSlots.wake(id);
+          }}
+        >
+          <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full border bg-background/90 px-3 py-1 text-xs text-foreground shadow-sm">
+            <Hand className="size-3.5 shrink-0" />
+            <span className="min-w-0">{phone ? t.dashboard.map_tap_to_move : t.dashboard.map_click_to_move}</span>
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The kinds of page a Map card's picture is drawn from. */
+const DRAWN_FROM = new Set<string>(["place", "journey", "character", "event"]);
+
+/** The map itself; says, as it goes, whether it held the focus. */
+function LiveMap({
+  filters,
+  view,
+  onMap,
+  onLeave,
+}: {
+  filters: DashboardMapFilters;
+  view: MapCamera | null;
+  onMap: (m: MlMap | null) => void;
+  onLeave: (focused: boolean) => void;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const onLeaveNow = useRef(onLeave);
+  onLeaveNow.current = onLeave;
+  useLayoutEffect(() => {
+    const node = el.current;
+    return () => onLeaveNow.current(!!node && node.contains(document.activeElement));
+  }, []);
+  return (
+    <div ref={el} className="size-full">
+      <MapView cardFilters={filters} cardView={view} onMap={onMap} />
+    </div>
+  );
+}
+
+/**
+ * How long a card waits for its relief before taking its picture without it:
+ * CI draws in software, where the relief takes up to half a minute (#497).
+ */
+const RELIEF_WAIT_MS = 45000;
+/** How long nothing new must have come into the map before its picture is taken. */
+const QUIET_MS = 300;
+
+/**
+ * Take the picture of the card's map `m` once it is drawn and still: its pins
+ * stand for what it shows (`data-card-drawn`), every tile is in, its relief
+ * too, nothing moves, and its pins are grouped for the zoom it rests at. Read
+ * in MapLibre's `idle`, right after a frame is drawn, while the canvas still
+ * holds it.
+ */
+function whenDrawn(m: MlMap, taken: (html: string) => void): () => void {
+  const host = m.getContainer();
+  const started = Date.now();
+  let done = false;
+  const check = () => {
+    const d = host.dataset;
+    if (done || d.cardDrawn !== "true" || d.ready !== "true" || d.moving || d.clusteredAt !== d.zoom) return;
+    if (d.relief !== "true" && Date.now() - started < RELIEF_WAIT_MS) return;
+    // A tile that just came in may still be drawn from its neighbours' edges: look again once nothing has come for a moment.
+    const quiet = Date.now() - lastData;
+    if (quiet < QUIET_MS) {
+      clearTimeout(again);
+      again = setTimeout(() => m.triggerRepaint(), QUIET_MS - quiet + 10);
+      return;
+    }
+    let url: string;
+    try {
+      url = m.getCanvas().toDataURL("image/png");
+    } catch {
+      return;
+    }
+    done = true;
+    taken(stillPictureOf(host, url));
+  };
+  let lastData = Date.now();
+  let again: ReturnType<typeof setTimeout> | undefined;
+  const onData = () => (lastData = Date.now());
+  m.on("data", onData);
+  m.on("idle", check);
+  // What the check waits for is written on the host between frames: draw once more to look again.
+  const watch = new MutationObserver(() => m.triggerRepaint());
+  watch.observe(host, { attributes: true, attributeFilter: ["data-card-drawn", "data-ready", "data-relief", "data-clustered-at", "data-moving"] });
+  const late = setTimeout(() => m.triggerRepaint(), RELIEF_WAIT_MS + 100);
+  m.triggerRepaint();
+  return () => {
+    m.off("idle", check);
+    m.off("data", onData);
+    watch.disconnect();
+    clearTimeout(late);
+    clearTimeout(again);
+  };
+}
+
+/**
+ * The card's Map over the whole screen, with the same filters and from the
+ * same view, closed with its button, Escape or Back (`useBackToClose`). The
+ * page under it stays where it was.
+ */
+function EnlargedMap({
+  title,
+  filters,
+  view,
+  onClose,
+}: {
+  title: string;
+  filters: DashboardMapFilters;
+  view: MapCamera | null;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const root = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const onCloseNow = useRef(onClose);
+  onCloseNow.current = onClose;
+  // Modal: the rest of the page can be neither reached nor read meanwhile.
+  useEffect(() => {
+    const layer = root.current;
+    if (!layer) return;
+    const others = [...document.body.children].filter((el) => el !== layer && !el.hasAttribute("inert"));
+    for (const el of others) el.setAttribute("inert", "");
+    close.current?.focus();
+    return () => {
+      for (const el of others) el.removeAttribute("inert");
+    };
+  }, []);
+  // Escape closes it, unless the Map wants it to close a Place's card or a
+  // list. Heard first, so a layer left open under it (the Enlarge tooltip)
+  // never takes it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (root.current?.querySelector("[data-testid=map-pin-card], [data-testid=map-cluster-list]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onCloseNow.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+  return createPortal(
+    <div
+      ref={root}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="map-card-enlarged-title"
+      data-testid="map-card-enlarged"
+      className="fixed inset-0 z-50 flex min-w-0 flex-col bg-background pt-[var(--safe-top)] pr-[var(--safe-right)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] text-foreground"
+    >
+      <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-3 py-1">
+        <h2 id="map-card-enlarged-title" className="min-w-0 flex-1 truncate text-sm font-medium">
+          {title}
+        </h2>
+        <Button
+          ref={close}
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-auto min-h-8 shrink-0 whitespace-normal"
+          data-testid="map-card-enlarged-close"
+          onClick={() => onCloseNow.current()}
+        >
+          <X />
+          {t.dashboard.map_enlarged_close}
+        </Button>
+      </header>
+      <div className="relative min-h-0 min-w-0 flex-1">
+        <MapView cardFilters={filters} cardView={view} />
+      </div>
+    </div>,
+    document.body,
   );
 }
 
