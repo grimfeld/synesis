@@ -197,7 +197,7 @@ export function MadeFromSection({
                     <span className="min-w-0 text-xs break-words text-muted-foreground">{hint(r.problem)}</span>
                   </span>
                 ) : (
-                  <button type="button" onClick={s.openDocOnClick(r.doc.id)} title={r.doc.path} className={CHIP}>
+                  <button type="button" {...s.openDocClicks(r.doc.id)} title={r.doc.path} className={CHIP}>
                     <TypeDot type={r.doc.type} />
                     <span className="min-w-0 break-words">{name}</span>
                   </button>
@@ -288,7 +288,7 @@ export function MadeFromItSection({ doc }: { doc: DocumentPayload }) {
                 type="button"
                 data-testid="descent-made-from-it-row"
                 data-id={d.id}
-                onClick={s.openDocOnClick(d.id)}
+                {...s.openDocClicks(d.id)}
                 title={d.path}
                 className={CHIP}
               >

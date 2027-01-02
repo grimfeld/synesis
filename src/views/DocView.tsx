@@ -360,7 +360,7 @@ export function DocView({ id }: { id: string }) {
             <IconButton
               label={t.local_graph}
               data-testid="open-local-graph"
-              onClick={s.openViewOnClick({ kind: "graph", focus: id })}
+              {...s.openViewClicks({ kind: "graph", focus: id })}
             >
               <Waypoints />
             </IconButton>
@@ -372,7 +372,7 @@ export function DocView({ id }: { id: string }) {
               data-testid="doc-places-map"
               aria-disabled={!placesOf}
               className={cn(!placesOf && "opacity-50")}
-              onClick={placesMap ? s.openViewOnClick(placesMap) : undefined}
+              {...(placesMap ? s.openViewClicks(placesMap) : {})}
             >
               <MapPin />
             </IconButton>

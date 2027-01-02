@@ -195,6 +195,70 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Document card (spec #615): a page with a long title, Properties and
+      // text, and one deleted since, named; at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Document card inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const page = "Paul's defence before Agrippa and Festus at Caesarea, in his own words";
+          cy.bridge<{ summary: { id: string } }>("create_document", {
+            docType: "note",
+            title: page,
+            fields: { date: "AD 58", place: "[[Caesarea]]", characters: ["[[Paul]]", `[[Paul|${page}]]`, `[[${page}]]`] },
+            body: "King Agrippa, I count myself fortunate to make my defence before you today (Acts 26:2).\n",
+          }).then(({ summary: shown }) =>
+            cy
+              .bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title: "Caesarea", fields: {} })
+              .then(({ summary }) => {
+                const card = (id: string, y: number, choices: Record<string, string>) => ({ id, kind: "document", title: "", x: 0, y, w: 4, h: 3, choices });
+                cy.task("file:write", {
+                  path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+                  text: JSON.stringify({
+                    page: summary.id,
+                    cards: [card("shown", 0, { page: shown.id, title: page }), card("gone", 3, { page: "deleted-page", title: page })],
+                  }),
+                });
+              }),
+          );
+          cy.openApp();
+          cy.openDoc("Caesarea");
+          cy.get("[data-testid=document-card] .cm-content").should("contain", "King Agrippa");
+          cy.get("[data-testid=document-card-missing]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
+      // A Dashboard's cards in Edit (spec #615): one column, each card with a
+      // long title, its buttons to move and resize it, Set up and Remove, at
+      // 390px and on the narrowest phone, 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Dashboard's cards in Edit inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const title = "Paul's journeys, from Antioch to Rome";
+          const card = (id: string, x: number, y: number, cardTitle: string) => ({ id, kind: "document", title: cardTitle, x, y, w: 2, h: 2, choices: {} });
+          cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary }) =>
+            cy.task("file:write", {
+              path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+              text: JSON.stringify({
+                page: summary.id,
+                cards: [
+                  card("a", 0, 0, "The congregations Paul wrote to, in the order of his letters"),
+                  card("b", 2, 0, ""),
+                ],
+              }),
+            }),
+          );
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+          expectNoOverflow();
+          cy.get("[data-testid=dashboard-edit]").click();
+          cy.get("[data-testid=card-arrange]").should("have.length", 2).first().should("be.visible");
+          cy.get("[data-testid=dashboard-add-card]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Dashboards list (spec #614): long titles, and with none, the
       // sentence saying so and New Dashboard, at 390px and 320px.
       for (const width of [390, 320]) {
@@ -933,6 +997,31 @@ describe("Locale layout", () => {
             expect($el[0].scrollWidth, "text inside its box").to.be.lte($el[0].clientWidth + 1);
           },
         );
+        expectNoOverflow();
+      });
+
+      // "Alive then" with a Born that is a range (#659): "peut-être,
+      // jusqu’à 20 ans" beside a long name wraps inside the sheet.
+      it("keeps a perhaps-alive entry of the picked Event's card inside the sheet on a phone", () => {
+        const name = "Baruch the Scribe, Son of Neriah, Who Wrote at the Mouth of Jeremiah";
+        cy.bridge("create_document", { docType: "character", title: name, fields: { born: "4640–4610 BCE", died: "4560 BCE" } });
+        cy.bridge("create_document", { docType: "event", title: "Cy Scroll begun", fields: { start: "4620 BCE" } });
+        cy.openApp();
+        cy.get("[data-sidebar=trigger]").first().click();
+        cy.get("[data-testid=nav-timeline]").click();
+        cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+        cy.docByTitle("Cy Scroll begun").then((ev) => {
+          cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${ev.id}]`).click({ force: true });
+          cy.get(eventSheet).should("have.attr", "data-event", ev.id);
+        });
+        cy.get("[data-testid=tl-event-alive-item]").should("have.length", 1).and("have.attr", "data-perhaps", "true");
+        cy.get("[data-testid=tl-event-alive], [data-testid=tl-event-alive-item]").each(($el) => {
+          const r = $el[0].getBoundingClientRect();
+          const box = $el[0].closest("[data-testid=tl-pick-sheet]")!.getBoundingClientRect();
+          expect(r.right, "inside the sheet").to.be.lte(box.right);
+          expect(r.left, "inside the sheet").to.be.gte(box.left);
+          expect($el[0].scrollWidth, "text inside its box").to.be.lte($el[0].clientWidth + 1);
+        });
         expectNoOverflow();
       });
 

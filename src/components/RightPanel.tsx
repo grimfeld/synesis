@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2, X } from "lucide-react";
+import { ChevronRight, LayoutDashboard, Link2, Trash2, X } from "lucide-react";
 import { cn } from "cn";
 import {
   api,
   fmString,
-  linkTarget,
+  propertyLinks,
   type Backlink,
   type BacklinkKind,
   type Candidate,
@@ -49,6 +49,7 @@ import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { placeOnBoard } from "@/lib/activeBoard";
 import { IconButton } from "@/components/IconButton";
+import { OpenLink } from "@/components/OpenLink";
 import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
 import { pickedPlace, placeRow } from "@/lib/map";
 import { toast } from "sonner";
@@ -81,6 +82,7 @@ import { CalendarPicker } from "./CalendarPicker";
 import { DatePicker } from "./DatePicker";
 import { PropertyMenu } from "./PropertyMenu";
 import { SourcePropertyRow } from "./SourceProperty";
+import { StackedLabels, propertyLayout, usePropertyLayout } from "./propertyLayout";
 import { propertyRemovable, sourcePropertyPlace } from "@/lib/sourcePicker";
 import { FieldError, PanelTitle } from "./Field";
 import { SourcesRow } from "./CompositionSources";
@@ -421,11 +423,17 @@ export function Properties({
   onAddDate,
   hints,
   locked = false,
+  columnsBy = "window",
 }: {
   doc: DocumentPayload;
   fm: string;
   onFmChange: (fm: string) => void;
   inline?: boolean;
+  /**
+   * Inline, what decides two columns: the window's width, or that of the
+   * nearest `@container` (a Dashboard card, however narrow, in a wide window).
+   */
+  columnsBy?: "window" | "container";
   /** Reading mode: every value shown, none editable (PLAN §23.5). */
   locked?: boolean;
   /**
@@ -472,6 +480,8 @@ export function Properties({
   const check = checkNewProperty(adding, s.schema.types);
   const newName = nameTyped(check);
   const knownType = check.ok ? check.known : undefined;
+  const stacked = inline === true && columnsBy === "container";
+  const layout = propertyLayout(stacked);
   // Not a component defined inline: that would remount every input on each render.
   // A disabled fieldset turns off every control inside it — inputs, selects,
   // the type menus — so no widget needs to learn about the lock one by one.
@@ -480,10 +490,14 @@ export function Properties({
       disabled={locked}
       data-testid="properties"
       data-locked={locked || undefined}
-      className={inline ? "grid min-w-0 gap-1.5 sm:grid-cols-2" : "min-w-0 space-y-1.5"}
+      className={
+        inline
+          ? cn("grid min-w-0 gap-1.5", columnsBy === "window" ? "sm:grid-cols-2" : "@lg:grid-cols-2")
+          : "min-w-0 space-y-1.5"
+      }
     >
-      <div className="flex items-center gap-2 text-sm">
-        <span className="w-24 shrink-0 truncate text-xs text-muted-foreground">
+      <div className={cn(layout.row, "text-sm")}>
+        <span className={cn(layout.label, "shrink-0 truncate text-xs text-muted-foreground")}>
           {t.type}
         </span>
         {isScripture ? (
@@ -606,7 +620,8 @@ export function Properties({
       )}
     </fieldset>
   );
-  return inline ? body : <Section title={t.properties}>{body}</Section>;
+  if (!inline) return <Section title={t.properties}>{body}</Section>;
+  return stacked ? <StackedLabels.Provider value>{body}</StackedLabels.Provider> : body;
 }
 
 /** The hint an empty Property field shows, by its type. */
@@ -648,8 +663,8 @@ function PropertyRow({
   /** A line under the row, indented past the label. */
   hint?: string;
 }) {
-  const s = useStore();
   const t = useT();
+  const layout = usePropertyLayout();
   const sourcePlace = sourcePropertyPlace(docType, name);
   // A Clipping's Source stays: no "Remove property", no Remove (spec #326).
   const removable = propertyRemovable(docType, name);
@@ -662,10 +677,7 @@ function PropertyRow({
   const tracksTyped = propType === "date" || propType === "calendar";
   const [typed, setTyped] = useState(shown);
   useEffect(() => setTyped(shown), [shown]);
-  const link =
-    propType === "link" || /^\[\[.*\]\]$/.test(shown.trim())
-      ? linkTarget(shown)
-      : null;
+  const links = propertyLinks(value, propType === "link");
   /** A picker's pick: the field shows it and it is written at once. */
   const pickText = (text: string) => {
     setTyped(text);
@@ -726,7 +738,7 @@ function PropertyRow({
   // name, so what to search the vault for is always a hover away.
   const label = (
     <span
-      className="w-24 shrink-0 truncate text-xs text-muted-foreground"
+      className={cn(layout.label, "shrink-0 truncate text-xs text-muted-foreground")}
       title={`${name} · ${t.property_types[propType]}`}
     >
       {propertyLabel(name, t)}
@@ -737,6 +749,7 @@ function PropertyRow({
       name={name}
       propType={propType}
       onRemove={removable ? () => onFmChange(removeField(fm, name)) : undefined}
+      className={layout.label}
     >
       {label}
     </PropertyMenu>
@@ -749,7 +762,7 @@ function PropertyRow({
       data-testid={`property-${name}`}
       data-prop-type={propType}
     >
-      <div className="flex items-center gap-2 text-sm">
+      <div className={cn(layout.row, "text-sm")}>
         {menu}
         {inputType === "checkbox" ? (
           <input
@@ -790,29 +803,29 @@ function PropertyRow({
             onPick={pickText}
           />
         )}
-        {link && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="shrink-0 text-link"
-            onClick={s.openLinkOnClick(link)}
-            title={link}
-            aria-label={t.open}
-          >
-            <ExternalLink />
-          </Button>
-        )}
+        {links.length === 1 && <OpenLink target={links[0].target} testId={`property-${name}-open`} />}
       </div>
+      {locked && links.length > 1 && (
+        // Several pages, in a field that can't be used: each by its name.
+        <div className={cn(layout.pastLabel, "flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs")}>
+          {links.map((l) => (
+            <OpenLink key={l.target} target={l.target} testId={`property-${name}-open`}>
+              {l.shown}
+            </OpenLink>
+          ))}
+        </div>
+      )}
       {propType === "date" && (
-        // Indented past the label (w-24 + gap-2), under the value it reads.
+        // Indented past the label (w-24 + gap-2), under the value it reads;
+        // not indented where the label is above the value.
         <DatePreview
           text={typed}
           testId={`date-preview-${name}`}
-          className="pl-26"
+          className={layout.pastLabel}
         />
       )}
       {hint && (
-        <p data-testid={`property-hint-${name}`} className="pl-26 text-xs break-words text-muted-foreground">
+        <p data-testid={`property-hint-${name}`} className={cn(layout.pastLabel, "text-xs break-words text-muted-foreground")}>
           {hint}
         </p>
       )}
@@ -855,7 +868,7 @@ function BacklinkItem({ b }: { b: Backlink }) {
       <button
         type="button"
         className="w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-        onClick={s.openDocOnClick(b.doc.id)}
+        {...s.openDocClicks(b.doc.id)}
       >
         <div className="flex items-center gap-2 text-sm">
           <TypeDot type={b.doc.type} />
@@ -907,7 +920,7 @@ function BacklinkGroupItem({ g }: { g: BacklinkGroup }) {
         <button
           type="button"
           className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-          onClick={s.openDocOnClick(g.first.doc.id)}
+          {...s.openDocClicks(g.first.doc.id)}
         >
           <div className="flex items-center gap-2 text-sm">
             <TypeDot type={g.first.doc.type} />
@@ -1124,7 +1137,7 @@ function UnlinkedGroupItem({
         <button
           type="button"
           className="min-w-0 flex-1 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-          onClick={s.openDocOnClick(g.first.doc.id)}
+          {...s.openDocClicks(g.first.doc.id)}
         >
           <div className="flex items-center gap-2 text-sm">
             <TypeDot type={g.first.doc.type} />
@@ -1173,7 +1186,7 @@ function UnlinkedGroupItem({
                 <button
                   type="button"
                   className="min-w-0 flex-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent"
-                  onClick={s.openDocOnClick(
+                  {...s.openDocClicks(
                     m.doc.id,
                     section.length ? section : undefined,
                   )}
@@ -1971,7 +1984,7 @@ function CandidateRow({
           drag.props.draggable && "cursor-grab active:cursor-grabbing",
           drag.dragging && "opacity-40",
         )}
-        onClick={s.openDocOnClick(c.doc.id)}
+        {...s.openDocClicks(c.doc.id)}
         {...drag.props}
       >
         <div className="flex items-center gap-2 text-sm">
@@ -2223,7 +2236,7 @@ export function SourceTrail({
                 <button
                   type="button"
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-accent"
-                  onClick={s.openDocOnClick(e.doc.id)}
+                  {...s.openDocClicks(e.doc.id)}
                 >
                   <span className="w-14 shrink-0 truncate text-xs text-muted-foreground tabular-nums">
                     {e.locator ?? "—"}

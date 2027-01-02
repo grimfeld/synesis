@@ -1809,6 +1809,22 @@ export function linkTarget(v: unknown): string | null {
   return m ? m[1].trim() : s || null;
 }
 
+/**
+ * The links a Property's value holds, in order, each once: `target` is what it
+ * names and `shown` the words it shows. Only an item that is one whole link
+ * counts, or any item when the Property's type is link.
+ */
+export function propertyLinks(value: unknown, isLink: boolean): { target: string; shown: string }[] {
+  const links = new Map<string, string>();
+  for (const item of Array.isArray(value) ? value : [value]) {
+    const text = fmString(item).trim();
+    const whole = /^\[\[[^\]|]+(?:\|([^\]]*))?\]\]$/.exec(text);
+    const target = whole || isLink ? linkTarget(text) : null;
+    if (target && !links.has(target)) links.set(target, whole?.[1]?.trim() || target);
+  }
+  return [...links].map(([target, shown]) => ({ target, shown }));
+}
+
 export interface NameEntry {
   name: string;
   id: string;

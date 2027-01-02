@@ -6,8 +6,8 @@
 // Remove. Which documents get it, what a value reads as, and what can be
 // removed are pure (`sourcePropertyPlace`, `readSourceProperty`,
 // `propertyRemovable`).
-import { useMemo, useRef, type MouseEvent, type ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { useMemo, useRef, type ReactNode } from "react";
+import { cn } from "cn";
 import type { DocSummary, PropertyType } from "@/lib/api";
 import { sourceLink } from "@/lib/docPicker";
 import { setField } from "@/lib/frontmatter";
@@ -16,7 +16,9 @@ import { useStore } from "@/lib/store";
 import { useNames } from "@/lib/useNames";
 import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { OpenLink } from "./OpenLink";
 import { SourcePicker, createSource, type SourcePickerHandle } from "./SourcePicker";
+import { usePropertyLayout } from "./propertyLayout";
 
 /**
  * The Properties panel's row for a `source` Property that a place chooses
@@ -101,32 +103,16 @@ function SourceProperty({
   const target = read.state === "empty" ? null : read.target;
   const chosen = read.state === "source" ? read.doc : null;
   const picker = useRef<SourcePickerHandle>(null);
+  const layout = usePropertyLayout();
   const write = (d: DocSummary) => {
     // A Source created this instant is not in the store's list yet.
     const docs = s.docs.some((x) => x.id === d.id) ? s.docs : [...s.docs, d];
     onFmChange(setField(fm, name, sourceLink(d, docs)));
   };
-  const open = target && (
-    // A link, not a <button>: Reading mode disables every control of the
-    // Properties fieldset, and the Source must still open.
-    <a
-      href="#"
-      role="button"
-      data-testid={`property-${name}-open`}
-      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-link hover:bg-accent [&_svg]:size-3.5"
-      onClick={(e: MouseEvent<HTMLAnchorElement>) => {
-        e.preventDefault();
-        s.openLinkOnClick(target)(e);
-      }}
-      title={target}
-      aria-label={t.open}
-    >
-      <ExternalLink />
-    </a>
-  );
+  const open = target && <OpenLink target={target} testId={`property-${name}-open`} />;
   return (
     <div className="min-w-0 space-y-1">
-      <div className="flex min-w-0 items-center gap-2 text-sm">
+      <div className={cn(layout.row, "min-w-0 text-sm")}>
         {label}
         {locked ? (
           <span data-testid={`property-${name}-value`} className="min-w-0 flex-1 break-words text-xs">
