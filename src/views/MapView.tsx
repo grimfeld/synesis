@@ -207,6 +207,8 @@ export interface MapCardMode {
   onMap?: (m: MlMap | null) => void;
   /** The map could not be made: the card gives its turn to draw to the next (`mapCardSlots`). */
   onCannotDraw?: () => void;
+  /** A Place's card or a Cluster's list opened (true) or closed (false) on the map: the card keeps its buttons off it. */
+  onLayer?: (open: boolean) => void;
 }
 
 const NO_DOC_TAGS: DocTag[] = [];
@@ -1471,6 +1473,13 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
     [grouped, listOf?.events, marks],
   );
   const listed = grouped && (!listOf?.events || listedEvents.length > 0) ? grouped : undefined;
+  // A Place's card or a Cluster's list is drawn over the map: a Map card hears it, and again once it goes.
+  const layerOpen = ready && !!map.current && ((!!card && !!cardAt) || (!!listed && !!listOf));
+  useEffect(() => {
+    if (!layerOpen) return;
+    cardModeNow.current?.onLayer?.(true);
+    return () => cardModeNow.current?.onLayer?.(false);
+  }, [layerOpen]);
   useEffect(() => {
     if (listOf && !listed) setListOf(null);
   }, [listOf, listed]);

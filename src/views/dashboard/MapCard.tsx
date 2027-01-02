@@ -9,7 +9,7 @@
 // chosen filters on a line of small chips above the map, which fills the
 // rest, and says over the map when nothing matches or a Person has no Place
 // that can be drawn, whether the map is live or its still picture.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Crosshair, Expand, Hand, Maximize2, MessageSquareQuote, X } from "lucide-react";
 import { api, type DocSummary, type DocTag, type EventLink, type Journey, type PlaceFact, type PlaceTie } from "@/lib/api";
@@ -96,6 +96,23 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
       enlarge.current?.focus({ preventScroll: true });
     }
   }, [enlarged]);
+  // A Place's card or a Cluster's list open on the map: Enlarge, drawn above the
+  // map's own layers, would lie over it (its close button on a phone's sheet), so
+  // it goes meanwhile. Holding the focus, it hands it to what opened.
+  const [layerOpen, setLayerOpen] = useState(false);
+  const enlargeHadFocus = useRef(false);
+  const onLayer = useCallback((open: boolean) => {
+    if (open && enlarge.current && document.activeElement === enlarge.current) enlargeHadFocus.current = true;
+    setLayerOpen(open);
+  }, []);
+  useEffect(() => {
+    if (!layerOpen || !enlargeHadFocus.current) return;
+    enlargeHadFocus.current = false;
+    const box = mapBox.current;
+    (box?.querySelector<HTMLElement>("[data-testid=map-pin-card], [data-testid=map-cluster-list]") ?? box?.querySelector<HTMLElement>("canvas"))?.focus({
+      preventScroll: true,
+    });
+  }, [layerOpen]);
   // Show everything takes itself away: the focus goes to Keep this view, else the map's button.
   const refocus = useRef(false);
   useEffect(() => {
@@ -148,18 +165,20 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
       {/* Isolated: the buttons over the map stack only within the card, under dialogs and sheets. */}
       {/* A usable height whatever the chips above it take. */}
       <div ref={mapBox} className="relative isolate min-h-24 min-w-0 flex-1">
-        <MapCardMap id={id} filters={filters} view={view} data={data} matched={matched} paused={enlarged} onLive={setLive} />
+        <MapCardMap id={id} filters={filters} view={view} data={data} matched={matched} paused={enlarged} onLive={setLive} onLayer={onLayer} />
         <MapCardNotes match={matched.match} />
-        <IconButton
-          ref={enlarge}
-          label={t.dashboard.map_enlarge}
-          variant="outline"
-          className="absolute top-2 right-2 z-[1001] bg-background/90 shadow-sm"
-          data-testid="map-card-enlarge"
-          onClick={layer.open}
-        >
-          <Expand />
-        </IconButton>
+        {!layerOpen && (
+          <IconButton
+            ref={enlarge}
+            label={t.dashboard.map_enlarge}
+            variant="outline"
+            className="absolute top-2 right-2 z-[1001] bg-background/90 shadow-sm"
+            data-testid="map-card-enlarge"
+            onClick={layer.open}
+          >
+            <Expand />
+          </IconButton>
+        )}
       </div>
       {enlarged && (
         <EnlargedMap
@@ -240,6 +259,7 @@ function MapCardMap({
   matched,
   paused,
   onLive,
+  onLayer,
 }: {
   id: string;
   filters: DashboardMapFilters;
@@ -251,6 +271,8 @@ function MapCardMap({
   /** Enlarged: the card's own map rests meanwhile. */
   paused: boolean;
   onLive: (m: MlMap | null) => void;
+  /** A Place's card or a Cluster's list opened or closed on the live map. */
+  onLayer: (open: boolean) => void;
 }) {
   const t = useT();
   const s = useStore();
@@ -372,6 +394,7 @@ function MapCardMap({
           live={!drawable || isLive}
           onMap={setMap}
           onCannotDraw={() => mapCardSlots.failed(id)}
+          onLayer={onLayer}
           onLeave={(focused) => (hadFocus.current ||= focused)}
         />
       ) : stillHtml ? (
@@ -425,6 +448,7 @@ function LiveMap({
   live,
   onMap,
   onCannotDraw,
+  onLayer,
   onLeave,
 }: {
   filters: DashboardMapFilters;
@@ -434,6 +458,7 @@ function LiveMap({
   live: boolean;
   onMap: (m: MlMap | null) => void;
   onCannotDraw: () => void;
+  onLayer: (open: boolean) => void;
   onLeave: (focused: boolean) => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
@@ -445,7 +470,7 @@ function LiveMap({
   }, []);
   return (
     <div ref={el} className="size-full" inert={!live}>
-      <MapView card={{ filters, view, data, match, onMap, onCannotDraw }} />
+      <MapView card={{ filters, view, data, match, onMap, onCannotDraw, onLayer }} />
     </div>
   );
 }

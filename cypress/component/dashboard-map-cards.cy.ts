@@ -5,7 +5,7 @@
 // screen with the same map, closed by its button, Escape or Back.
 import { en } from "../../src/i18n/en";
 import { VAULT } from "../support/engine";
-import { liveWebGL2AtMost, mapSettledAt, trackWebGL2 } from "../support/map";
+import { liveWebGL2AtMost, mapSettledAt, openClusterList, trackWebGL2 } from "../support/map";
 import { until } from "../support/until";
 
 type Doc = { id: string; path: string; title: string };
@@ -383,6 +383,28 @@ describe("Map cards on a page", () => {
         expect(close.top, "the close button below the card's top").to.be.at.least(card.top);
         expect(close.bottom, "the close button above the card's bottom").to.be.at.most(card.bottom);
       });
+      // Enlarge would lie over the sheet: it is away while the sheet is open, and the close button takes the tap.
+      cardEl("c1").find("[data-testid=map-card-enlarge]").should("not.exist");
+      cardEl("c1").find("[data-testid=map-pin-card-close]").click();
+      cardEl("c1").find("[data-testid=map-pin-card]").should("not.exist");
+      cardEl("c1").find("[data-testid=map-card-enlarge]").should("be.visible");
+    });
+  });
+
+  it("puts Enlarge away while a Cluster's list is open on the card's map, and back once it closes", () => {
+    const twin = (n: string) => `---\ntype: place\ntitle: "Twin ${n}"\nkind: site\nlat: 29.0\nlon: 40.5\n---\n`;
+    cy.restartEngine({ "Places/twin a.md": twin("A"), "Places/twin b.md": twin("B") });
+    cy.openApp();
+    cy.viewport(390, 844);
+    idsOf("Twin A", "Twin B").then((id) => {
+      openWithCards("Twins", [wideCard("c1", 0, { places: [id["Twin A"], id["Twin B"]] }, 2)]);
+      wake("c1");
+      openClusterList("Twin A", `${cardSel("c1")} [data-testid=map]`);
+      cardEl("c1").find("[data-testid=map-cluster-list]").should("be.visible");
+      cardEl("c1").find("[data-testid=map-card-enlarge]").should("not.exist");
+      cardEl("c1").find("[data-testid=map-cluster-list-close]").click();
+      cardEl("c1").find("[data-testid=map-cluster-list]").should("not.exist");
+      cardEl("c1").find("[data-testid=map-card-enlarge]").should("be.visible");
     });
   });
 
