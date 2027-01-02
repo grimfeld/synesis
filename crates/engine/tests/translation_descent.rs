@@ -197,3 +197,34 @@ fn made_from_is_a_built_in_list_and_a_type_the_user_set_is_kept() {
     // Its links are still read, whatever the type.
     assert_eq!(made_from_it(&descent(&v, "Septuagint")), ["Vulgate"]);
 }
+
+#[test]
+fn a_parent_written_twice_is_listed_once_and_so_is_a_missing_name_in_either_case() {
+    let (_tmp, v) = vault(&[
+        ("Septuagint", &[]),
+        (
+            "Vulgate",
+            &["Septuagint", "Septuagint", "Hexapla", "hexapla"],
+        ),
+    ]);
+    let vg = descent(&v, "Vulgate");
+    assert_eq!(
+        made_from(&vg),
+        [("Septuagint", Some("Septuagint")), ("Hexapla", None)]
+    );
+    assert!(vg.left_out.is_empty(), "{:?}", vg.left_out);
+    assert_eq!(made_from_it(&descent(&v, "Septuagint")), ["Vulgate"]);
+}
+
+#[test]
+fn a_page_that_is_not_a_translation_is_never_made_from_one() {
+    let (tmp, mut v) = vault(&[("Vulgate", &[])]);
+    let root = tmp.path().join("vault");
+    fs::write(
+        root.join("reading.md"),
+        "---\nid: READING\ntype: note\ntitle: \"Reading\"\nmade_from:\n  - \"[[Vulgate]]\"\n---\n",
+    )
+    .unwrap();
+    v.scan().unwrap();
+    assert!(made_from_it(&descent(&v, "Vulgate")).is_empty());
+}
