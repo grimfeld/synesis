@@ -252,6 +252,16 @@ describe("An Artifact's picture, full screen", () => {
     cy.press(Cypress.Keyboard.Keys.ESC);
     cy.get(pic("fullscreen")).should("not.exist");
     cy.get(pic("open")).should("have.focus");
+    // Its focus ring is drawn above the picture, which would hide a ring on
+    // the button itself: an overlay the size of the button carries it.
+    cy.get(pic("open")).should(($b) => {
+      const ring = getComputedStyle($b[0], "::after");
+      expect(ring.position).to.eq("absolute");
+      expect(ring.boxShadow).to.match(/inset/);
+      const button = $b[0].getBoundingClientRect();
+      expect(parseFloat(ring.width)).to.be.closeTo(button.width, 1);
+      expect(parseFloat(ring.height)).to.be.closeTo(button.height, 1);
+    });
   });
 
   it("closes on a click on the picture itself, the focus back on the picture", () => {

@@ -147,7 +147,9 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
               type="button"
               data-testid="hub-artifact-picture-open"
               aria-label={t.artifact.picture.open_fullscreen}
-              className="block w-full cursor-zoom-in outline-none focus-visible:inset-ring-3 focus-visible:inset-ring-ring"
+              // The ring is drawn on an overlay above the picture, which
+              // would hide one on the button itself.
+              className="relative block w-full cursor-zoom-in outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:inset-ring-3 focus-visible:after:inset-ring-ring"
               onClick={() => setFull(true)}
             >
               <img
