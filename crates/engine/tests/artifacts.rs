@@ -309,3 +309,113 @@ fn what_an_artifact_holds_is_never_a_mention_nor_counted_in_coverage() {
         .iter()
         .all(|c| c.book == 23 && c.chapter == 53 && c.count == 1));
 }
+
+/// An Artifact made with these facts and this text.
+fn artifact_with(v: &mut Vault, title: &str, facts: &[(&str, Value)], body: &str) -> String {
+    let fields: Map<String, Value> = facts
+        .iter()
+        .map(|(k, x)| (k.to_string(), x.clone()))
+        .collect();
+    v.create(DocType::Artifact, title, &fields, body)
+        .unwrap()
+        .summary
+        .id
+}
+
+#[test]
+fn search_finds_an_artifact_by_a_word_of_its_kept_at_and_shows_it() {
+    let (_tmp, mut v) = vault();
+    let a = artifact_with(
+        &mut v,
+        "Great Isaiah Scroll",
+        &[("kept_at", "Shrine of the Book, Jerusalem".into())],
+        "Found in a cave.",
+    );
+    let hits = v.search("shrine", 10).unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].doc.id, a);
+    assert!(
+        hits[0].snippet.contains("\u{2}Shrine\u{3} of the Book"),
+        "{:?}",
+        hits[0].snippet
+    );
+}
+
+#[test]
+fn kept_at_is_searched_apart_from_the_text_and_no_other_fact_is() {
+    let (_tmp, mut v) = vault();
+    let herod = v
+        .create(DocType::Character, "Herod", &Map::new(), "")
+        .unwrap()
+        .summary
+        .id;
+    let place = v
+        .create(DocType::Place, "Qumran", &Map::new(), "")
+        .unwrap()
+        .summary
+        .id;
+    let a = artifact_with(
+        &mut v,
+        "Bulla of a Steward",
+        &[
+            ("kept_at", "Herod Hall, Rockefeller Museum".into()),
+            ("found_at", "[[Qumran]]".into()),
+            ("made_at", "[[Qumran]]".into()),
+            ("found", "1947".into()),
+            ("made", "c. 700 BCE".into()),
+            ("kind", "seal".into()),
+            (
+                "holds",
+                Value::Array(vec!["Deuteronomy 6".into(), "the priestly blessing".into()]),
+            ),
+        ],
+        "A small stone.",
+    );
+    // Kept at is found, and its words are not the page's text.
+    assert!(v
+        .search("rockefeller", 10)
+        .unwrap()
+        .iter()
+        .any(|h| h.doc.id == a));
+    let page = v.read(&a).unwrap();
+    assert_eq!(page.text[page.body_offset..].trim(), "A small stone.");
+    // No Unlinked mention comes from Kept at.
+    assert!(v.unlinked_mentions(&herod).unwrap().items.is_empty());
+    // The other facts are not searched.
+    for word in ["Qumran", "1947", "700", "seal", "Deuteronomy", "priestly"] {
+        let ids: Vec<_> = v
+            .search(word, 10)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.doc.id)
+            .filter(|id| id == &a)
+            .collect();
+        assert!(ids.is_empty(), "{word} found the Artifact");
+    }
+    assert!(v
+        .search("qumran", 10)
+        .unwrap()
+        .iter()
+        .any(|h| h.doc.id == place));
+    // Written in its text, a name is an Unlinked mention as anywhere else.
+    let n = v
+        .create(DocType::Note, "Visit", &Map::new(), "Saw Herod's seal.")
+        .unwrap()
+        .summary
+        .id;
+    let u = v.unlinked_mentions(&herod).unwrap();
+    assert_eq!(
+        u.items.iter().map(|m| m.doc.id.clone()).collect::<Vec<_>>(),
+        vec![n]
+    );
+}
+
+#[test]
+fn kept_at_means_nothing_to_search_on_another_type() {
+    let (_tmp, mut v) = vault();
+    let mut fields = Map::new();
+    fields.insert("kept_at".into(), "Bodleian Library".into());
+    v.create(DocType::Note, "Reading list", &fields, "Books.")
+        .unwrap();
+    assert!(v.search("bodleian", 10).unwrap().is_empty());
+}
