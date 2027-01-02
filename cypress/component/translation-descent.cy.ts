@@ -122,7 +122,23 @@ describe("A Translation's Descent", () => {
     cy.get(picker).clear().type("Vulg");
     cy.get("[data-testid=picker-option]").should("not.exist");
     cy.get(picker).clear().type("Old Lat");
+    // The save waits while another change is heard: the Descent is read again
+    // before the write lands, a new answer that does not list it yet.
+    let land = () => {};
+    const read = { descent: 0 };
+    cy.answer("save_document", (_args, real) => new Promise((done) => (land = () => done(real()))));
+    cy.answer("query", (args, real) => {
+      if ((args.query as { kind: string }).kind === "descent") read.descent++;
+      return real();
+    });
     cy.get("[data-testid=picker-option]").contains("Old Latin").click();
+    cy.get(fromItAdd).should("be.disabled");
+    cy.then(() => {
+      const before = read.descent;
+      cy.engineEvent("vault:changed", { changed: [], removed: [] });
+      cy.wrap(read).its("descent").should("be.gt", before);
+    });
+    cy.then(() => land());
     cy.get(`${fromItRow}[data-id]`).contains("Old Latin").should("exist");
     cy.docByTitle("Old Latin").then((d) => cy.get(`${fromItRow}[data-id="${d.id}"]`).should("have.focus"));
     // Stored once, on the later Translation.

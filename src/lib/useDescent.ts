@@ -11,6 +11,8 @@ export function useDescent(id: string, mtime: number, enabled = true): UseQueryR
     // Translation: no type list will do.
     deps: { any: true },
     fetch: () => api.descent(id),
+    // Any change reads it again: the same answer keeps its object.
+    equal: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     enabled,
   });
 }

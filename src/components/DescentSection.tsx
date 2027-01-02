@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import type { Descent, DocSummary, DocumentPayload } from "@/lib/api";
+import { api, type Descent, type DocSummary, type DocumentPayload } from "@/lib/api";
 import { madeFromLeftOut } from "@/lib/descent";
 import { HUB_TIES, addTie, tieEntry, type TieRow } from "@/lib/tieList";
 import { useStore } from "@/lib/store";
@@ -81,8 +81,12 @@ export function MadeFromSection({
   );
 }
 
-/** Where the focus goes once a Translation added here is listed: its chip, else Add. */
-type PendingFocus = { id: string; before: Descent | null };
+/**
+ * A Translation just added here: once this page's Descent lists it (`listed`,
+ * as a Descent read after the write says), the focus goes to its chip; else
+ * at once to Add. `page` is the page it was added from.
+ */
+type PendingFocus = { page: string; id: string; listed: boolean };
 
 /**
  * The Translations made from it: those whose Made from names this page, by
@@ -104,28 +108,42 @@ export function MadeFromItSection({ doc, descent }: { doc: DocumentPayload; desc
   const box = useRef<HTMLElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const id = doc.summary.id;
+  // The page shown now, for a write that lands after it was left.
+  const page = useRef(id);
+  useEffect(() => {
+    page.current = id;
+    return () => {
+      page.current = "";
+    };
+  }, [id]);
   const exclude = useMemo(() => new Set([id, ...(descent?.made_from_it.map((d) => d.id) ?? [])]), [id, descent]);
 
-  // Once the answer has moved on (or at once when nothing was written), the focus goes on.
+  // The focus waits for the chip of the Translation added, whatever other
+  // answers come first; Add takes it when it will not be listed.
   useEffect(() => {
-    if (!pending || (pending.before !== null && pending.before === descent)) return;
+    if (!pending) return;
+    if (pending.page !== id) return setPending(null);
+    const listed = descent?.made_from_it.some((d) => d.id === pending.id) ?? false;
+    if (pending.listed && !listed) return;
     setPending(null);
     const chip = [...(box.current?.querySelectorAll<HTMLElement>("[data-testid=descent-made-from-it-row]") ?? [])].find(
       (b) => b.dataset.id === pending.id,
     );
     (chip ?? addButton.current)?.focus();
-  }, [pending, descent]);
+  }, [pending, descent, id]);
 
   if (!descent) return null;
 
   const pick = (d: DocSummary) => {
     setOpen(false);
-    const before = descent;
     // This page, as the picked Translation's Made from names it.
     const entry = tieEntry(doc.summary, s.docs);
-    void write(d.id, (f) => addTie(f, MADE_FROM.key, entry, MADE_FROM.shape)).then((outcome) => {
+    void write(d.id, (f) => addTie(f, MADE_FROM.key, entry, MADE_FROM.shape)).then(async (outcome) => {
       if (outcome === "unreadable") toast.error(t.descent.made_from_unreadable(d.title), { id: "tie-save-failed" });
-      setPending({ id: d.id, before: outcome === "written" ? before : null });
+      // Read after the write landed: whether the page's Descent will list it.
+      const after = outcome === "written" ? await api.descent(id).catch(() => null) : null;
+      if (page.current !== id) return;
+      setPending({ page: id, id: d.id, listed: after?.made_from_it.some((m) => m.id === d.id) ?? false });
     });
   };
 
