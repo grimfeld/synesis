@@ -152,6 +152,49 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Translation's Descent (spec #686): a long Translation it was made
+      // from, a long link to no page, a link to itself left out with its
+      // reason, a long Translation made from it, then the words for both
+      // lists empty, one list under the other, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Translation's Made from and the Translations made from it inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const parent = "The Greek Old Testament of the Seventy, as the Alexandrian congregation read it";
+          const title = "The Old Latin Bible of North Africa, before Jerome's Vulgate";
+          const child = "The Old Latin Gospels revised against the Greek by an unknown hand in Gaul";
+          cy.bridge("create_document", { docType: "translation", title: parent, fields: {} });
+          cy.bridge("create_document", {
+            docType: "translation",
+            title,
+            fields: {
+              made_from: [
+                `[[${parent}]]`,
+                "[[The lost Hebrew scrolls the translators of Alexandria were said to have used]]",
+                `[[${title}]]`,
+              ],
+            },
+          });
+          cy.bridge("create_document", { docType: "translation", title: child, fields: { made_from: [`[[${title}]]`] } });
+          cy.bridge("create_document", { docType: "translation", title: "Empty", fields: {} });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=descent-made-from-row]").should("have.length", 2);
+          cy.get("[data-testid=descent-left-out]").should("have.attr", "data-kind", "self_link");
+          cy.get("[data-testid=descent-made-from-it-row]").scrollIntoView().should("contain", child);
+          // One column: the Translations made from it stand under Made from.
+          cy.get("[data-testid=descent-made-from]").then(($a) =>
+            cy.get("[data-testid=descent-made-from-it]").should(($b) => {
+              expect($b[0].getBoundingClientRect().top).to.be.gte($a[0].getBoundingClientRect().bottom - 1);
+            }),
+          );
+          expectNoOverflow();
+          cy.openDoc("Empty");
+          cy.get("[data-testid=descent-made-from-empty]").should("be.visible");
+          cy.get("[data-testid=descent-made-from-it-empty]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // The Dashboards list (spec #614): long titles, and with none, the
       // sentence saying so and New Dashboard, at 390px and 320px.
       for (const width of [390, 320]) {

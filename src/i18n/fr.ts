@@ -756,6 +756,19 @@ export const fr: Dict = {
     language_placeholder: "latin, hébreu et araméen…",
     original_text_hint: "Un texte dans les langues où la Bible a été écrite, comme le Texte massorétique.",
   },
+  descent: {
+    made_from: "Fait à partir de",
+    made_from_empty: "Faite à partir d’aucune autre Traduction pour l’instant.",
+    made_from_it: "Traductions faites à partir d’elle",
+    made_from_it_empty: "Aucune Traduction faite à partir d’elle pour l’instant.",
+    add: "Ajouter une Traduction",
+    search: "Chercher des Traductions…",
+    create: (name: string) => `Créer la Traduction «\u202f${name}\u202f»`,
+    self_link: (title: string) =>
+      `Fait à partir de désigne ${title}, cette Traduction elle-même. Ce lien est laissé de côté.`,
+    not_a_translation: (title: string) =>
+      `Fait à partir de désigne ${title}, qui n’est pas une Traduction. Ce lien est laissé de côté.`,
+  },
   kinds: {
     article: "Article",
     video: "Vidéo",
