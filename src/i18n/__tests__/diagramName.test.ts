@@ -1,7 +1,9 @@
 // A Composition's Board is called a Diagram (spec #582): "Diagram" in English,
 // "Diagramme" in French, because "Tableau" is kept for the Dashboard (spec #614).
 // No string a person reads, and no Tutorial, may use the old name, except the
-// Dashboard's own French strings and Tutorial, where "Tableau" is the Dashboard. The code,
+// Dashboard's own French strings and Tutorial, and a line of another French
+// Tutorial that links the Dashboard's Command (`command:doc.new_dashboard`),
+// where "Tableau" is the Dashboard. Any other "tableau" still fails. The code,
 // the files, the Command ids (`command:doc.board`), the picture names
 // (`image:board`) and the Commands' search words keep "board".
 // Vitest: `npm run test:unit`.
@@ -34,6 +36,20 @@ function readable(md: string): string {
   return md.replace(/\]\((?:command|image):[^)]*\)/g, "]()");
 }
 
+/** A French Tutorial line that links the Dashboard's Command, where "Tableau" names the Dashboard. */
+function namesDashboard(lang: keyof typeof OLD_NAME, line: string): boolean {
+  return lang === "fr" && /\]\(command:doc\.new_dashboard\)/.test(line);
+}
+
+/** The lines of a Tutorial that still use the old name, numbered from 1. */
+function staleLines(lang: keyof typeof OLD_NAME, md: string): string[] {
+  return md.split("\n").flatMap((raw, i) => {
+    // Tested on the raw line: `readable` strips the link that names the Dashboard.
+    if (namesDashboard(lang, raw)) return [];
+    return OLD_NAME[lang].test(readable(raw)) ? [`${i + 1}: ${raw}`] : [];
+  });
+}
+
 describe("the old name of the Diagram", () => {
   it.each([
     ["en", en],
@@ -48,10 +64,7 @@ describe("the old name of the Diagram", () => {
     for (const [path, md] of Object.entries(bundled())) {
       const key = fileKey(path);
       if (!key || !(key.lang in OLD_NAME) || isDashboards(key.lang, path)) continue;
-      const text = readable(md);
-      text.split("\n").forEach((line, i) => {
-        if (OLD_NAME[key.lang as keyof typeof OLD_NAME].test(line)) stale.push(`${path}:${i + 1}: ${line}`);
-      });
+      stale.push(...staleLines(key.lang as keyof typeof OLD_NAME, md).map((l) => `${path}:${l}`));
     }
     expect(stale).toEqual([]);
   });
@@ -68,5 +81,19 @@ describe("the old name of the Diagram", () => {
     expect(isDashboards("en", "types.dashboard")).toBe(false);
     expect(OLD_NAME.en.test("Keyboard shortcuts")).toBe(false);
     expect(readable("[Diagram](command:doc.board) ![x](image:board)")).not.toMatch(OLD_NAME.en);
+  });
+
+  it("is caught on a Tutorial line, unless that line links the Dashboard's Command", () => {
+    expect(staleLines("fr", "Ajustez le tableau avec [Diagramme](command:doc.board).")).toHaveLength(1);
+    expect(staleLines("fr", "Ouvrez un tableau.\n[Nouveau Tableau sur cette page](command:doc.new_dashboard)")).toEqual([
+      "1: Ouvrez un tableau.",
+    ]);
+    expect(
+      staleLines("fr", "La ligne **Tableaux** : [Nouveau Tableau sur cette page](command:doc.new_dashboard), un tableau."),
+    ).toEqual([]);
+    // Only the Dashboard's Command: another link on the line exempts nothing.
+    expect(staleLines("fr", "Un tableau : [Nouveau Tableau](command:create.note)")).toHaveLength(1);
+    // The English check is untouched by it.
+    expect(staleLines("en", "Fit to Board [New Dashboard about this page](command:doc.new_dashboard)")).toHaveLength(1);
   });
 });
