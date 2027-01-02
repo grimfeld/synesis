@@ -810,6 +810,7 @@ export const en = {
     card_move: "Move card",
     card_arrange: "Arrange card",
     card_resize: "Resize card",
+    card_pin: "Pin card at the top",
     card_remove: "Remove card",
     card_removed: "Card removed.",
     cards_save_failed: "The cards could not be saved.",

@@ -10,6 +10,14 @@
 // Edit gives each buttons instead of the grip and the corner: up, down,
 // shorter, taller (none for a card as tall as its content). On a computer the grip and the corner take the arrow keys
 // too, and a live region says where the card went.
+//
+// One card can be pinned in Edit (spec #636, `src/lib/dashboardPin.ts`). In
+// one column, which a tablet held upright and a phone held either way get too
+// (`HANDHELD_QUERY`), it is drawn first and sticks to the top of the page's
+// scrolling box while the others scroll under it, no taller than
+// `pinnedMaxPx`, its content scrolling inside it. In the grid it changes
+// nothing. When the layout switches (a tablet turned), the card at the top of
+// the page stays where it was.
 import {
   useEffect,
   useLayoutEffect,
@@ -18,10 +26,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ArrowDown, ArrowUp, FoldVertical, GripVertical, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
+import { ArrowDown, ArrowUp, FoldVertical, GripVertical, Pin, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
 import { cn } from "cn";
 import type { DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, GRID_ROW_PX, MAX_CARD_ROWS, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, GRID_ROW_PX, HANDHELD_QUERY, MAX_CARD_ROWS, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
+import { columnOrder, pinnedMaxPx } from "@/lib/dashboardPin";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
 import type { Dict } from "@/i18n/en";
@@ -36,6 +45,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { CARD_KINDS, cardKind } from "./cardKinds";
+import { usePageScroller } from "./pageScroller";
 
 /** Space between cells, in pixels. */
 const GAP_PX = 12;
@@ -100,7 +110,7 @@ export function AddCardMenu({
  * A card's control that keeps the focus after it acted (`data-testid`), for
  * the page to put it back there once the cards are drawn again.
  */
-export type CardControl = "card-move" | "card-resize" | "card-move-up" | "card-move-down" | "card-shorter" | "card-taller";
+export type CardControl = "card-move" | "card-resize" | "card-move-up" | "card-move-down" | "card-shorter" | "card-taller" | "card-pin";
 
 export interface CardActions {
   /** `control`: the one that did it, from the keyboard or a button. */
@@ -111,6 +121,8 @@ export interface CardActions {
   resizeRows: (id: string, h: number, control: CardControl) => void;
   update: (id: string, patch: Partial<DashboardCard>) => void;
   remove: (id: string) => void;
+  /** Pin this card, unpinning any other, or pin none (null). */
+  pin: (id: string | null, control: CardControl) => void;
 }
 
 /** What the live region says about the card last arranged from the keyboard or its buttons. */
@@ -140,15 +152,97 @@ function useWidth(el: React.RefObject<HTMLElement | null>) {
   return width;
 }
 
+/** Whether the media query matches, following it as it changes. */
+function useMedia(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
+/** The inner size of `el`, as laid out: null until measured, or without it. */
+function useBoxSize(el: HTMLElement | null) {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!el) return setSize(null);
+    const measure = () => setSize((was) => (was?.width === el.clientWidth && was.height === el.clientHeight ? was : { width: el.clientWidth, height: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return size;
+}
+
+/**
+ * Keeps the card at the top of the page's scrolling box where it was when
+ * `layout` switches (a tablet turned from upright to sideways): the card
+ * first in view, under a pinned one, is noted as the page scrolls, and
+ * brought back to the same distance from the box's top after the switch.
+ */
+function useKeptPlace(grid: React.RefObject<HTMLElement | null>, scroller: HTMLElement | null, layout: string) {
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const note = () => {
+    const g = grid.current;
+    if (!scroller || !g) return;
+    const top = scroller.getBoundingClientRect().top;
+    const stuck = g.querySelector<HTMLElement>("[data-stuck=true]")?.getBoundingClientRect().bottom ?? top;
+    for (const el of g.querySelectorAll<HTMLElement>("[data-card-id]:not([data-stuck=true])")) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom > stuck) return void (anchor.current = { id: el.dataset.cardId!, top: r.top - top });
+    }
+    anchor.current = null;
+  };
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  useEffect(() => {
+    if (!scroller) return;
+    const onScroll = () => noteRef.current();
+    onScroll();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, [scroller]);
+  const was = useRef(layout);
+  useLayoutEffect(() => {
+    if (was.current === layout) return;
+    was.current = layout;
+    const a = anchor.current;
+    const el = a && grid.current?.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(a.id)}"]`);
+    if (scroller && a && el) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - a.top;
+    noteRef.current();
+  }, [layout, grid, scroller]);
+}
+
 /** The grid. Its cards carry `data-card-id`, for the page to move the focus to. */
-export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; editing: boolean; actions: CardActions }) {
+export function CardGrid({
+  cards,
+  pinned,
+  editing,
+  actions,
+}: {
+  cards: DashboardCard[];
+  /** The pinned card's id, if any. */
+  pinned: string | null;
+  editing: boolean;
+  actions: CardActions;
+}) {
   const t = useT();
   const grid = useRef<HTMLDivElement>(null);
-  const column = isOneColumn({ phone: useIsMobile(), width: useWidth(grid) });
+  const column = isOneColumn({ phone: useIsMobile(), handheld: useMedia(HANDHELD_QUERY), width: useWidth(grid) });
+  const scroller = usePageScroller();
+  const view = useBoxSize(scroller);
+  useKeptPlace(grid, scroller, column ? "column" : "grid");
   // The place a card is being dragged to, drawn until it is let go.
   const [drag, setDrag] = useState<{ id: string; box: Box } | null>(null);
   const [said, setSaid] = useState<{ id: string; what: Said } | null>(null);
-  const shown = column ? readingOrder(cards) : cards;
+  const shown = column ? columnOrder(cards, pinned) : cards;
+  // In one column the pinned card sticks to the top, no taller than this.
+  const stuckPx = column && pinned !== null ? (view ? pinnedMaxPx(view) : 0) : null;
   return (
     <>
       <div
@@ -171,6 +265,8 @@ export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; 
             key={c.id}
             card={c}
             box={drag?.id === c.id ? drag.box : clampToGrid(c, GRID_COLUMNS)}
+            pinned={c.id === pinned}
+            stuckPx={c.id === pinned ? stuckPx : null}
             editing={editing}
             column={column ? { first: i === 0, last: i === shown.length - 1 } : null}
             actions={actions}
@@ -197,6 +293,8 @@ const ARROWS: Record<string, [number, number]> = {
 function CardBox({
   card,
   box,
+  pinned,
+  stuckPx,
   editing,
   column,
   actions,
@@ -206,6 +304,10 @@ function CardBox({
 }: {
   card: DashboardCard;
   box: Box;
+  /** The card is the pinned one. */
+  pinned: boolean;
+  /** Pinned, in one column: it sticks to the top, no taller than this; null otherwise. 0 while the page is measured. */
+  stuckPx: number | null;
   editing: boolean;
   /** In one column, where the card stands; null in the grid. */
   column: { first: boolean; last: boolean } | null;
@@ -311,7 +413,10 @@ function CardBox({
   const Setup = kind?.Setup;
   const View = kind?.View;
   const showsView = !(editing && settingUp && Setup) && setUp && !!View;
-  const grows = column !== null && showsView && !!kind?.growsInColumn;
+  // Stuck at the top, a card keeps its rows' height at most, its content
+  // scrolling inside it, so the others keep their share of the page.
+  const stuck = stuckPx !== null;
+  const grows = column !== null && !stuck && showsView && !!kind?.growsInColumn;
   return (
     <article
       ref={article}
@@ -320,16 +425,23 @@ function CardBox({
       data-kind={card.kind}
       data-editing={editing}
       data-grows={grows}
+      data-pinned={pinned}
+      data-stuck={stuck}
       tabIndex={-1}
       aria-label={name}
       style={
         column
-          ? { gridColumn: "1", ...(grows ? {} : { height: rowsPx(box.h) }) }
+          ? {
+              gridColumn: "1",
+              ...(grows ? {} : { height: rowsPx(box.h) }),
+              ...(stuck && stuckPx > 0 ? { maxHeight: stuckPx } : {}),
+            }
           : { gridColumn: `${box.x + 1} / span ${box.w}`, gridRow: `${box.y + 1} / span ${box.h}` }
       }
       className={cn(
-        "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
         editing && "border-dashed border-primary",
+        stuck ? "sticky top-0 z-10 shadow-md" : "relative",
       )}
     >
       <header className="flex min-h-10 min-w-0 shrink-0 items-center gap-1 border-b px-2 py-1">
@@ -377,6 +489,17 @@ function CardBox({
             onClick={() => setSettingUp((v) => !v)}
           >
             <Settings2 />
+          </IconButton>
+        )}
+        {editing && (
+          <IconButton
+            label={t.dashboard.card_pin}
+            className={cn("shrink-0", !pinned && "text-muted-foreground")}
+            data-testid="card-pin"
+            aria-pressed={pinned}
+            onClick={() => actions.pin(pinned ? null : card.id, "card-pin")}
+          >
+            <Pin className={cn(pinned && "fill-current")} />
           </IconButton>
         )}
         {editing && (

@@ -322,4 +322,9 @@ describe("isOneColumn", () => {
   it("keeps the grid while the width is not yet measured", () => {
     expect(isOneColumn({ phone: false, width: null })).toBe(false);
   });
+
+  it("lays cards out in one column on a touch screen held in the hand, a tablet upright or a phone either way", () => {
+    expect(isOneColumn({ phone: false, handheld: true, width: 900 })).toBe(true);
+    expect(isOneColumn({ phone: false, handheld: false, width: 900 })).toBe(false);
+  });
 });
