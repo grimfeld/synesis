@@ -5,7 +5,8 @@
 // Character a range leaves unsure as "perhaps", with the lowest and highest
 // ages the ranges allow (#659), in both languages. A Span whose start or end
 // is a range (spec #658) shows its sure years solid and its unsure years
-// hatched, the whole bar hatched when no year is sure.
+// hatched, the whole bar hatched when no year is sure; its name on the small
+// timeline sits on its solid years.
 import { eventCard, eventsLane, laneOf, ownMark, pickByName, pickLane } from "../support/timeline";
 
 /** A colour as the page paints it, in 0–255 sRGB, whatever CSS wrote it in. */
@@ -145,6 +146,12 @@ for (const theme of ["light", "dark"] as const) {
         title: "Cy Dynasty",
         fields: { start: "3900–3800 BCE", end: "3850–3700 BCE" },
       });
+      // Its start approximate and sure, its end a range: solid, faded at its start, then hatched.
+      cy.bridge("create_document", {
+        docType: "concept",
+        title: "Cy Rule",
+        fields: { start: "c. 2900 BCE", end: "2400–2380 BCE" },
+      });
       // No range: as ever, the approximate end faded.
       cy.bridge("create_document", {
         docType: "concept",
@@ -211,6 +218,30 @@ for (const theme of ["light", "dark"] as const) {
         const parts = partsOf($m);
         expect(parts.map((p) => p.hatched)).to.deep.equal([true, false]);
         expect(parts[0].box.width).to.be.at.least(9.5);
+      });
+    });
+
+    it("writes a Span's name on the small timeline on its solid years, never over its hatching", () => {
+      /** Its label: on no hatched part, in the ink `ink`. */
+      const labelOn = ($m: JQuery<HTMLElement>, ink: string) => {
+        const label = $m.find("[data-testid=mini-label]")[0];
+        expect(label, "its name").to.exist;
+        const box = label.getBoundingClientRect();
+        for (const { box: h } of partsOf($m).filter((p) => p.hatched))
+          expect(box.right <= h.left + 0.5 || box.left >= h.right - 0.5, "the name clear of the hatching").to.equal(true);
+        expect(label.getAttribute("class")).to.contain(ink);
+      };
+      cy.openDoc("Cy Reign", { exact: true });
+      // After a hatched start, on the solid part, which does not fade: light ink.
+      cy.get("[data-testid=hub-minitimeline] [data-testid=mini-mark]").should(($m) => {
+        expect(partsOf($m).map((p) => p.hatched)).to.deep.equal([true, false]);
+        labelOn($m, "fill-background");
+      });
+      cy.openDoc("Cy Rule", { exact: true });
+      // On a solid start that fades, before a hatched end: dark ink.
+      cy.get("[data-testid=hub-minitimeline] [data-testid=mini-mark]").should(($m) => {
+        expect(partsOf($m).map((p) => p.hatched)).to.deep.equal([false, true]);
+        labelOn($m, "fill-foreground");
       });
     });
   });

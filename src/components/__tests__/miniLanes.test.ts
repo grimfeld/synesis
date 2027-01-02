@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { DatedProperty, DocSummary, DocType } from "@/lib/api";
 import type { Mark } from "@/lib/timeline";
-import { miniLanes, miniPlaced } from "../MiniTimeline";
+import { miniLabelPart, miniLanes, miniPlaced } from "../MiniTimeline";
 
 function doc(id: string, title: string, type: DocType): DocSummary {
   return {
@@ -76,5 +76,28 @@ describe("miniPlaced", () => {
     expect(byKey.get("coin:minted")?.range).toBe(true);
     expect(byKey.get("coin:minted")?.label).toBeNull();
     expect(byKey.get("coin:span")?.label).toBe("in use");
+  });
+
+  /** A Span from 100 to 400 with its range ends, drawn at x = year. */
+  const span = (ends: Partial<Mark>): Mark => ({ ...mark("coin:span", "in use", 100, 400), ...ends });
+  const place = (m: Mark) => miniPlaced([m], (y) => y, 1000)[0];
+
+  it("puts a Span's label on its solid part after a hatched start, in light ink", () => {
+    const p = place(span({ startRangeEnd: 120, fromCertainty: "approximate" }));
+    expect(p.parts?.map((q) => q.hatched)).toEqual([true, false]);
+    expect(miniLabelPart(p)).toEqual({ x: 120, x2: 400, faded: false });
+    expect(p.label).toBe("in use");
+  });
+
+  it("keeps a Span's label on its solid start before a hatched end, faded where its start is", () => {
+    const p = place(span({ endRangeStart: 380, fromCertainty: "approximate" }));
+    expect(miniLabelPart(p)).toEqual({ x: 100, x2: 380, faded: true });
+  });
+
+  it("gives a Span with no solid part no label, and no room for one", () => {
+    const p = place(span({ startRangeEnd: 300, endRangeStart: 200 }));
+    expect(p.parts?.map((q) => q.hatched)).toEqual([true]);
+    expect(miniLabelPart(p)).toBeNull();
+    expect(p.label).toBeNull();
   });
 });
