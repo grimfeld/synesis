@@ -673,6 +673,7 @@ export const fr: Dict = {
     card_setup: "Configurer",
     card_title: "Titre de la carte",
     card_move: "Déplacer la carte",
+    card_arrange: "Disposer la carte",
     card_resize: "Redimensionner la carte",
     card_remove: "Retirer la carte",
     card_removed: "Carte retirée.",

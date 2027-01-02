@@ -752,6 +752,7 @@ export const en = {
     card_setup: "Set up",
     card_title: "Card title",
     card_move: "Move card",
+    card_arrange: "Arrange card",
     card_resize: "Resize card",
     card_remove: "Remove card",
     card_removed: "Card removed.",

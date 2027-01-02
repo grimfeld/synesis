@@ -380,7 +380,7 @@ function CardBox({
       {editing && column && (
         <div
           role="group"
-          aria-label={t.dashboard.card_move}
+          aria-label={t.dashboard.card_arrange}
           data-testid="card-arrange"
           className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
         >

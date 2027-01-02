@@ -510,6 +510,7 @@ describe("Dashboard cards on a phone, in a narrow Pane and from the keyboard", (
           cy.get(`[data-testid=${tool}]`).should("be.visible");
         cy.get("[data-testid=card-move]").should("not.exist");
         cy.get("[data-testid=card-resize]").should("not.exist");
+        cy.get("[data-testid=card-arrange]").should("have.attr", "role", "group").and("have.attr", "aria-label", en.dashboard.card_arrange);
       });
       cardEl("a").find("[data-testid=card-move-up]").should("be.disabled");
       cardEl("c").find("[data-testid=card-move-down]").should("be.disabled");
