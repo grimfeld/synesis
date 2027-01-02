@@ -11,6 +11,7 @@ pub mod cloud;
 pub mod config;
 pub mod dashboard;
 pub mod dates;
+pub mod descent;
 pub mod device_id;
 pub mod document;
 pub mod excerpt;

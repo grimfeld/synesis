@@ -119,6 +119,9 @@ import { groupBacklinks, viaSummary } from "@/lib/backlinks";
 import { sectionEntries, wholeExcerpt } from "@/lib/sections";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
 import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
+import { MadeFromItSection, MadeFromSection } from "@/components/DescentSection";
+import { withoutDescent } from "@/lib/descent";
+import { useDescent } from "@/lib/useDescent";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
 import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
@@ -207,7 +210,14 @@ export function HubView({ id }: { id: string }) {
     deps: { types: ["composition"] },
     fetch: () => api.boardsReferencing(id),
   });
-  const backlinks = useMemo(() => backlinksData ?? [], [backlinksData]);
+  // A Translation's Descent sections list the pages on either side of it:
+  // they are not listed again among its backlinks (spec #686). Asked once,
+  // here, for both.
+  const isTranslation = doc?.summary.type === "translation";
+  const { data: answer } = useDescent(id, mtime ?? 0, isTranslation);
+  // Only a Translation has one: a page that stopped being one keeps no answer.
+  const descent = (isTranslation && answer) || undefined;
+  const backlinks = useMemo(() => withoutDescent(backlinksData ?? [], descent), [backlinksData, descent]);
   const unlinked = useMemo<UnlinkedMentionsData>(
     () => unlinkedData ?? { items: [], total: 0 },
     [unlinkedData],
@@ -517,6 +527,7 @@ export function HubView({ id }: { id: string }) {
               added={added}
               status={d.status}
               eventCharacters={eventCharacters}
+              descent={descent}
             />
             {boards.length > 0 && (
               <Section
@@ -1374,6 +1385,13 @@ const HUB_SECTIONS: Record<
   translation: {
     before: ({ doc, fm, onFmChange }) => (
       <TranslationSection doc={doc} fm={fm} onFmChange={onFmChange} />
+    ),
+    // Its Descent (spec #686), one list under the other at every width.
+    after: ({ doc, fm, descent }) => (
+      <>
+        <MadeFromSection doc={doc} fm={fm} />
+        <MadeFromItSection doc={doc} descent={descent} />
+      </>
     ),
   },
   event: {

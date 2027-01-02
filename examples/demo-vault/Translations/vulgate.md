@@ -7,6 +7,7 @@ start: "382 CE"
 end: "c. 405 CE"
 language: "Latin"
 original_text: false
+made_from: ["[[Masoretic Text]]", "[[Septuagint]]"]
 aliases: []
 ---
-Jerome's Latin Bible, begun with the Gospels and finished from the Hebrew rather than from the [[Septuagint]].
+Jerome's Latin Bible, begun with the Gospels and finished from the Hebrew rather than from the [[Septuagint]]; its Psalms stayed the ones Jerome had put into Latin from the Greek.

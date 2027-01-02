@@ -22,6 +22,7 @@ import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { PanelTitle } from "@/components/Field";
 import {
+  BarParts,
   certaintyAttrs,
   pointLook,
   rangeFill,
@@ -37,18 +38,53 @@ function labelWidth(label: string) {
   return label.length * 5.7;
 }
 
+/** A span's label is drawn only on a solid stretch wider than this. */
+const LABEL_MIN_PX = 40;
+
+/**
+ * The stretch of a span's bar that carries its label on the small timeline:
+ * the whole bar, or for a Span with a range end its first solid part, so the
+ * label never sits over hatching. `faded` when that stretch's left end fades
+ * (an approximate or guessed start with no range before it), where light
+ * text would vanish. Null, and the label is neither drawn nor given room,
+ * for a point, a range, a mark with no label, a bar with no solid part, a
+ * stretch no wider than LABEL_MIN_PX, or a solid part before hatching that
+ * the name would run past.
+ */
+export function miniLabelPart(p: Placed): { x: number; x2: number; faded: boolean } | null {
+  if (p.x2 == null || p.range || p.label == null) return null;
+  const from = p.marks[0].fromCertainty;
+  let part: { x: number; x2: number; faded: boolean };
+  if (!p.parts) {
+    part = { x: p.x, x2: p.x2, faded: from !== "exact" };
+  } else {
+    const i = p.parts.findIndex((q) => !q.hatched);
+    if (i < 0) return null;
+    // A solid part after a hatched start does not fade (`BarParts`).
+    part = { x: p.parts[i].x, x2: p.parts[i].x2, faded: i === 0 && from !== "exact" };
+  }
+  const room = part.x2 - part.x;
+  if (room <= LABEL_MIN_PX) return null;
+  // Past its solid part the name would run onto hatching in light ink.
+  if (p.parts && 6 + labelWidth(p.label) > room) return null;
+  return part;
+}
+
 /**
  * One Lane's marks placed on the small timeline, with the labels that fit.
- * A range carries no label (it would sit over its hatching), so it reserves
- * no room that could cost a neighbour its label.
+ * A mark whose label `miniLabelPart` would not draw (a range, a bar all
+ * hatched, a stretch too short for its name) reserves no room that could
+ * cost a neighbour its label.
  */
 export function miniPlaced(
   marks: Mark[],
   x: (year: number) => number,
   right: number,
 ): Placed[] {
-  const placed = placeMarks(marks, x, right).map((p) => (p.range ? { ...p, label: null } : p));
-  return resolveLabels(placed, labelWidth, right, (p) => p.x + 6);
+  const placed = placeMarks(marks, x, right).map((p) =>
+    p.x2 != null && miniLabelPart(p) == null ? { ...p, label: null } : p,
+  );
+  return resolveLabels(placed, labelWidth, right, (p) => (miniLabelPart(p)?.x ?? p.x) + 6);
 }
 
 /** The Subject's own Dates, then the Events naming it, as at most two Lanes. */
@@ -184,9 +220,11 @@ function MiniMark({
   const cy = mid - (p.overSpan ? 6 : 0);
   const look = pointLook(m.fromCertainty);
   const fadeId = useFadeIds();
-  // A range is hatched over its years (ADR 0036), as on the Timeline.
+  const labelPart = miniLabelPart(p);
+  // A range is hatched over its years (ADR 0036), as on the Timeline, and so
+  // is a Span's range end (`BarParts`).
   const bar =
-    p.x2 == null
+    p.x2 == null || p.parts
       ? null
       : p.range
         ? rangeFill(fadeId, color)
@@ -209,7 +247,18 @@ function MiniMark({
           : markTitle(m)}
       </title>
       {bar?.def}
-      {p.x2 != null ? (
+      {p.parts ? (
+        <BarParts
+          parts={p.parts}
+          id={fadeId}
+          color={color}
+          y={mid - 5}
+          h={10}
+          rx={3}
+          from={m.fromCertainty}
+          to={m.toCertainty}
+        />
+      ) : p.x2 != null ? (
         <rect
           x={p.x}
           y={mid - 5}
@@ -251,14 +300,15 @@ function MiniMark({
           strokeDasharray={look.dash}
         />
       )}
-      {/* Only a span is wide enough to carry a label, and it carries it inside; not over hatching. */}
-      {p.label != null && p.x2 != null && !p.range && p.x2 - p.x > 40 && (
+      {/* Only a span is wide enough to carry a label, and it carries it inside, on a solid stretch, never over hatching. */}
+      {labelPart && (
         <text
-          x={p.x + 6}
+          data-testid="mini-label"
+          x={labelPart.x + 6}
           y={mid + 3.5}
           // Over a faded start, light text on a light bar would vanish.
           className={`pointer-events-none text-[10px] font-medium ${
-            m.fromCertainty === "exact" ? "fill-background" : "fill-foreground"
+            labelPart.faded ? "fill-foreground" : "fill-background"
           }`}
         >
           {p.label}
