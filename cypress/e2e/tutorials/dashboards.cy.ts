@@ -3,7 +3,8 @@
 // Tutorial fails here (PLAN §25.13). It is also the spec's one e2e case
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
 // and, since spec #615, give it a Document card and arrange it; since spec
-// #616, a List card, which shows a new matching Note by itself.
+// #616, a List card, which shows a new matching Note by itself; since spec
+// #634, one started from a Source's page.
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -129,9 +130,40 @@ describe("Tutorial: Dashboards", () => {
     });
     cy.tutorialNext();
 
-    // 6. Try it once: leave the page, open the list again from the sidebar,
-    // and find it at the top, since it was used last, with its cards.
+    // 6. Start one from a Source's page: its Dashboards line offers New
+    // Dashboard alone, which makes one named after the Source with a single
+    // List card of it, and opens it; Back, and the line lists it.
     cy.tutorialStep(5);
+    const source = "Jesus, the Way";
+    cy.docByTitle(source).then((s) => {
+      cy.openDoc(source);
+      cy.hubTitle(source);
+      cy.get("[data-testid=hub-dashboard]").should("not.exist");
+      cy.get("[data-testid=hub-dashboard-new]").should("contain", "New Dashboard").click();
+      cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", source).and("have.focus");
+      card().should("have.length", 1).and("have.attr", "data-kind", "list");
+      cy.get("[data-testid=list-card-item]").should("have.length.greaterThan", 0);
+      cy.query<{ id: string; path: string; title: string }[]>({ kind: "list", docType: "dashboard" }).then((all) => {
+        const made = all.filter((d) => d.title === source);
+        expect(made).to.have.length(1);
+        cardsSaved(made[0].path, "one List card of the Source", (f) => f.cards.length === 1).then((f) => {
+          expect(f.cards[0].kind).to.equal("list");
+          expect(f.cards[0].choices).to.deep.include({ source: s.id, kinds: ["note", "clipping"] });
+        });
+      });
+    });
+    cy.tutorialCommand("nav.back");
+    cy.hubTitle(source);
+    cy.get("[data-testid=hub-dashboard]").should("have.length", 1).and("contain", source);
+    cy.tutorialNext();
+
+    // 7. Try it once: work on yours again, leave the page, open the list
+    // again from the sidebar, and find it at the top, since it was used
+    // last, with its cards.
+    cy.tutorialStep(6);
+    cy.get("[data-testid=nav-dashboards]").click();
+    cy.contains("[data-testid=dashboards-row]", "The life of Moses").click();
+    cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", "The life of Moses");
     cy.tutorialCommand("nav.home");
     cy.get("[data-testid=dashboard-page]").should("not.exist");
     cy.get("[data-testid=nav-dashboards]").click();

@@ -61,7 +61,7 @@ import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useBoxText } from "@/lib/useBoxText";
 import { useOnce } from "@/lib/useOnce";
 import { useQuery } from "@/lib/useQuery";
-import { LIST_SUBJECT_TYPES } from "@/lib/listCard";
+import { offersNewDashboard } from "@/lib/newDashboard";
 import { DashboardsLine } from "./dashboard/DashboardsLine";
 import { placesOfScripture } from "@/lib/placesOf";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
@@ -506,7 +506,7 @@ export function HubView({ id }: { id: string }) {
             onFmChange={d.onFmChange}
             library={library}
           />
-          {(type === "source" || LIST_SUBJECT_TYPES.includes(type)) && <DashboardsLine page={id} />}
+          {offersNewDashboard(type) && <DashboardsLine page={id} />}
           <div className="mt-8 space-y-8">
             <TypeSection
               doc={doc}

@@ -328,19 +328,21 @@ describe("Locale layout", () => {
       });
 
       // The Dashboards line on a Source's and a Subject's page (spec #634):
-      // its label, "Aucun pour l’instant" with none, and long Dashboard names
-      // that end in an ellipsis inside the line, at 390px and at 320px.
+      // its label, "Nouveau Tableau" offered alone with none, and long
+      // Dashboard names that end in an ellipsis inside the line beside it, at
+      // 390px and at 320px.
       for (const width of [390, 320]) {
         it(`keeps the Dashboards line inside a Source's and a Subject's page at ${width}px`, () => {
           cy.viewport(width, 844);
           cy.openDoc("Endurance");
-          cy.get("[data-testid=hub-dashboards-none]").should("be.visible");
+          cy.get("[data-testid=hub-dashboard-new]").should("be.visible");
           expectNoOverflow();
           dashboardAbout("Une étude approfondie de l’endurance chrétienne face aux épreuves", "Jesus, the Way");
           dashboardAbout("Lecture suivie", "Jesus, the Way");
           cy.openApp();
           cy.openDoc("Jesus, the Way");
           cy.get("[data-testid=hub-dashboard]").should("have.length", 2);
+          cy.get("[data-testid=hub-dashboard-new]").should("be.visible");
           expectNoOverflow();
         });
       }

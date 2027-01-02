@@ -686,7 +686,7 @@ export const fr: Dict = {
     /** The Dashboards line on a Source's or a Subject's page (spec #634). */
     about_title: "Tableaux",
     about_label: "Tableaux qui portent sur cette page",
-    about_none: "Aucun pour l’instant.",
+    new_about: "Nouveau Tableau sur cette page",
     edit: "Modifier",
     intro: "Introduction",
     intro_placeholder: "Écrivez une introduction : le sujet de cette étude et ce qu’elle rassemble.",

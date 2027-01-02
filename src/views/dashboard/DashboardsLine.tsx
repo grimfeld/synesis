@@ -2,18 +2,19 @@
 // Dashboard with a card about the page (a List card's Source or Subject, a
 // Document card's page), by title, each opening it. The engine answers which
 // (`api.dashboardsAbout`); cards hold ids, so a rename of the page or of a
-// Dashboard changes nothing here. With none, the line still stands and says
-// so; `action` (New Dashboard, #638) closes the line in either case. With
-// many, the list scrolls within a few rows rather than push the page down.
-import type { ReactNode } from "react";
-import { LayoutDashboard } from "lucide-react";
+// Dashboard changes nothing here. New Dashboard (#638) closes the line,
+// offered alone when there is none. With many, the list scrolls within a few
+// rows rather than push the page down.
+import { LayoutDashboard, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { api, type DocSummary } from "@/lib/api";
+import { newDashboardAbout } from "@/lib/newDashboard";
 import { useStore } from "@/lib/store";
 import { focusOpenedTitle } from "@/components/KnownPlaceNotice";
 import { useQuery } from "@/lib/useQuery";
 import { useT } from "@/i18n";
 
-export function DashboardsLine({ page, action }: { page: string; action?: ReactNode }) {
+export function DashboardsLine({ page }: { page: string }) {
   const s = useStore();
   const t = useT();
   // A Dashboard made, renamed or deleted, or its cards changed, is a change
@@ -42,11 +43,6 @@ export function DashboardsLine({ page, action }: { page: string; action?: ReactN
       <h2 id={labelId} className="shrink-0 py-1 text-muted-foreground" aria-label={t.dashboard.about_label}>
         {t.dashboard.about_title}
       </h2>
-      {data && dashboards.length === 0 && (
-        <p data-testid="hub-dashboards-none" className="min-w-0 py-1 text-muted-foreground">
-          {t.dashboard.about_none}
-        </p>
-      )}
       {dashboards.length > 0 && (
         <ul
           data-testid="hub-dashboards-list"
@@ -68,7 +64,18 @@ export function DashboardsLine({ page, action }: { page: string; action?: ReactN
           ))}
         </ul>
       )}
-      {action}
+      <button
+        type="button"
+        data-testid="hub-dashboard-new"
+        className="m-[3px] flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-normal rounded-md px-2 py-0.5 text-left text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        onClick={() => {
+          const doc = s.docsById.get(page);
+          if (doc) newDashboardAbout(s, doc).catch((e) => toast.error(String(e)));
+        }}
+      >
+        <Plus aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0">{t.new_type.dashboard}</span>
+      </button>
     </section>
   );
 }
