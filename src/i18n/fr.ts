@@ -582,6 +582,7 @@ export const fr: Dict = {
   pane_swap: "Échanger les volets",
   pane_divider: "Redimensionner les volets",
   tab_new: "Nouvel onglet",
+  tab_open_new: "Ouvrir dans un nouvel onglet",
   tab_row: "Onglets",
   tab_close: "Fermer l’onglet",
   tab_close_named: (name: string) => `Fermer « ${name} »`,

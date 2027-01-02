@@ -65,20 +65,35 @@ describe("the Pane Commands", () => {
   });
 });
 
+const home = { view: { kind: "home" } as const, docTab: "talk" as const };
+
 describe("the tab Commands", () => {
   it("offer New tab with Mod+T where tabs are available, opening a tab", () => {
     const dispatchPanes = vi.fn();
-    const list = tabCommands({ twoPanesFit: true, dispatchPanes, tabs: initialTabs() }, en);
-    expect(list.map((c) => [c.id, c.title, c.shortcut])).toEqual([["tab.new", en.tab_new, "Mod+T"]]);
-    list[0].run();
+    const list = tabCommands({ ...home, twoPanesFit: true, dispatchPanes, tabs: initialTabs() }, en);
+    const newTab = list.find((c) => c.id === "tab.new");
+    expect([newTab?.title, newTab?.shortcut]).toEqual([en.tab_new, "Mod+T"]);
+    newTab!.run();
     expect(dispatchPanes).toHaveBeenCalledWith({ type: "newTab" });
-    expect(tabCommands({ twoPanesFit: false, dispatchPanes, tabs: initialTabs() }, en)).toEqual([]);
+    expect(tabCommands({ ...home, twoPanesFit: false, dispatchPanes, tabs: initialTabs() }, en)).toEqual([]);
+  });
+
+  it("offer Open in new tab where tabs are available, opening the page in use with its face in a tab shown at once", () => {
+    const dispatchPanes = vi.fn();
+    const view = { kind: "doc", id: "notes/a.md" } as const;
+    const list = tabCommands({ view, docTab: "split", twoPanesFit: true, dispatchPanes, tabs: initialTabs() }, en);
+    const open = list.find((c) => c.id === "tab.open_new");
+    expect(open?.title).toBe(en.tab_open_new);
+    open!.run();
+    expect(dispatchPanes).toHaveBeenCalledWith({ type: "newTab", view, docTab: "split" });
+    const ids = tabCommands({ view, docTab: "talk", twoPanesFit: false, dispatchPanes, tabs: initialTabs() }, en).map((c) => c.id);
+    expect(ids).not.toContain("tab.open_new");
   });
 
   it("offer Next and Previous tab on Ctrl+Tab and Ctrl+Shift+Tab with two tabs, over the editor", () => {
     const dispatchPanes = vi.fn();
     const tabs = tabsReducer(initialTabs(), { type: "newTab" });
-    const list = tabCommands({ twoPanesFit: true, dispatchPanes, tabs }, en);
+    const list = tabCommands({ ...home, twoPanesFit: true, dispatchPanes, tabs }, en);
     const cycle = list.filter((c) => c.id === "tab.next" || c.id === "tab.previous");
     expect(cycle.map((c) => [c.id, c.title, c.shortcut, c.overEditor])).toEqual([
       ["tab.next", en.tab_next, "Ctrl+Tab", true],
@@ -93,20 +108,20 @@ describe("the tab Commands", () => {
   it("leave Ctrl+Tab alone with one tab, or where tabs aren't available", () => {
     const dispatchPanes = vi.fn();
     const ids = (twoPanesFit: boolean, tabs = initialTabs()) =>
-      tabCommands({ twoPanesFit, dispatchPanes, tabs }, en).map((c) => c.id);
-    expect(ids(true)).toEqual(["tab.new"]);
+      tabCommands({ ...home, twoPanesFit, dispatchPanes, tabs }, en).map((c) => c.id);
+    expect(ids(true)).toEqual(["tab.new", "tab.open_new"]);
     expect(ids(false, tabsReducer(initialTabs(), { type: "newTab" }))).toEqual([]);
   });
 
   it("offer Close tab with Mod+W only with a tab to close, closing the one shown", () => {
     const dispatchPanes = vi.fn();
     const twoTabs = tabsReducer(initialTabs(), { type: "newTab" });
-    const close = tabCommands({ twoPanesFit: true, tabs: twoTabs, dispatchPanes }, en).find((c) => c.id === "tab.close");
+    const close = tabCommands({ ...home, twoPanesFit: true, tabs: twoTabs, dispatchPanes }, en).find((c) => c.id === "tab.close");
     expect([close?.title, close?.shortcut, close?.inAppMenu]).toEqual([en.tab_close, "Mod+W", true]);
     close!.run();
     expect(dispatchPanes).toHaveBeenCalledWith({ type: "closeTab" });
     const ids = (o: { twoPanesFit: boolean; tabs: typeof twoTabs }) =>
-      tabCommands({ ...o, dispatchPanes }, en).map((c) => c.id);
+      tabCommands({ ...home, ...o, dispatchPanes }, en).map((c) => c.id);
     expect(ids({ twoPanesFit: true, tabs: initialTabs() })).not.toContain("tab.close");
     expect(ids({ twoPanesFit: false, tabs: twoTabs })).not.toContain("tab.close");
   });
