@@ -8,9 +8,8 @@
 // when it lists a Dashboard. With many, the list scrolls within a few rows
 // rather than push the page down.
 import { LayoutDashboard, Plus } from "lucide-react";
-import { toast } from "sonner";
 import { api, type DocSummary } from "@/lib/api";
-import { newDashboardAbout } from "@/lib/newDashboard";
+import { runNewDashboard } from "@/lib/newDashboard";
 import { useStore } from "@/lib/store";
 import { openDashboard } from "@/lib/openDashboard";
 import { useQuery } from "@/lib/useQuery";
@@ -69,7 +68,7 @@ export function DashboardsLine({ page, offersNew }: { page: string; offersNew: b
           className="m-[3px] flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-normal rounded-md px-2 py-0.5 text-left text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           onClick={() => {
             const doc = s.docsById.get(page);
-            if (doc) newDashboardAbout(s, doc).catch((e) => toast.error(String(e)));
+            if (doc) void runNewDashboard(s, doc);
           }}
         >
           <Plus aria-hidden className="size-3.5 shrink-0" />

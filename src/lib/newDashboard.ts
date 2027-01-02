@@ -7,6 +7,7 @@ import { api, type Dashboard, type DocSummary, type DocType } from "./api";
 import { NEW_CARD_SIZE, newCardId } from "./dashboardGrid";
 import { LIST_SUBJECT_TYPES } from "./listCard";
 import type { useStore } from "./store";
+import { toast } from "sonner";
 import { openDashboard } from "./openDashboard";
 
 /** Whether a page of this type offers New Dashboard: a Source, or a List card's Subject. */
@@ -65,4 +66,12 @@ export async function newDashboardAbout(
   }
   await s.announceChanged([id]);
   openDashboard(s, id);
+}
+
+/** New Dashboard as the Dashboards line's button and the Command run it: its error shown, never thrown. */
+export function runNewDashboard(
+  s: Parameters<typeof newDashboardAbout>[0],
+  page: Parameters<typeof newDashboardAbout>[1],
+): Promise<void> {
+  return newDashboardAbout(s, page).catch((e) => void toast.error(String(e)));
 }

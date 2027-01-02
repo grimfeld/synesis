@@ -65,7 +65,7 @@ import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
 import { openStudyNote } from "@/lib/openStudyNote";
-import { newDashboardAbout, offersNewDashboard } from "@/lib/newDashboard";
+import { offersNewDashboard, runNewDashboard } from "@/lib/newDashboard";
 import { focusOpenedPane, focusShownTab, leaveFocus } from "@/lib/focusPane";
 import {
   EDITOR_COMMANDS,
@@ -656,7 +656,7 @@ export function useCommands(): Command[] {
           icon: LayoutDashboard,
           keywords: `${t.types_plural.dashboard} dashboard study card list notes clippings`,
           run: () => {
-            newDashboardAbout(s, doc).catch((e) => toast.error(String(e)));
+            void runNewDashboard(s, doc);
           },
         });
     }
