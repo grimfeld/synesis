@@ -85,6 +85,15 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("end", PropertyType::Date),
     // Kinship (ADR 0024): stored once, on the child or on either spouse.
     ("father", PropertyType::Link),
+    // An Artifact's find (ADR 0038): the year, as text, so it never reaches
+    // the Timeline; `found_at` is the Place.
+    ("found", PropertyType::Text),
+    ("found_at", PropertyType::Link),
+    // The Passages an Artifact Holds, as the user typed them (CONTEXT.md,
+    // Holds). Read as Passages for its page, never as Mentions.
+    ("holds", PropertyType::List),
+    // Where an Artifact is kept now, in the user's words: a museum, a library.
+    ("kept_at", PropertyType::Text),
     ("kind", PropertyType::Text),
     // A Translation's language, in the user's own words: "Latin", "Hebrew
     // and Aramaic" (ADR 0037). No list to pick from.
@@ -92,6 +101,10 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("lat", PropertyType::Number),
     ("locator", PropertyType::Text),
     ("lon", PropertyType::Number),
+    // When and where an Artifact was made (ADR 0038): the dating the user
+    // goes with, which may be a range, and the Place.
+    ("made", PropertyType::Date),
+    ("made_at", PropertyType::Link),
     // Descent (CONTEXT.md): the Translations this one was made from, stored
     // on the later one only; those made from it are read from the other side.
     ("made_from", PropertyType::List),

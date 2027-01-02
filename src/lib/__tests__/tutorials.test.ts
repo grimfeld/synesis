@@ -106,7 +106,7 @@ describe("the bundled Tutorials", () => {
   it("name only Commands that exist", () => {
     // The type table arrives from the engine with a Vault; these are its
     // creatable types (`DocType::is_creatable`), the ones with a New command.
-    const creatable: DocType[] = ["note", "clipping", "composition", "source", "place", "character", "concept", "event", "journey", "translation", "dashboard"];
+    const creatable: DocType[] = ["note", "clipping", "composition", "source", "place", "character", "concept", "event", "journey", "translation", "artifact", "dashboard"];
     const known = new Set(knownCommandIds(creatable));
     for (const [path, md] of files) for (const id of commandLinks(md)) expect(known.has(id), `${path}: command:${id}`).toBe(true);
   });
@@ -139,7 +139,7 @@ describe("tutorialsFor", () => {
   const places: TutorialPlace[] = [
     ...[...VIEW_KINDS, "board" as const, "dashboard" as const, "welcome" as const, "sidebar" as const].map((kind) => ({ kind })),
     ...(["note", "clipping", "composition"] as DocType[]).map((type) => ({ kind: "editor" as const, type })),
-    ...(["source", "book", "chapter", "verse", "place", "character", "concept", "event", "journey", "translation"] as DocType[]).map((type) => ({ kind: "hub" as const, type })),
+    ...(["source", "book", "chapter", "verse", "place", "character", "concept", "event", "journey", "translation", "artifact"] as DocType[]).map((type) => ({ kind: "hub" as const, type })),
   ];
 
   it.each(places.map((p) => [JSON.stringify(p), p]))("%s lists at least one Tutorial that exists", (_, place) => {
@@ -196,6 +196,13 @@ describe("tutorialsFor", () => {
     }
     expect(tutorialsFor({ kind: "home" }, "mac")).toContain("tabs");
     expect(FEATURE_TUTORIALS).toContain("tabs");
+  });
+
+  it("offers the Artifacts Tutorial first on an Artifact's page, and on no other", () => {
+    expect(tutorialsFor({ kind: "hub", type: "artifact" })[0]).toBe("artifacts");
+    expect(tutorialsFor({ kind: "hub", type: "artifact" })).toContain("hubs");
+    expect(tutorialsFor({ kind: "hub", type: "concept" })).not.toContain("artifacts");
+    expect(FEATURE_TUTORIALS).toContain("artifacts");
   });
 
   it("lists nothing twice", () => {

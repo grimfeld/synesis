@@ -62,6 +62,7 @@ import { filterKeyOf, useMapFollow } from "./useMapFollow";
 import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
+import { timelineRows } from "@/lib/timelineFilters";
 import { lastYearOf, yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, MAX_ZOOM, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
@@ -340,7 +341,8 @@ export function MapView() {
         api.regions(),
         api.docTags(),
       ]);
-      return { rows, links, ties, members, docTags };
+      // The Timeline's rows, so the Period slider spans the same years.
+      return { rows: timelineRows(rows), links, ties, members, docTags };
     },
   });
   // Places the gazetteer could give a kind (PLAN §27.13), for the legend's offer.

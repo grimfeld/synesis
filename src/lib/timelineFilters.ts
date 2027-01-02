@@ -2,7 +2,7 @@
 // in-view mode and Event lines are this Device's; the hidden Lanes are this
 // Device's for one Vault (they name documents). The Tag, Property and search
 // filters live for the session only.
-import type { DocSummary, DocType } from "./api";
+import type { DatedProperty, DocSummary, DocTag, DocType } from "./api";
 import type { Filters } from "./timeline";
 import type { TimelinePick } from "./timelinePick";
 
@@ -18,6 +18,34 @@ export const TIMELINE_TYPES: DocType[] = [
   // A Translation's `start` / `end` (spec #685); last, as its section is.
   "translation",
 ];
+
+/**
+ * The kinds whose Dates draw no Lane yet: an Artifact's Made waits for its
+ * own Timeline section (#669), so the Timeline opens as it did before.
+ */
+const OFF_TIMELINE: readonly DocType[] = ["artifact"];
+
+/**
+ * Every kind's Date rows but `OFF_TIMELINE`'s: what the Timeline draws, and
+ * what the Map's Period slider spans, so both cover the same years.
+ */
+export function timelineRows(rows: DatedProperty[]): DatedProperty[] {
+  return rows.filter((r) => !OFF_TIMELINE.includes(r.doc.type));
+}
+
+/**
+ * What the Timeline draws from: `timelineRows`, and the Tags of what is left
+ * (`api.timelineTags` holds dated documents only, so a kind left out would
+ * still offer its Tags as chips).
+ */
+export function onTimeline<T extends { rows: DatedProperty[]; docTags: DocTag[] }>(data: T): T {
+  const off = new Set(data.rows.filter((r) => OFF_TIMELINE.includes(r.doc.type)).map((r) => r.doc.id));
+  return {
+    ...data,
+    rows: timelineRows(data.rows),
+    docTags: data.docTags.filter((d) => !off.has(d.doc)),
+  };
+}
 
 /** A new set of filters, or a change to apply to the latest ones. */
 export type FiltersUpdate = Filters | ((f: Filters) => Filters);

@@ -41,6 +41,12 @@ describe("parsePaletteQuery", () => {
     expect(parsePaletteQuery("type:Écriture", fr).filters).toEqual(["scripture"]);
   });
 
+  it("narrows to Artifacts, in English and in French", () => {
+    expect(parsePaletteQuery("type:artifact scroll").types).toEqual(["artifact"]);
+    const names = paletteTypeNames(frDict);
+    expect(parsePaletteQuery("type:artefacts", names).filters).toEqual(["artifact"]);
+  });
+
   it("keeps an unknown type: in the text instead of filtering to nothing", () => {
     const q = parsePaletteQuery("type:banana split");
     expect(q.filters).toEqual([]);

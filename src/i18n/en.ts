@@ -33,6 +33,7 @@ export const en = {
     event: "New Event",
     journey: "New Journey",
     translation: "New Translation",
+    artifact: "New Artifact",
     dashboard: "New Dashboard",
     other: "New document",
   },
@@ -50,6 +51,7 @@ export const en = {
     event: "Event",
     journey: "Journey",
     translation: "Translation",
+    artifact: "Artifact",
     dashboard: "Dashboard",
     other: "Other",
   },
@@ -67,6 +69,7 @@ export const en = {
     event: "Events",
     journey: "Journeys",
     translation: "Translations",
+    artifact: "Artifacts",
     dashboard: "Dashboards",
     other: "Other",
   },
@@ -570,11 +573,18 @@ export const en = {
     duration: "Duration (minutes)",
     end: "End",
     father: "Father",
+    // An Artifact's facts (ADR 0038): when it was found, as text, and where.
+    found: "Found",
+    found_at: "Found at",
+    holds: "Holds",
+    kept_at: "Kept at",
     kind: "Kind",
     language: "Language",
     lat: "Latitude",
     locator: "Locator",
     lon: "Longitude",
+    made: "Made",
+    made_at: "Made at",
     made_from: "Made from",
     modern_name: "Modern name",
     mother: "Mother",
@@ -903,6 +913,34 @@ export const en = {
     language: "Language",
     language_placeholder: "Latin, Hebrew and Aramaic…",
     original_text_hint: "A text in the languages the Bible was written in, such as the Masoretic Text.",
+  },
+  /** An Artifact's page (spec #667): its kind and its facts. */
+  artifact: {
+    kind_none: "No kind",
+    kinds: {
+      manuscript: "Manuscript",
+      inscription: "Inscription",
+      seal: "Seal",
+      coin: "Coin",
+      object: "Object",
+    },
+    /** The button of an empty fact. */
+    add: "Add",
+    /** Its accessible name: the button says "Add" under the fact's name. */
+    add_fact: (fact: string) => `Add ${fact}`,
+    edit_fact: (fact: string) => `Edit ${fact}`,
+    done: "Done",
+    /** On the page, `url` is its web address. */
+    url: "Web address",
+    open_url: "Open the web address",
+    /** Its button, pressed on an address that is not a web page's. */
+    url_not_web: "Only an address that starts with https:// or http:// opens in the browser.",
+    found_placeholder: "1947",
+    kept_at_placeholder: "Israel Museum, Jerusalem",
+    url_placeholder: "https://…",
+    holds_hint: "One thing per line, such as Isaiah or Exodus 20:2–17.",
+    /** Beside a line of Holds that is not a Passage, kept as typed. */
+    holds_unread: "Not read as a Passage",
   },
   /** A Translation's Descent on its page (spec #686): Made from, and the Translations made from it. */
   descent: {
