@@ -33,11 +33,11 @@ describe("People", () => {
 
   it("saves a new Person with type: character in the Characters folder", () => {
     cy.runCommand("New Person");
-    cy.get("[data-testid=new-doc-title]").type("Jerome");
+    cy.get("[data-testid=new-doc-title]").type("Origen");
     cy.get("[data-testid=submit-doc]").click();
-    cy.hubTitle("Jerome");
-    cy.docByTitle("Jerome").then((d) => {
-      expect(d.path).to.match(/^Characters\/jerome\.md$/i);
+    cy.hubTitle("Origen");
+    cy.docByTitle("Origen").then((d) => {
+      expect(d.path).to.match(/^Characters\/origen\.md$/i);
       expect(d.type).to.eq("character");
       cy.task<string>("file:read", vaultFile(d.path)).should("match", /^type: character$/m);
     });

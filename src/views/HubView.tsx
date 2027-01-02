@@ -117,6 +117,9 @@ import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { MadeFromItSection, MadeFromSection } from "@/components/DescentSection";
 import { withoutDescent } from "@/lib/descent";
 import { useDescent } from "@/lib/useDescent";
+import { PersonTranslationsSection, TranslatorsSection } from "@/components/TranslatorsSection";
+import { withoutTranslations } from "@/lib/translators";
+import { useTranslationsBy } from "@/lib/useTranslationsBy";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
 import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
@@ -211,7 +214,15 @@ export function HubView({ id }: { id: string }) {
   const { data: answer } = useDescent(id, mtime ?? 0, isTranslation);
   // Only a Translation has one: a page that stopped being one keeps no answer.
   const descent = (isTranslation && answer) || undefined;
-  const backlinks = useMemo(() => withoutDescent(backlinksData ?? [], descent), [backlinksData, descent]);
+  // A Person's Translations section lists the Translations naming them
+  // among their translators: not listed again among the backlinks (spec #687).
+  const isCharacter = doc?.summary.type === "character";
+  const { data: translationsBy } = useTranslationsBy(id, mtime ?? 0, isCharacter);
+  const translations = (isCharacter && translationsBy) || undefined;
+  const backlinks = useMemo(
+    () => withoutTranslations(withoutDescent(backlinksData ?? [], descent), translations),
+    [backlinksData, descent, translations],
+  );
   const unlinked = useMemo<UnlinkedMentionsData>(
     () => unlinkedData ?? { items: [], total: 0 },
     [unlinkedData],
@@ -522,6 +533,7 @@ export function HubView({ id }: { id: string }) {
               status={d.status}
               eventCharacters={eventCharacters}
               descent={descent}
+              translations={translations}
             />
             {boards.length > 0 && (
               <Section
@@ -1380,8 +1392,12 @@ const HUB_SECTIONS: Record<
     after: ({ doc }) => <HubEventsSection doc={doc} />,
   },
   translation: {
+    // Its Language and mark, then its Translators (spec #687).
     before: ({ doc, fm, onFmChange }) => (
-      <TranslationSection doc={doc} fm={fm} onFmChange={onFmChange} />
+      <>
+        <TranslationSection doc={doc} fm={fm} onFmChange={onFmChange} />
+        <TranslatorsSection doc={doc} fm={fm} />
+      </>
     ),
     // Its Descent (spec #686), one list under the other at every width.
     after: ({ doc, fm, descent }) => (
@@ -1407,12 +1423,14 @@ const HUB_SECTIONS: Record<
     ),
   },
   character: {
-    after: ({ doc, fm, onFmChange }) => (
+    after: ({ doc, fm, onFmChange, translations }) => (
       <>
         <HubEventsSection doc={doc} side="character" />
         <FamilySection doc={doc} fm={fm} onFmChange={onFmChange} />
         <RelationsSection doc={doc} />
         <HubTiesSection doc={doc} fm={fm} />
+        {/* The Translations naming them among their translators (spec #687). */}
+        <PersonTranslationsSection translations={translations} />
       </>
     ),
   },

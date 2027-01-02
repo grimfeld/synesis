@@ -829,6 +829,9 @@ export const fr: Dict = {
     language: "Langue",
     language_placeholder: "latin, hébreu et araméen…",
     original_text_hint: "Un texte dans les langues où la Bible a été écrite, comme le Texte massorétique.",
+    add_translator: "Ajouter un traducteur",
+    search_translators: "Chercher un Personnage, ou taper un nom…",
+    translator_as_text: (words: string) => `Ajouter «\u202f${words}\u202f» comme texte`,
   },
   artifact: {
     kind_none: "Aucun genre",

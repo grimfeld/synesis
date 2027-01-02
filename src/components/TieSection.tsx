@@ -1,11 +1,12 @@
 // A Hub's tie sections (spec #362): an Event's Place, picked, changed and
 // cleared on its Hub, and its Characters, added and removed; a Translation's
-// Made from (spec #686), with the entries it leaves out above its list. Each
+// Made from (spec #686), with the entries it leaves out above its list, and
+// its Translators (spec #687), links to People or plain text. Each
 // has its own picker, `TypePicker` for one type. The list editing is
 // `src/lib/tieList.ts`, the write `editFrontmatter`: typing in the page's own
 // Pane is saved first and kept.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, Plus, X } from "lucide-react";
+import { CircleAlert, Plus, Type, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, type DocSummary, type DocType, type DocumentPayload, type GazetteerHit } from "@/lib/api";
 import type { FrontmatterEdit } from "@/lib/editFrontmatter";
@@ -47,6 +48,8 @@ export interface TiePickerProps {
   onPick: (d: DocSummary) => void;
   /** The page the picker is on, whose Passages put the Bible places they name first. */
   page?: string;
+  /** Where words go that are kept as typed, not as a link: on a section taking plain text. */
+  onText?: (text: string) => void;
 }
 
 /**
@@ -119,6 +122,7 @@ export function TieSection({
   action,
   leftOut,
   empty,
+  plainText,
 }: {
   doc: DocumentPayload;
   /** The page's live front matter: what is written to. */
@@ -130,6 +134,12 @@ export function TieSection({
   action?: (tied: DocSummary[]) => ReactNode;
   /** The words in place of the list when it is empty; none shows nothing. */
   empty?: string;
+  /**
+   * An entry that is not a link is an entry all the same (a Translation's
+   * Translators: "72 translators, by tradition"): listed as written with no
+   * hint, and the picker may add the words typed as they are (`onText`).
+   */
+  plainText?: boolean;
 } & WrongTypeEntries) {
   const t = useT();
   const s = useStore();
@@ -200,6 +210,15 @@ export function TieSection({
       (before) => ({ kind: "add", entry, before }),
     );
   };
+  const addText = (text: string) => {
+    setOpen(false);
+    const entry = text.trim();
+    if (!entry) return;
+    write(
+      (f) => addTie(f, tie.key, entry, tie.shape),
+      (before) => ({ kind: "add", entry, before }),
+    );
+  };
   const remove = (r: Pick<TieRow, "index" | "entry">, group: "row" | "left-out", at: number) => {
     write(
       (f) => removeTie(f, tie.key, r.index, r.entry, tie.shape),
@@ -250,19 +269,26 @@ export function TieSection({
       {rows.length > 0 && (
         <ul className="mb-2 flex min-w-0 flex-wrap items-start gap-1.5">
           {rows.map((r, at) => {
+            const text = plainText && r.problem === "not_a_link";
+            const problem = text ? null : r.problem;
             const name = r.problem ? r.entry : r.doc!.label;
             return (
               <li
                 key={`${r.index}-${r.entry}`}
                 data-testid={`${testId}-row`}
                 data-id={r.problem ? undefined : r.doc!.id}
-                data-problem={r.problem ?? undefined}
+                data-problem={problem ?? undefined}
+                data-text={text ? "" : undefined}
                 className="inline-flex max-w-full min-w-0 items-center"
               >
-                {r.problem ? (
+                {text ? (
+                  <span className="inline-flex max-w-full min-w-0 items-center rounded-full border bg-background px-2.5 py-0.5 text-sm">
+                    <span className="min-w-0 break-words">{r.entry}</span>
+                  </span>
+                ) : problem ? (
                   <span className="inline-flex max-w-full min-w-0 flex-col rounded-2xl border border-dashed px-2.5 py-0.5 text-sm">
                     <span className="min-w-0 break-words">{r.entry}</span>
-                    <span className="min-w-0 text-xs break-words text-muted-foreground">{hint(r.problem)}</span>
+                    <span className="min-w-0 text-xs break-words text-muted-foreground">{hint(problem)}</span>
                   </span>
                 ) : (
                   <button
@@ -325,7 +351,9 @@ export function TieSection({
             </Button>
           }
         >
-          <div className="grid min-w-0 gap-2">{picker({ exclude, onPick: pick, page: doc.summary.id })}</div>
+          <div className="grid min-w-0 gap-2">
+            {picker({ exclude, onPick: pick, page: doc.summary.id, onText: plainText ? addText : undefined })}
+          </div>
         </PickerShell>
         {action?.(tied.map((r) => r.doc!))}
       </div>
@@ -538,7 +566,9 @@ export function PlaceField({
  * The picker of one type of page: the Vault's pages of `type` by title or
  * Alias, leaving out those in `exclude`, then "Create … “X”", which makes
  * one. Each pick is one page; to choose several, open it again (`exclude`
- * grows). `testId` names its input.
+ * grows). `testId` names its input. With `onText` and `textLabel`, the words
+ * typed are also offered as they are, not as a link, before Create
+ * (`data-kind="text"`).
  */
 export function TypePicker({
   type,
@@ -547,15 +577,27 @@ export function TypePicker({
   createLabel,
   exclude,
   onPick,
+  onText,
+  textLabel,
 }: TiePickerProps & {
   type: DocType;
   testId: string;
   placeholder: string;
   createLabel: (name: string) => string;
+  /** The words of the row keeping what is typed as text. */
+  textLabel?: (words: string) => string;
 }) {
   const s = useStore();
+  const [q, setQ] = useState("");
   const types = useMemo(() => [type], [type]);
   const filter = useCallback((d: DocSummary) => !exclude.has(d.id), [exclude]);
+  const extras = useMemo<PickerExtra[]>(
+    () =>
+      q && onText && textLabel
+        ? [{ key: "text", kind: "text", label: textLabel(q), icon: <Type className="size-3.5 shrink-0" />, onPick: () => onText(q) }]
+        : [],
+    [q, onText, textLabel],
+  );
   return (
     <DocPicker
       types={types}
@@ -567,6 +609,8 @@ export function TypePicker({
       inlineList
       autoFocus
       createLabel={createLabel}
+      extras={extras}
+      onQuery={setQ}
       // Only a pick writes: typing writes nothing.
       onChange={(_, d) => d && onPick(d)}
       onCreate={async (name) => {
@@ -591,6 +635,25 @@ export function CharacterPicker(p: TiePickerProps) {
       testId="tie-picker-input"
       placeholder={t.ties_edit.search_characters}
       createLabel={t.ties_edit.create_character}
+    />
+  );
+}
+
+/**
+ * The translator picker of a Translation (spec #687): the Vault's People,
+ * then the words typed kept as text ("72 translators, by tradition"), then
+ * "Create Person “X”".
+ */
+export function TranslatorPicker(p: TiePickerProps) {
+  const t = useT();
+  return (
+    <TypePicker
+      {...p}
+      type="character"
+      testId="tie-picker-input"
+      placeholder={t.translation.search_translators}
+      createLabel={t.ties_edit.create_character}
+      textLabel={t.translation.translator_as_text}
     />
   );
 }

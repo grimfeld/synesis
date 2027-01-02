@@ -7,6 +7,7 @@ start: "382 CE"
 end: "c. 405 CE"
 language: "Latin"
 original_text: false
+translators: ["[[Jerome]]"]
 made_from: ["[[Masoretic Text]]", "[[Septuagint]]"]
 aliases: []
 ---
