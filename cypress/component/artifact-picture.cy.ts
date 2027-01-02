@@ -210,6 +210,18 @@ describe("An Artifact's picture", () => {
     cy.get(pic("image")).should("be.visible").and("have.attr", "src", SCROLL);
   });
 
+  it("gives the focus back to From this device when the picture could not be copied", () => {
+    cy.answer("plugin:dialog|open", () => "/home/me/Pictures/IMG_0042.png");
+    // Slow enough to be seen busy: the button is disabled meanwhile.
+    cy.answer("attach_image", () => new Promise((_, fail) => setTimeout(() => fail("not an image"), 500)));
+    open("Nash Papyrus");
+    cy.get(pic("add")).click();
+    cy.get(pic("device")).click();
+    cy.get(pic("device")).should("be.disabled");
+    cy.get(pic("editor")).should("exist");
+    cy.get(pic("device")).should("be.enabled").and("have.focus");
+  });
+
   it("calls it Picture on an Artifact, in French Image, and a Source's still Cover", () => {
     open("Nash Papyrus");
     cy.get(pic("add")).click();

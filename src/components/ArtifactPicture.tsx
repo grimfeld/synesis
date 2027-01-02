@@ -309,6 +309,16 @@ function PictureEditor({
   const id = useId();
   const [typed, setTyped] = useState(initial);
   const [busy, setBusy] = useState(false);
+  // From this device is disabled while it copies, which drops the focus; on
+  // a failure it goes back to it once it is enabled again.
+  const device = useRef<HTMLButtonElement>(null);
+  const [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    if (refocus && !busy) {
+      device.current?.focus();
+      setRefocus(false);
+    }
+  }, [refocus, busy]);
   const label = propertyLabel("cover", t, "artifact");
   const lateWrite = useLateCoverWrite(doc);
   const use = () => {
@@ -330,6 +340,7 @@ function PictureEditor({
       onClose(true);
     } catch (e) {
       toast.error(t.artifact.picture.not_saved(String(e)), { id: "artifact-picture-not-saved" });
+      setRefocus(true);
     } finally {
       setBusy(false);
     }
@@ -363,6 +374,7 @@ function PictureEditor({
           {t.artifact.picture.use}
         </Button>
         <Button
+          ref={device}
           type="button"
           size="sm"
           variant="outline"
