@@ -124,6 +124,7 @@ import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
 import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
+import { ARTIFACT_OWNED, ArtifactFacts, ArtifactKindLine } from "@/components/ArtifactFacts";
 import { HubTiesSection } from "@/components/HubTiesSection";
 import { LifePlaceField } from "@/components/LifePlaceField";
 import { PlaceLinkSection } from "@/components/PlaceLinkSection";
@@ -755,6 +756,7 @@ function HubHeader({
         {type === "source" && (
           <SourceKindLine doc={doc} fm={fm} onFmChange={onFmChange} library={library} />
         )}
+        {type === "artifact" && <ArtifactKindLine doc={doc} fm={fm} onFmChange={onFmChange} />}
         <TagsRow doc={doc} fm={fm} onFmChange={onFmChange} />
         {hasAliases && (
           <div className="mt-2 flex items-start gap-2">
@@ -810,7 +812,7 @@ const KINSHIP_PROPERTIES = ["father", "mother", "spouses", "ancestors"];
 
 // Every Topical Subject may go by other names. Scripture generates its own,
 // and a Source's other names are not something it links by.
-const HAS_ALIASES: readonly DocType[] = ["place", "character", "concept", "event", "journey", "translation"];
+const HAS_ALIASES: readonly DocType[] = ["place", "character", "concept", "event", "journey", "translation", "artifact"];
 
 /** Whether a Translation is marked as an original-language text (spec #685). */
 function isOriginalText(doc: DocumentPayload): boolean {
@@ -950,6 +952,8 @@ function ownedProperties(type: DocType): string[] {
     // A Translation's Language and its original-language mark have their
     // own controls on its page (spec #685).
     ...(type === "translation" ? ["language", "original_text"] : []),
+    // An Artifact's kind and facts are edited on its page (spec #667).
+    ...(type === "artifact" ? ARTIFACT_OWNED : []),
     // A Character's Kinship is edited in the Family section (PLAN §32), never
     // as raw front matter rows.
     ...(type === "character" ? KINSHIP_PROPERTIES : []),
@@ -1434,6 +1438,10 @@ const HUB_SECTIONS: Record<
   },
   // The Events naming it, read-only: no Add on a Concept's Hub (spec #363).
   concept: { after: ({ doc }) => <HubEventsSection doc={doc} /> },
+  // Its facts: Made, Made at, Found, Found at, Kept at, Holds, web address (spec #667).
+  artifact: {
+    before: ({ doc, fm, onFmChange }) => <ArtifactFacts doc={doc} fm={fm} onFmChange={onFmChange} />,
+  },
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,
   clipping: null,

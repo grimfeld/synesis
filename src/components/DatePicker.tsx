@@ -385,6 +385,8 @@ export function DatePicker({
   onPick,
   testId,
   disabled,
+  onOpenChange: told,
+  onCloseAutoFocus,
 }: {
   /** The field's text as typed. */
   text: string;
@@ -399,6 +401,10 @@ export function DatePicker({
    */
   testId: string;
   disabled?: boolean;
+  /** Told when the picker opens or closes (the Artifact's facts keep their field open meanwhile). */
+  onOpenChange?: (open: boolean) => void;
+  /** `PickerShell`'s: once the closed picker has let go of the focus. */
+  onCloseAutoFocus?: (e: Event) => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -416,7 +422,11 @@ export function DatePicker({
       icon={<CalendarClock />}
       testId={testId}
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(next) => {
+        onOpenChange(next);
+        told?.(next);
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
       disabled={disabled}
     >
       <div className="grid min-w-0 gap-3" data-testid={`${testId}-segments`}>

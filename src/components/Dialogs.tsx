@@ -1486,6 +1486,8 @@ const TYPE_FIELDS: Record<
   concept: null,
   journey: ({ f, set }) => <SpanFields f={f} set={set} type="journey" />,
   translation: ({ f, set }) => <SpanFields f={f} set={set} type="translation" />,
+  // Its facts are added on its page (#672).
+  artifact: null,
   book: null,
   chapter: null,
   verse: null,
@@ -2230,8 +2232,13 @@ function Palette({
                         <span className="min-w-0 flex-1">
                           <span data-testid="palette-doc-name" className="font-medium">{h.doc.label}</span>
                           <EventDate doc={h.doc} className="ml-2" />
+                          {h.snippet && h.field === "kept_at" && (
+                            <span data-testid="palette-hit-kept-at" className="ml-2 text-xs text-muted-foreground">
+                              {t.property_labels.kept_at}
+                            </span>
+                          )}
                           {h.snippet && (
-                            <span className="ml-2 text-xs text-muted-foreground [&_mark]:bg-transparent [&_mark]:font-semibold [&_mark]:text-foreground">
+                            <span data-testid="palette-hit-snippet" className="ml-2 text-xs text-muted-foreground [&_mark]:bg-transparent [&_mark]:font-semibold [&_mark]:text-foreground">
                               {snippetParts(h.snippet).map((p, i) =>
                                 p.match ? <mark key={i}>{p.text}</mark> : p.text,
                               )}

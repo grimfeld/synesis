@@ -118,7 +118,7 @@ import { eventTitles, linesShown } from "@/lib/timelineEventTitles";
 import { useClearTimelineFilters } from "@/lib/useClearTimelineFilters";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
-import { hideLane } from "@/lib/timelineFilters";
+import { hideLane, onTimeline } from "@/lib/timelineFilters";
 import { filterByPeriod, isFiltered, itemsOf, ordered, tiesOf } from "@/lib/period";
 import { useTimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
@@ -385,7 +385,7 @@ export function TimelineView() {
         // The Places inside each region's Border (ADR 0023).
         api.regions(),
       ]);
-      return { rows, links, characters, docTags, placeTies, members };
+      return onTimeline({ rows, links, characters, docTags, placeTies, members });
     },
   });
   const rows = useMemo(() => data?.rows ?? [], [data]);
