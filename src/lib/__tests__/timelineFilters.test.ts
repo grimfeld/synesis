@@ -113,6 +113,7 @@ describe("openInTimeline", () => {
     first_verse: null,
     start: null,
     end: null,
+    artifact_kind: null,
   });
   const jeremiah = summary("jeremiah", "Jeremiah", "character");
   const baruch = summary("baruch", "Baruch", "character");
