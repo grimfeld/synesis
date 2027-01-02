@@ -102,7 +102,11 @@ describe("Tutorial: Translations", () => {
     cy.get("[data-testid=group-translation]").should("contain", "Translations").and("contain", "4");
     cy.tutorialCommand("nav.timeline");
     cy.get(section).should("exist");
-    cy.get("[data-testid=tl-section]").last().should("have.attr", "data-kind", "translation");
+    // Only the Artifacts' section comes after it (spec #669).
+    cy.get("[data-testid=tl-section]").then(($s) => {
+      const kinds = [...$s].map((s) => s.getAttribute("data-kind"));
+      expect(kinds.slice(kinds.indexOf("translation") + 1)).to.deep.equal(["artifact"]);
+    });
     // The undated Masoretic Text has no Lane: three dated Translations.
     cy.get(sectionTitle).should("have.attr", "aria-expanded", "true").click();
     cy.get(sectionTitle).should("have.text", "Translations · 3").and("have.attr", "aria-expanded", "false");

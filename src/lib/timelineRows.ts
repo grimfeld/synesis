@@ -120,8 +120,8 @@ function yearsTaken(it: PackItem, ypp: number): [number, number] {
 
 /**
  * The sections' order: Characters, Places, Journeys, Concepts. Any other kind
- * carrying a Date comes after them, in the order of its name, and the
- * Translations last of all (`LAST_KINDS`, spec #685).
+ * carrying a Date comes after them, in the order of its name, then the
+ * Translations and the Artifacts last of all (`LAST_KINDS`, specs #685, #669).
  */
 export const SECTION_KINDS: DocType[] = [
   "character",
@@ -131,7 +131,7 @@ export const SECTION_KINDS: DocType[] = [
 ];
 
 /** The kinds whose sections sit below every other, in this order. */
-export const LAST_KINDS: DocType[] = ["translation"];
+export const LAST_KINDS: DocType[] = ["translation", "artifact"];
 
 function kindRank(k: DocType): number {
   const last = LAST_KINDS.indexOf(k);

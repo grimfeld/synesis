@@ -155,6 +155,20 @@ describe("packRows sections", () => {
     ]);
     expect(ids(sections[3].rows)).to.deep.equal([["septuagint"], ["vulgate"]]);
   });
+
+  it("puts the Artifacts in their own section, below the Translations", () => {
+    const sections = packRows(
+      [
+        item("isaiah-scroll", 0, 10, 40, "artifact"),
+        item("vulgate", 0, 10, 40, "translation"),
+        item("david", 0, 10, 40, "character"),
+        item("john-3-16", 0, 10, 40, "verse"),
+      ],
+      1,
+    );
+    expect(sections.map((s) => s.kind)).to.deep.equal(["character", "verse", "translation", "artifact"]);
+    expect(ids(sections[3].rows)).to.deep.equal([["isaiah-scroll"]]);
+  });
 });
 
 describe("yearsPerPx", () => {
