@@ -1653,6 +1653,56 @@ impl Index {
         Ok(out)
     }
 
+    /// The ids of the pages [`Self::backlinks`] lists for `doc`, and nothing
+    /// else: no text, excerpt or Section is read (the List card, spec #616).
+    fn backlink_ids(&self, doc: &DocSummary) -> Result<HashSet<String>> {
+        let to = self.links_to(doc)?;
+        let mut out = HashSet::new();
+        let mut args = to.args();
+        args.push(&doc.id);
+        let mut st = self.conn.prepare(&format!(
+            "SELECT DISTINCT l.from_id FROM links l WHERE {} AND l.from_id != ?{}",
+            to.sql("l"),
+            to.len() + 1
+        ))?;
+        for r in st.query_map(args.as_slice(), |r| r.get::<_, String>(0))? {
+            out.insert(r?);
+        }
+        let names = &to.names;
+        let mut args: Vec<&dyn rusqlite::ToSql> =
+            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        args.push(&doc.id);
+        let mut st = self.conn.prepare(&format!(
+            "SELECT DISTINCT doc_id FROM tags WHERE norm IN ({}) AND doc_id != ?{}",
+            Self::placeholders(names.len()),
+            names.len() + 1
+        ))?;
+        for r in st.query_map(args.as_slice(), |r| r.get::<_, String>(0))? {
+            out.insert(r?);
+        }
+        if doc.doc_type.is_scripture() {
+            if let Some(book) = doc.book {
+                let mut st = self.conn.prepare(
+                    "SELECT DISTINCT doc_id FROM mentions
+                     WHERE book = ?1 AND (?2 IS NULL OR chapter = ?2) AND (?3 IS NULL OR verse = ?3) AND doc_id != ?4",
+                )?;
+                let rows = st.query_map(
+                    params![
+                        book as i64,
+                        doc.chapter.map(|c| c as i64),
+                        doc.verse.map(|v| v as i64),
+                        doc.id
+                    ],
+                    |r| r.get::<_, String>(0),
+                )?;
+                for r in rows {
+                    out.insert(r?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Mentions covering a Book, Chapter or Verse, one row per Passage as written.
     pub fn mentions_of(
         &self,
@@ -2994,15 +3044,8 @@ impl Index {
             }
         }
         if let Some(id) = choices.subject() {
-            if self.get(id)?.is_some() {
-                // Only ids are kept, so the language the backlinks are
-                // described in makes no difference.
-                let set = self
-                    .backlinks(id, Lang::En)?
-                    .into_iter()
-                    .map(|b| b.doc.id)
-                    .collect();
-                narrow(&mut wanted, set);
+            if let Some(doc) = self.get(id)? {
+                narrow(&mut wanted, self.backlink_ids(&doc)?);
             } else {
                 card.missing_subject = true;
             }

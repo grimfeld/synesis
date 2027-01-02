@@ -230,6 +230,103 @@ fn a_subject_includes_what_links_to_it_or_carries_it_as_a_tag_as_its_backlinks_d
     assert_eq!(back, [event]);
 }
 
+/// The ids `Vault::backlinks` lists for `id`, sorted and deduplicated.
+fn backlink_ids(v: &Vault, id: &str) -> Vec<String> {
+    let mut ids: Vec<String> = v
+        .backlinks(id)
+        .unwrap()
+        .into_iter()
+        .map(|b| b.doc.id)
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+fn item_ids(c: &ListCard) -> Vec<String> {
+    let mut ids: Vec<String> = c.items.iter().map(|i| i.doc.id.clone()).collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_subject_lists_the_same_pages_as_its_backlinks_for_every_way_of_pointing_at_it() {
+    let (_tmp, mut v) = vault();
+    let grace = page(
+        &mut v,
+        DocType::Concept,
+        "Grace",
+        json!({ "aliases": ["Favour"] }),
+        "Grace links to [[Grace]] itself.",
+    );
+    note(
+        &mut v,
+        "Linked",
+        "2024-01-01T09:00:00",
+        json!({}),
+        "On [[Grace]] twice: [[Grace]].",
+    );
+    note(
+        &mut v,
+        "By alias",
+        "2024-01-02T09:00:00",
+        json!({}),
+        "On [[Favour]].",
+    );
+    note(
+        &mut v,
+        "Embedded",
+        "2024-01-03T09:00:00",
+        json!({}),
+        "![[Grace]]",
+    );
+    note(
+        &mut v,
+        "Tagged",
+        "2024-01-04T09:00:00",
+        json!({ "tags": ["grace"] }),
+        "",
+    );
+    note(
+        &mut v,
+        "Inline tag",
+        "2024-01-05T09:00:00",
+        json!({}),
+        "About #grace here.",
+    );
+    page(
+        &mut v,
+        DocType::Event,
+        "Pentecost",
+        json!({ "concepts": ["[[Grace]]"], "created": "2024-01-06T09:00:00" }),
+        "",
+    );
+    note(
+        &mut v,
+        "Unrelated",
+        "2024-01-07T09:00:00",
+        json!({}),
+        "Nothing.",
+    );
+    note(
+        &mut v,
+        "On Romans",
+        "2024-01-08T09:00:00",
+        json!({}),
+        "Romans 8:28 and [[Grace]].",
+    );
+
+    let c = ask(&v, json!({ "subject": grace }));
+    assert_eq!(item_ids(&c), backlink_ids(&v, &grace));
+    assert_eq!(c.items.len(), 7, "{:?}", titles(&c));
+
+    // A Scripture page: what mentions it, as its backlinks hold.
+    let verse = v.list(Some(DocType::Verse)).unwrap()[0].id.clone();
+    let c = ask(&v, json!({ "subject": verse }));
+    assert_eq!(item_ids(&c), backlink_ids(&v, &verse));
+    assert_eq!(titles(&c), ["On Romans"]);
+}
+
 #[test]
 fn a_deleted_source_or_subject_is_reported_missing_and_a_renamed_one_still_matches() {
     let (_tmp, mut v) = vault();
