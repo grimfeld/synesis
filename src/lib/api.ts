@@ -645,6 +645,32 @@ export interface Kinship {
   relations: CharacterRelation[];
 }
 
+/**
+ * One Made from link as written (CONTEXT.md, Descent). `doc` is null when no
+ * page has that name (a deleted parent, a page not yet written): show it as a
+ * missing page, as links are shown elsewhere.
+ */
+export interface MadeFrom {
+  target: string;
+  doc: DocSummary | null;
+}
+
+/** A Made from link the engine left out, and why. The file keeps it. */
+export type DescentLeftOut =
+  | { kind: "self_link"; target: string }
+  | { kind: "not_a_translation"; target: string; doc: DocSummary };
+
+/**
+ * One Translation's Descent: what it was made from (in the order written),
+ * the Translations made from it (read from the other side, by title), and
+ * the links left out. Empty for any page that is not a Translation.
+ */
+export interface Descent {
+  made_from: MadeFrom[];
+  made_from_it: DocSummary[];
+  left_out: DescentLeftOut[];
+}
+
 /** One Tag carried by a dated document: the Timeline's Tag filter (PLAN §17). */
 export interface DocTag {
   doc: string;
@@ -1047,6 +1073,45 @@ export interface TrailEntry {
   locator: string | null;
 }
 
+/**
+ * A List card's choices, as kept in its `choices` in the Dashboard's cards
+ * file (`crates/engine/src/list_card.rs`). All optional; different kinds of
+ * choice must all match, several Tags match any one of them. Other keys
+ * (the UI's own, such as `sourceTitle`) are ignored by the engine and kept in
+ * the file.
+ */
+export interface ListChoices {
+  /** A Source's id: what cites it or its parts, as its reading trail. */
+  source?: string;
+  /** What carries any one of these Tags. */
+  tags?: string[];
+  /** A Subject's id: what links to it or carries it as a Tag, as its backlinks. */
+  subject?: string;
+  /** Kinds of page; none means every kind. */
+  kinds?: DocType[];
+}
+
+/** One page a List card shows. */
+export interface ListItem {
+  doc: DocSummary;
+  /** Where in the Source it cites; only set when the card has a Source. */
+  locator: string | null;
+  /** The page's `created` Property as written, which orders the list. */
+  created: string | null;
+}
+
+/**
+ * What a List card shows, in order: grouped by Locator (those without one
+ * last) when it has a Source, else and within a Locator oldest created first.
+ */
+export interface ListCard {
+  items: ListItem[];
+  /** The chosen Source is no longer in the Vault; `items` is empty. */
+  missingSource: boolean;
+  /** The chosen Subject is no longer in the Vault; `items` is empty. */
+  missingSubject: boolean;
+}
+
 export interface UnresolvedLink {
   target: string;
   count: number;
@@ -1352,6 +1417,7 @@ export type Query =
   | { kind: "docTags" }
   | { kind: "placeTies"; id: string | null }
   | { kind: "kinship" }
+  | { kind: "descent"; id: string }
   | { kind: "journeys" }
   | { kind: "placeFacts" }
   | { kind: "placesCiting"; book: number; chapter: number | null }
@@ -1359,7 +1425,8 @@ export type Query =
   | { kind: "placeLinks"; ids: string[] | null }
   | { kind: "borders" }
   | { kind: "regions" }
-  | { kind: "roughBorders" };
+  | { kind: "roughBorders" }
+  | { kind: "listCard"; choices: ListChoices };
 
 /** What the index answered: a tag and the value under it. */
 interface Answer {
@@ -1630,6 +1697,8 @@ export const api = {
     query<PlaceTie[]>({ kind: "placeTies", id }),
   /** Every Kinship edge and Relation as written, with warnings; derive with `src/lib/kinship.ts`. */
   kinship: () => query<Kinship>({ kind: "kinship" }),
+  /** A Translation's Made from, the Translations made from it, and what was left out. */
+  descent: (id: string) => query<Descent>({ kind: "descent", id }),
   placeFacts: () => query<PlaceFact[]>({ kind: "placeFacts" }),
   /** The Places linked to by the documents citing a Chapter, or a whole Book
    * without `chapter`, by title: the Places of its page on the Map. */
@@ -1735,6 +1804,9 @@ export const api = {
   /** A Picture's file as a data URL, or null when the vault does not hold it. */
   readPicture: (target: string) => invoke<string | null>("read_picture", { target }),
   sourceTrail: (id: string) => query<TrailEntry[]>({ kind: "sourceTrail", id }),
+  /** What a Dashboard's List card shows for its choices (spec #616). */
+  listCard: (choices: ListChoices) =>
+    query<ListCard>({ kind: "listCard", choices }),
   /**
    * Every Clipping with the Citation it names, newest first (ADR 0013).
    * `sourceId` narrows to one Source, for its Hub's Clippings section.

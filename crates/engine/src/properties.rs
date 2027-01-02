@@ -105,6 +105,9 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     // goes with, which may be a range, and the Place.
     ("made", PropertyType::Date),
     ("made_at", PropertyType::Link),
+    // Descent (CONTEXT.md): the Translations this one was made from, stored
+    // on the later one only; those made from it are read from the other side.
+    ("made_from", PropertyType::List),
     ("modern_name", PropertyType::Text),
     ("mother", PropertyType::Link),
     ("occasion", PropertyType::Text),

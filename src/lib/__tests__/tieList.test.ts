@@ -384,6 +384,11 @@ describe("tiesLeftOut", () => {
     ]);
   });
 
+  it("leaves a Translation's Made from to its section, unless it cannot read it back (spec #686)", () => {
+    expect(leftOut("translation", fm('made_from: ["[[Septuagint]]"]'))).toEqual(["made_from"]);
+    expect(leftOut("translation", fm("made_from:", "  - name: Septuagint"))).toEqual([]);
+  });
+
   it("keeps Characters it cannot read back in Properties, where they can be fixed", () => {
     expect(leftOut("event", fm("characters:", "  - name: David"))).toEqual(["place"]);
   });

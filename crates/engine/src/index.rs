@@ -4,6 +4,7 @@
 use crate::dates::{BibleDate, Certainty, Precision};
 use crate::document::{DocType, ParsedDoc, Sections};
 use crate::excerpt;
+use crate::list_card::{self, ListCard, ListChoices, ListItem};
 use crate::names;
 use crate::scripture::{Lang, Passage, VerseId};
 use crate::unlinked;
@@ -1716,6 +1717,56 @@ impl Index {
         Ok(out)
     }
 
+    /// The ids of the pages [`Self::backlinks`] lists for `doc`, and nothing
+    /// else: no text, excerpt or Section is read (the List card, spec #616).
+    fn backlink_ids(&self, doc: &DocSummary) -> Result<HashSet<String>> {
+        let to = self.links_to(doc)?;
+        let mut out = HashSet::new();
+        let mut args = to.args();
+        args.push(&doc.id);
+        let mut st = self.conn.prepare(&format!(
+            "SELECT DISTINCT l.from_id FROM links l WHERE {} AND l.from_id != ?{}",
+            to.sql("l"),
+            to.len() + 1
+        ))?;
+        for r in st.query_map(args.as_slice(), |r| r.get::<_, String>(0))? {
+            out.insert(r?);
+        }
+        let names = &to.names;
+        let mut args: Vec<&dyn rusqlite::ToSql> =
+            names.iter().map(|n| n as &dyn rusqlite::ToSql).collect();
+        args.push(&doc.id);
+        let mut st = self.conn.prepare(&format!(
+            "SELECT DISTINCT doc_id FROM tags WHERE norm IN ({}) AND doc_id != ?{}",
+            Self::placeholders(names.len()),
+            names.len() + 1
+        ))?;
+        for r in st.query_map(args.as_slice(), |r| r.get::<_, String>(0))? {
+            out.insert(r?);
+        }
+        if doc.doc_type.is_scripture() {
+            if let Some(book) = doc.book {
+                let mut st = self.conn.prepare(
+                    "SELECT DISTINCT doc_id FROM mentions
+                     WHERE book = ?1 AND (?2 IS NULL OR chapter = ?2) AND (?3 IS NULL OR verse = ?3) AND doc_id != ?4",
+                )?;
+                let rows = st.query_map(
+                    params![
+                        book as i64,
+                        doc.chapter.map(|c| c as i64),
+                        doc.verse.map(|v| v as i64),
+                        doc.id
+                    ],
+                    |r| r.get::<_, String>(0),
+                )?;
+                for r in rows {
+                    out.insert(r?);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Mentions covering a Book, Chapter or Verse, one row per Passage as written.
     pub fn mentions_of(
         &self,
@@ -2292,15 +2343,8 @@ impl Index {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let mut memo: HashMap<String, Option<DocSummary>> = HashMap::new();
-        let mut resolve = |target: &str| -> Result<Option<DocSummary>> {
-            if let Some(d) = memo.get(target) {
-                return Ok(d.clone());
-            }
-            let d = self.resolve(target)?;
-            memo.insert(target.to_string(), d.clone());
-            Ok(d)
-        };
+        let memo = Memo::default();
+        let mut resolve = |target: &str| self.resolve_memo(target, &memo);
         let mut kinship = crate::kinship::read(links, &mut resolve)?;
         // Relations (PLAN §32): every other front-matter link on a Character;
         // `read_relations` keeps those naming a Character.
@@ -2323,6 +2367,41 @@ impl Index {
         Ok(kinship)
     }
 
+    /// One Translation's Descent (CONTEXT.md; `descent::read`): its own
+    /// `made_from` links in the order written, and the Translations whose
+    /// `made_from` names it. Read from the links table, so a `made_from` the
+    /// schema types otherwise still yields its links. `None` for an unknown id.
+    pub fn descent(&self, id: &str) -> Result<Option<crate::descent::Descent>> {
+        let Some(page) = self.get(id)? else {
+            return Ok(None);
+        };
+        let mut st = self.conn.prepare(
+            "SELECT target FROM links WHERE from_id = ?1 AND property = ?2 ORDER BY start",
+        )?;
+        let own: Vec<String> = st
+            .query_map(params![id, crate::descent::MADE_FROM], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        // Only another Translation can be made from it, listed by title.
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {SUMMARY_COLS}, l.target FROM links l JOIN documents d ON d.id = l.from_id \
+             WHERE d.type = 'translation' AND l.property = ?1 AND d.id <> ?2 \
+             ORDER BY d.id, l.start"
+        ))?;
+        let mut naming: Vec<(DocSummary, String)> = st
+            .query_map(params![crate::descent::MADE_FROM, id], |r| {
+                Ok((row_summary(r)?, r.get("target")?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        // SQLite's lower() knows only ASCII: the title's case is folded here.
+        // A stable sort keeps each page's links in the order written.
+        naming.sort_by_cached_key(|(d, _)| (d.title.to_lowercase(), d.id.clone()));
+        let memo = Memo::default();
+        crate::descent::read(&page, own, naming, |target| {
+            self.resolve_memo(target, &memo)
+        })
+        .map(Some)
+    }
+
     fn events_by_title(&self) -> Result<Vec<DocSummary>> {
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS} FROM documents d WHERE d.type = 'event' ORDER BY d.title"
@@ -2331,14 +2410,19 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// A link's target, when it resolves to a document of type `t`.
-    fn resolve_as(&self, target: &str, t: DocType, memo: &Memo) -> Result<Option<DocSummary>> {
+    /// What a link's target names, each target resolved once per `memo`.
+    fn resolve_memo(&self, target: &str, memo: &Memo) -> Result<Option<DocSummary>> {
         if let Some(d) = memo.borrow().get(target) {
-            return Ok(d.clone().filter(|d| d.doc_type == t));
+            return Ok(d.clone());
         }
         let d = self.resolve(target)?;
         memo.borrow_mut().insert(target.to_string(), d.clone());
-        Ok(d.filter(|d| d.doc_type == t))
+        Ok(d)
+    }
+
+    /// A link's target, when it resolves to a document of type `t`.
+    fn resolve_as(&self, target: &str, t: DocType, memo: &Memo) -> Result<Option<DocSummary>> {
+        Ok(self.resolve_memo(target, memo)?.filter(|d| d.doc_type == t))
     }
 
     /// Each Character's `places` that are Places, in the order written, each once.
@@ -3029,6 +3113,121 @@ impl Index {
                 .then(a.doc.title.cmp(&b.doc.title))
         });
         Ok(out)
+    }
+
+    /// What a Dashboard's List card shows for `choices` (spec #616).
+    ///
+    /// Each kind of choice gives a set of pages and the card shows the pages
+    /// in all of them: a Source what its reading trail holds (what cites it
+    /// or its parts), a Subject what its backlinks hold (links, link
+    /// Properties, Tags), Tags what carries any one of them, kinds of page
+    /// the types named. A chosen Source or Subject that is not in the Vault
+    /// is reported missing and nothing matches; a Tag nothing carries
+    /// matches nothing. Dashboards
+    /// and Scripture pages are never listed, as the Document card never
+    /// offers them. Read only: nothing here is a Mention.
+    pub fn list_card(&self, choices: &ListChoices) -> Result<ListCard> {
+        let mut card = ListCard::default();
+        if choices.is_empty() {
+            return Ok(card);
+        }
+        // The pages every choice so far allows; `None` while no choice names any.
+        let mut wanted: Option<HashSet<String>> = None;
+        let narrow = |wanted: &mut Option<HashSet<String>>, set: HashSet<String>| {
+            *wanted = Some(match wanted.take() {
+                Some(w) => w.intersection(&set).cloned().collect(),
+                None => set,
+            });
+        };
+        let mut locators: HashMap<String, Option<String>> = HashMap::new();
+        if let Some(id) = choices.source() {
+            match self.get(id)? {
+                Some(s) if s.doc_type == DocType::Source => {
+                    let mut set = HashSet::new();
+                    for e in self.source_trail(id)? {
+                        set.insert(e.doc.id.clone());
+                        locators.insert(e.doc.id, e.locator);
+                    }
+                    narrow(&mut wanted, set);
+                }
+                _ => card.missing_source = true,
+            }
+        }
+        if let Some(id) = choices.subject() {
+            if let Some(doc) = self.get(id)? {
+                narrow(&mut wanted, self.backlink_ids(&doc)?);
+            } else {
+                card.missing_subject = true;
+            }
+        }
+        let tags: Vec<String> = choices.tags().into_iter().map(norm).collect();
+        if !tags.is_empty() {
+            let args: Vec<&dyn rusqlite::ToSql> =
+                tags.iter().map(|t| t as &dyn rusqlite::ToSql).collect();
+            let mut st = self.conn.prepare(&format!(
+                "SELECT DISTINCT doc_id FROM tags WHERE norm IN ({})",
+                Self::placeholders(tags.len())
+            ))?;
+            let set = st
+                .query_map(args.as_slice(), |r| r.get(0))?
+                .collect::<rusqlite::Result<HashSet<String>>>()?;
+            narrow(&mut wanted, set);
+        }
+        if card.missing_source || card.missing_subject {
+            return Ok(card);
+        }
+        let kinds: Vec<&str> = choices.kinds();
+        let mut rows: Vec<(DocSummary, String)> = Vec::new();
+        let mut read = |sql: &str, args: &[&dyn rusqlite::ToSql]| -> Result<()> {
+            let mut st = self.conn.prepare(sql)?;
+            for r in st.query_map(args, |r| Ok((row_summary(r)?, r.get("frontmatter")?)))? {
+                rows.push(r?);
+            }
+            Ok(())
+        };
+        match &wanted {
+            Some(ids) => {
+                let ids: Vec<&String> = ids.iter().collect();
+                for chunk in ids.chunks(500) {
+                    let args: Vec<&dyn rusqlite::ToSql> =
+                        chunk.iter().map(|i| *i as &dyn rusqlite::ToSql).collect();
+                    read(
+                        &format!(
+                            "SELECT {SUMMARY_COLS}, d.frontmatter FROM documents d WHERE d.id IN ({})",
+                            Self::placeholders(chunk.len())
+                        ),
+                        &args,
+                    )?;
+                }
+            }
+            None => {
+                let args: Vec<&dyn rusqlite::ToSql> =
+                    kinds.iter().map(|k| k as &dyn rusqlite::ToSql).collect();
+                read(
+                    &format!(
+                        "SELECT {SUMMARY_COLS}, d.frontmatter FROM documents d WHERE d.type IN ({})",
+                        Self::placeholders(kinds.len())
+                    ),
+                    &args,
+                )?;
+            }
+        }
+        let by_locator = choices.source().is_some();
+        card.items = rows
+            .into_iter()
+            .filter(|(d, _)| {
+                !d.doc_type.is_scripture()
+                    && d.doc_type != DocType::Dashboard
+                    && (kinds.is_empty() || kinds.contains(&d.doc_type.as_str()))
+            })
+            .map(|(doc, fm)| ListItem {
+                locator: locators.get(&doc.id).cloned().flatten(),
+                created: fm_text(&fm, "created"),
+                doc,
+            })
+            .collect();
+        list_card::order(&mut card.items, by_locator);
+        Ok(card)
     }
 
     /// Every Clipping with the Citation it names, newest first.

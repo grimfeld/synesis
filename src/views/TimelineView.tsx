@@ -70,6 +70,7 @@ import {
   placeMarks,
   propertyNames,
   rangeBar,
+  spanParts,
   type EventLine,
   type Lane,
   type LaneInput,
@@ -140,7 +141,7 @@ import { PICK_MAX_LINES, TimelinePickedLane } from "@/components/TimelinePickedL
 import { TimelineEventCard } from "@/components/TimelineEventCard";
 import { Button } from "@/components/ui/button";
 import { TypeDot } from "@/components/DocLink";
-import { rangeFill, spanFill, useFadeIds } from "@/components/CertaintyShapes";
+import { BarParts, rangeFill, spanFill, useFadeIds } from "@/components/CertaintyShapes";
 
 /** The plot's left edge: no margin of names, so the plot takes the width. */
 const GUTTER = 8;
@@ -199,6 +200,24 @@ function EventLinesLayer({
           "data-certainty": leastCertain(l.fromCertainty, l.toCertainty),
           "data-active": on ? "true" : undefined,
         };
+        if (l.parts) {
+          // A band over a Span with a range end: in its bar's parts.
+          return (
+            <g key={l.key} {...common} data-from-certainty={l.fromCertainty} data-to-certainty={l.toCertainty}>
+              <BarParts
+                parts={l.parts}
+                id={`${ids}-${i}`}
+                color="var(--c-event)"
+                y={top}
+                h={bottom - top}
+                rx={0}
+                from={l.fromCertainty}
+                to={l.toCertainty}
+                fillOpacity={on ? { solid: 0.16, hatched: 0.4 } : { solid: 0.06, hatched: 0.18 }}
+              />
+            </g>
+          );
+        }
         if (l.x2 != null) {
           // A band is treated as its bar is: faded at an uncertain end only,
           // or hatched over the years of a range (ADR 0036).
@@ -967,7 +986,8 @@ export function TimelineView() {
   };
   /**
    * The picked Event's moment, from `y1` down to `y2`: a line at its Date, a
-   * band over its Span or over the years of its range.
+   * band over its Span (in its bar's parts when an end is a range) or over
+   * the years of its range.
    */
   const moment = (y1: number, y2: number, where: string) => {
     if (!eventMark) return null;
@@ -989,6 +1009,29 @@ export function TimelineView() {
             height={Math.max(y2 - y1, 0)}
             fill={fill}
             fillOpacity={0.3}
+          />
+        </g>
+      );
+    }
+    const parts = spanParts(eventMark, x, GUTTER + plotW);
+    if (parts) {
+      // A Span with a range end: in its bar's parts, as its mark and Event line are.
+      return (
+        <g
+          data-testid="tl-pick-moment"
+          data-doc={eventMark.doc.id}
+          className="pointer-events-none"
+        >
+          <BarParts
+            parts={parts}
+            id={`${fadeIds}-moment-${where}`}
+            color="var(--c-event)"
+            y={y1}
+            h={Math.max(y2 - y1, 0)}
+            rx={0}
+            from={eventMark.fromCertainty}
+            to={eventMark.toCertainty}
+            fillOpacity={{ solid: 0.12, hatched: 0.3 }}
           />
         </g>
       );

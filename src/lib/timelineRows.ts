@@ -11,7 +11,16 @@
 // the filters leave, not only what is on screen.
 import type { DocType } from "./api";
 import { SPAN } from "./docTypes";
-import { CLUSTER_PX, markEnd, placeMarks, RANGE_MIN_PX, type Lane, type Mark, type Placed } from "./timeline";
+import {
+  CLUSTER_PX,
+  markEnd,
+  placeMarks,
+  RANGE_MIN_PX,
+  spanParts,
+  type Lane,
+  type Mark,
+  type Placed,
+} from "./timeline";
 
 /** The years one mark takes: a bar, or a point when `to` is null. */
 export interface Extent {
@@ -25,6 +34,32 @@ export interface Extent {
    * year (`Mark.rangeEnd`). `to` stays null: it is one Date, not a Span.
    */
   rangeEnd?: number;
+  /** A Span whose start is a range: where it ends (`Mark.startRangeEnd`). */
+  startRangeEnd?: number;
+  /** A Span whose end is a range: where it begins (`Mark.endRangeStart`). */
+  endRangeStart?: number;
+}
+
+/** The years an Extent takes, from the mark's own fields. */
+function extentOf({ from, to, runsOn, rangeEnd, startRangeEnd, endRangeStart }: Extent): Extent {
+  return {
+    from,
+    to,
+    runsOn,
+    ...(rangeEnd == null ? {} : { rangeEnd }),
+    ...(startRangeEnd == null ? {} : { startRangeEnd }),
+    ...(endRangeStart == null ? {} : { endRangeStart }),
+  };
+}
+
+/**
+ * Where a bar with a range end ends at `ypp`, in years: its hatched parts
+ * widen it as they are drawn (`spanParts`); null for any other mark.
+ */
+function partsEnd(e: Extent, ypp: number): number | null {
+  if (e.runsOn) return null;
+  const parts = spanParts(e, (y) => (y - e.from) / ypp, Infinity);
+  return parts ? e.from + parts[parts.length - 1].x2 * ypp : null;
 }
 
 /**
@@ -78,26 +113,33 @@ export const POINT_R_PX = 6;
  * earliest mark's left edge (a point reaches `POINT_R_PX` left of its Date)
  * to its latest mark's right edge, or to the end of its name, drawn from the
  * footprint's start when longer. A bar is never thinner than `MIN_BAR_PX`,
- * a range's never thinner than `RANGE_MIN_PX`; one that runs on runs to the end.
+ * a range's never thinner than `RANGE_MIN_PX`, nor a Span's hatched range
+ * end (`spanParts`); one that runs on runs to the end.
  */
 export function footprintYears(it: PackItem, ypp: number): [number, number] {
   let start = Infinity;
   let end = -Infinity;
   for (const e of extentsOf(it)) {
-    const point = e.to == null && !e.runsOn && e.rangeEnd == null;
+    const point = isPoint(e);
     start = Math.min(start, point ? e.from - POINT_R_PX * ypp : e.from);
-    end = Math.max(
-      end,
-      e.runsOn
-        ? Infinity
-        : e.rangeEnd != null
-          ? Math.max(e.rangeEnd, e.from + RANGE_MIN_PX * ypp)
-          : point
-            ? e.from + POINT_R_PX * ypp
-            : Math.max(e.to as number, e.from + MIN_BAR_PX * ypp),
-    );
+    end = Math.max(end, rightEdge(e, ypp));
   }
   return [start, Math.max(end, start + it.nameW * ypp)];
+}
+
+/** A single Date drawn as a point: no end, no range, not running on. */
+function isPoint(e: Extent): boolean {
+  return e.to == null && !e.runsOn && e.rangeEnd == null;
+}
+
+/** Where one mark's drawn shape ends at `ypp`, in years (`footprintYears`). */
+function rightEdge(e: Extent, ypp: number): number {
+  if (e.runsOn) return Infinity;
+  const parts = partsEnd(e, ypp);
+  if (parts != null) return parts;
+  if (e.rangeEnd != null) return Math.max(e.rangeEnd, e.from + RANGE_MIN_PX * ypp);
+  if (isPoint(e)) return e.from + POINT_R_PX * ypp;
+  return Math.max(e.to as number, e.from + MIN_BAR_PX * ypp);
 }
 
 /**
@@ -356,15 +398,8 @@ export function rowSubjects(
     out.push({
       id: lane.id,
       type: lane.type,
-      from: first.from,
-      to: first.to,
-      runsOn: first.runsOn,
-      ...(first.rangeEnd == null ? {} : { rangeEnd: first.rangeEnd }),
-      more: others.length
-        ? others.map(({ from, to, runsOn, rangeEnd }) =>
-            rangeEnd == null ? { from, to, runsOn } : { from, to, runsOn, rangeEnd },
-          )
-        : undefined,
+      ...extentOf(first),
+      more: others.length ? others.map(extentOf) : undefined,
       nameW: widthOf(name),
       lane,
       bar: first.doc.id === lane.id ? first : null,
