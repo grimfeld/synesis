@@ -210,6 +210,13 @@ export interface MapCardMode {
 }
 
 const NO_DOC_TAGS: DocTag[] = [];
+const NO_TAGS: string[] = [];
+const NO_JOURNEYS: Journey[] = [];
+const NO_ROWS: DatedProperty[] = [];
+const NO_LINKS: EventLink[] = [];
+const NO_TIES: PlaceTie[] = [];
+/** The Period pass a card skips: nothing in it. */
+const NO_PERIOD_PASS = mapInPeriod({ places: [], journeys: [], events: [], rows: [], eventLinks: [], period: null });
 
 /** What a card draws before its match is read: nothing. */
 const NOTHING_DRAWN: DashboardMapMatch = { places: [], journeys: [], regions: [], events: [], placeless: [] };
@@ -220,8 +227,11 @@ const NOTHING_DRAWN: DashboardMapMatch = { places: [], journeys: [], regions: []
  * only what its match holds, in the main Map's map type and pin colours,
  * with the map filling its box: no header, filter row, panel, following,
  * Border drawing or New Place here, and it never keeps its view as the main
- * Map's. The mode is decided here, once: `isCard`, and `drawnSet` below for
- * what is drawn.
+ * Map's. It reads none of the Vault itself (the Dashboard hands it
+ * `card.data`), and skips what only the main Map shows: its Period pass
+ * (unless a Place's card is open in the card's Period), the filter row's
+ * chips and Journeys, the search, the legend and following. `isCard` says
+ * so wherever the two differ, and `drawnSet` below is what is drawn.
  */
 export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   const isCard = !!cardMode;
@@ -285,8 +295,6 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   const fittedFor = useRef<string | null>(null);
   // A Map card has made its first fit, on what it shows, or opened on its set view.
   const cardFitted = useRef(false);
-  const cardViewNow = useRef(cardView);
-  cardViewNow.current = cardView;
   const cardModeNow = useRef(cardMode);
   cardModeNow.current = cardMode;
   // The Vault the Map was opened in: its view is kept under that Vault's root.
@@ -470,9 +478,12 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
     () => (cardFilters ? { period: cardFilters.period, tags: cardFilters.tags, places: cardFilters.places } : mainPeriod),
     [cardFilters, mainPeriod],
   );
+  // A card's Places, Journeys, regions and Event marks are its match's: it
+  // needs the Period pass only for what a Place's card lists in its Period.
+  const periodPass = !isCard || (!!ordered(pf.period) && !!cardOf);
   // The shared Tags, asked for by Tag: a Place carries one, or someone tied
   // to it does (lib/period).
-  const tagsByDoc = useTagsByDoc(pf.tags);
+  const tagsByDoc = useTagsByDoc(periodPass ? pf.tags : NO_TAGS);
   // The Period the Timeline shares: Places and Journeys that overlap it, and
   // the Events in it, marked at their Place (lib/mapPeriod).
   const rows = datedData?.rows;
@@ -486,31 +497,33 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   }, [borders, places, s.docsById]);
   const inPeriod = useMemo(
     () =>
-      mapInPeriod({
-        places,
-        regions: unpinnedRegions,
-        journeys,
-        events: s.docs.filter((d) => d.type === "event"),
-        characters: s.docs.filter((d) => d.type === "character"),
-        rows: rows ?? [],
-        eventLinks: datedData?.links ?? [],
-        placeTies: datedData?.ties ?? [],
-        regionMembers: datedData?.members ?? [],
-        period: pf.period,
-        tags: pf.tags,
-        chosenPlaces: pf.places,
-        tagsByDoc,
-      }),
-    [places, unpinnedRegions, journeys, s.docs, rows, datedData, pf, tagsByDoc],
+      !periodPass
+        ? NO_PERIOD_PASS
+        : mapInPeriod({
+            places,
+            regions: unpinnedRegions,
+            journeys,
+            events: s.docs.filter((d) => d.type === "event"),
+            characters: s.docs.filter((d) => d.type === "character"),
+            rows: rows ?? [],
+            eventLinks: datedData?.links ?? [],
+            placeTies: datedData?.ties ?? [],
+            regionMembers: datedData?.members ?? [],
+            period: pf.period,
+            tags: pf.tags,
+            chosenPlaces: pf.places,
+            tagsByDoc,
+          }),
+    [periodPass, places, unpinnedRegions, journeys, s.docs, rows, datedData, pf, tagsByDoc],
   );
   // The slider's track: every year the Vault's Dates name, as the Timeline's,
   // a range's last year too (ADR 0036).
   const extent = useMemo(
     () =>
-      sliderExtent(
-        (rows ?? []).filter((r) => r.date).flatMap((r) => [yearOf(r.date!), lastYearOf(r.date!)]),
-      ),
-    [rows],
+      isCard
+        ? null
+        : sliderExtent((rows ?? []).filter((r) => r.date).flatMap((r) => [yearOf(r.date!), lastYearOf(r.date!)])),
+    [isCard, rows],
   );
   // What is drawn: a card's match, or what the main Map's filters and the
   // Period keep (its Journeys below, with the one followed).
@@ -530,12 +543,13 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   const [sliding, setSliding] = useState(false);
 
   // ---- Following a Journey (spec #544) ----------------------------------
+  // A card follows nothing: it hands none of what following is worked out from.
   const follow = useMapFollow({
-    journeys,
+    journeys: isCard ? NO_JOURNEYS : journeys,
     journeysLoaded: !!journeysData,
-    rows: rows ?? [],
-    links: datedData?.links ?? [],
-    ties: datedData?.ties ?? [],
+    rows: isCard ? NO_ROWS : (rows ?? NO_ROWS),
+    links: isCard ? NO_LINKS : (datedData?.links ?? NO_LINKS),
+    ties: isCard ? NO_TIES : (datedData?.ties ?? NO_TIES),
     map,
     host,
     view,
@@ -626,23 +640,26 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
     return m;
   }, [routes]);
 
-  const tagChips = useMemo(() => placeTags(places, facts), [places, facts]);
+  // The filter row's and the panel's chips, and the Journeys list: the main Map's alone.
+  const tagChips = useMemo(() => (isCard ? [] : placeTags(places, facts)), [isCard, places, facts]);
   const tagChoices = useMemo(
-    () => mapTagChoices(facts.tags, datedData?.docTags ?? [], datedData?.ties ?? [], datedData?.links ?? []),
-    [facts, datedData],
+    () => (isCard ? [] : mapTagChoices(facts.tags, datedData?.docTags ?? [], datedData?.ties ?? [], datedData?.links ?? [])),
+    [isCard, facts, datedData],
   );
-  const bookChips = useMemo(() => placeBooks(places, facts), [places, facts]);
+  const bookChips = useMemo(() => (isCard ? [] : placeBooks(places, facts)), [isCard, places, facts]);
   // The Journeys list: those in the Period, each with its Dates and the
   // colour its route is drawn in (the same index `routes` uses).
   const journeyRows = useMemo(
     () =>
-      inPeriod.journeys.map((j) => ({
-        id: j.doc.id,
-        title: j.doc.title,
-        dates: journeyDates(j.doc.id, rows ?? []),
-        token: routeColor(j.doc.id),
-      })),
-    [inPeriod.journeys, routeColor, rows],
+      isCard
+        ? []
+        : inPeriod.journeys.map((j) => ({
+            id: j.doc.id,
+            title: j.doc.title,
+            dates: journeyDates(j.doc.id, rows ?? []),
+            token: routeColor(j.doc.id),
+          })),
+    [isCard, inPeriod.journeys, routeColor, rows],
   );
   const filtered = isFiltered(pf, activeCount(mf));
   const clearFilters = useClearMapFilters();
@@ -664,6 +681,8 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   // the routes drawn (PLAN §27.14).
   const bookName = (n: number) => s.books.find((b) => b.number === n)?.name ?? String(n);
   const legend = useMemo(() => {
+    // The panel that holds it is the main Map's.
+    if (isCard) return { kinds: [], plain: false, other: false };
     const onScreen = shown.filter((p) => p.lat != null && p.lon != null);
     const { kinds, plain } = legendKinds(
       onScreen.map((p) => kindById.get(p.id) ?? null),
@@ -676,7 +695,7 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
         (p) => !routeColorOf.has(p.id) && pinPaint(p.id, null, mf.colorBy, mf.colored, facts).muted,
       );
     return { kinds, plain, other };
-  }, [shown, kindById, catalogue, mf.colorBy, mf.colored, routeColorOf, facts]);
+  }, [isCard, shown, kindById, catalogue, mf.colorBy, mf.colored, routeColorOf, facts]);
 
   // The map type: the map is made in it, and redrawn at once when it changes.
   const mapTypeNow = useRef(s.mapType);
@@ -697,7 +716,7 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
       // A card opens on what it shows (the first fit), never on the main Map's view.
       const root = (vaultRoot.current = isCard ? null : (s.info?.root ?? null));
       // A card's set view stands in for the fit (`cardFitted`).
-      const kept = isCard ? cardViewNow.current : root ? readMapView(root) : null;
+      const kept = isCard ? (cardModeNow.current?.view ?? null) : root ? readMapView(root) : null;
       cardFitted.current = !!(isCard && kept);
       const view = kept
         ? { center: [kept.center[1], kept.center[0]] as [number, number], zoom: kept.zoom }
@@ -1091,7 +1110,7 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
     const m = map.current;
     if (!isCard || !ready || !m || cardViewShown.current === cardViewKey) return;
     cardViewShown.current = cardViewKey;
-    const v = cardViewNow.current;
+    const v = cardModeNow.current?.view ?? null;
     if (v) m.jumpTo({ center: [v.center[1], v.center[0]], zoom: v.zoom });
     else {
       const box = viewOf(matchesNow.current);
@@ -1250,12 +1269,15 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   // ---- The search (spec #534) ----------------------------------------------
   // What it says of each match: on the Map now, or somewhere the filters
   // leave out, or nowhere at all.
+  // A card has no search.
   const searchDrawn = useMemo(() => {
-    const ids = new Set(byFilters.map((p) => p.id));
+    const ids = new Set<string>();
+    if (isCard) return ids;
+    for (const p of byFilters) ids.add(p.id);
     for (const r of drawnSet.regions) if (regionMiddles.has(r.id)) ids.add(r.id);
     return ids;
-  }, [byFilters, regionMiddles, drawnSet.regions]);
-  const bordered = useMemo(() => new Set(regionMiddles.keys()), [regionMiddles]);
+  }, [isCard, byFilters, regionMiddles, drawnSet.regions]);
+  const bordered = useMemo(() => new Set(isCard ? [] : regionMiddles.keys()), [isCard, regionMiddles]);
   /**
    * Go to a Place the search found and open its card, the focus in it; it
    * shows whatever the filters say. Measuring, the line ends there instead. One with nowhere on the Map opens its Hub.
@@ -1595,44 +1617,44 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
   return (
     <div ref={view} className="flex h-full min-w-0 flex-col" data-testid={isCard ? "dashboard-map" : undefined}>
       {!isCard && (
-      <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
-        <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
-        <div className="ml-auto flex items-center gap-1">
-          {/* On a phone the row's search button opens it instead. */}
-          {narrow === false && <MapSearch {...search} />}
-          <MapJourneys
-            journeys={journeyRows}
-            total={journeys.length}
-            selected={followed && !mf.journeys.includes(followed.doc.id) ? [...mf.journeys, followed.doc.id] : mf.journeys}
-            followed={followed?.doc.id ?? null}
-            onChange={(ids) => s.setMapFilters({ ...mf, journeys: ids })}
-            onNew={() => s.setDialog({ kind: "new", type: "journey" })}
-            onFollow={(id) => follow.start({ journey: id }, 400)}
+        <>
+          <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
+            <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
+            <div className="ml-auto flex items-center gap-1">
+              {/* On a phone the row's search button opens it instead. */}
+              {narrow === false && <MapSearch {...search} />}
+              <MapJourneys
+                journeys={journeyRows}
+                total={journeys.length}
+                selected={followed && !mf.journeys.includes(followed.doc.id) ? [...mf.journeys, followed.doc.id] : mf.journeys}
+                followed={followed?.doc.id ?? null}
+                onChange={(ids) => s.setMapFilters({ ...mf, journeys: ids })}
+                onNew={() => s.setDialog({ kind: "new", type: "journey" })}
+                onFollow={(id) => follow.start({ journey: id }, 400)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="map-new-place"
+                onClick={() => s.setDialog({ kind: "new", type: "place" })}
+              >
+                <Plus />
+                {t.types.place}
+              </Button>
+            </div>
+          </ViewHeader>
+          <MapFilterRow
+            phone={narrow === true}
+            search={search}
+            root={view}
+            tagChoices={tagChoices}
+            books={bookChips}
+            bookName={bookName}
+            extent={extent}
+            undated={inPeriod.undated}
+            onSliderHold={setSliding}
           />
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="map-new-place"
-            onClick={() => s.setDialog({ kind: "new", type: "place" })}
-          >
-            <Plus />
-            {t.types.place}
-          </Button>
-        </div>
-      </ViewHeader>
-      )}
-      {!isCard && (
-      <MapFilterRow
-        phone={narrow === true}
-        search={search}
-        root={view}
-        tagChoices={tagChoices}
-        books={bookChips}
-        bookName={bookName}
-        extent={extent}
-        undated={inPeriod.undated}
-        onSliderHold={setSliding}
-      />
+        </>
       )}
       {of && (
         <MapPlacesOf
