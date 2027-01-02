@@ -349,6 +349,25 @@ describe("Dashboard cards", () => {
     });
   });
 
+  it("says when the cards could not be saved, and writes the next change", () => {
+    openWithCards("Unsaved study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      let failed = false;
+      cy.answer("save_dashboard", (_, real) => {
+        if (failed) return real();
+        failed = true;
+        return Promise.reject("the disk is full");
+      });
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-title-input]").type("First try{enter}");
+      cy.contains("[data-sonner-toast]", en.dashboard.cards_save_failed).should("be.visible");
+      readCards(d).then((f) => expect(f.cards[0].title).to.equal(""));
+      cardEl("b").find("[data-testid=card-title-input]").type("Second try{enter}");
+      cardsSaved(d, "the next change saved, the first with it", (f) =>
+        f.cards.find((c) => c.id === "b")?.title === "Second try" && f.cards.find((c) => c.id === "a")?.title === "First try",
+      );
+    });
+  });
+
   it("moves the focus to Add card when the last card is removed, and changes no page", () => {
     openWithCards("Last card", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
       cy.task<string>("file:read", vaultFile(d.path)).then((page) => {
