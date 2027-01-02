@@ -136,9 +136,13 @@ describe("An Event dated by a range", () => {
       cy.get(eventCard).should("have.attr", "data-event", id);
       cy.get(`${eventCard} [data-testid=tl-event-date]`).should("have.text", "c. 3020–2990 BCE");
       cy.get(`${eventCard} [data-testid=tl-event-alive-none]`).should("exist");
-      // Its moment is a band over its years, not a line.
+      // Its moment is a band over its years, not a line, hatched like its mark.
       cy.get(`[data-testid=tl-pick-moment][data-doc=${id}]`).should(($b) => {
         expect(Number($b.attr("width"))).to.be.greaterThan(2);
+        expect($b.attr("data-range")).to.equal("true");
+        const fillId = /url\(["']?#([^"')]+)/.exec($b.attr("fill") ?? "")?.[1] ?? "";
+        const pattern = $b[0].ownerDocument.getElementById(fillId);
+        expect(pattern?.tagName.toLowerCase(), "a hatching pattern fills the band").to.equal("pattern");
       });
     });
   });

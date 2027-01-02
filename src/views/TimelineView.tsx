@@ -68,6 +68,7 @@ import {
   formatYear,
   placeMarks,
   propertyNames,
+  rangeBar,
   type EventLine,
   type Lane,
   type LaneInput,
@@ -964,10 +965,31 @@ export function TimelineView() {
    * The picked Event's moment, from `y1` down to `y2`: a line at its Date, a
    * band over its Span or over the years of its range.
    */
-  const moment = (y1: number, y2: number) => {
+  const moment = (y1: number, y2: number, where: string) => {
     if (!eventMark) return null;
     const x1 = x(eventMark.from);
-    const span = eventMark.to != null || eventMark.rangeEnd != null;
+    if (eventMark.rangeEnd != null) {
+      // Hatched over the range's bar, as its mark and Event line are (ADR 0036).
+      const [a, b] = rangeBar({ from: eventMark.from, rangeEnd: eventMark.rangeEnd }, x);
+      const { fill, def } = rangeFill(`${fadeIds}-moment-${where}`, "var(--c-event)");
+      return (
+        <g className="pointer-events-none">
+          {def}
+          <rect
+            data-testid="tl-pick-moment"
+            data-doc={eventMark.doc.id}
+            data-range="true"
+            x={a}
+            y={y1}
+            width={b - a}
+            height={Math.max(y2 - y1, 0)}
+            fill={fill}
+            fillOpacity={0.3}
+          />
+        </g>
+      );
+    }
+    const span = eventMark.to != null;
     return (
       <rect
         data-testid="tl-pick-moment"
@@ -1076,7 +1098,7 @@ export function TimelineView() {
           {tickLines(0, h)}
           <g clipPath="url(#tl-plot-pick)">
             {band(0, h)}
-            {moment(0, h)}
+            {moment(0, h, "pick")}
           </g>
           {lines.length > 0 && (
             <EventLinesLayer
@@ -1423,7 +1445,7 @@ export function TimelineView() {
                   )}
                   <g clipPath="url(#tl-plot)">
                     {band(AXIS_H - 8, headH)}
-                    {moment(AXIS_H - 8, headH)}
+                    {moment(AXIS_H - 8, headH, "head")}
                   </g>
                   {eventsLane && laneRow(eventsLane, AXIS_H, "tl-plot")}
                 </svg>
@@ -1486,7 +1508,7 @@ export function TimelineView() {
               {tickLines(0, bodyH)}
               <g clipPath="url(#tl-plot-below)">
                 {band(0, bodyH)}
-                {moment(0, bodyH)}
+                {moment(0, bodyH, "body")}
               </g>
               {lines.length > 0 && layout.rows > 0 && (
                 <EventLinesLayer
