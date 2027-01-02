@@ -4,7 +4,8 @@
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
 // and, since spec #615, give it a Document card and arrange it; since spec
 // #616, a List card, which shows a new matching Note by itself; since spec
-// #627, a Map card set up on a Place; since spec #635, a List card set to one
+// #627, a Map card set up on a Place; since spec #628, a Timeline card set
+// up on a Person; since spec #635, a List card set to one
 // Source, with a Note written in its quick box; since spec #634, one started
 // from a Source's page.
 import { drawnSelector, mapSettledAt } from "../../support/map";
@@ -32,12 +33,13 @@ function cardsSaved(path: string, what: string, ok: (f: CardsFile) => boolean) {
 const card = () => cy.get("[data-testid=dashboard-card]");
 const docCard = () => cy.get("[data-testid=dashboard-card][data-kind=document]");
 const mapCard = () => cy.get("[data-testid=dashboard-card][data-kind=map]");
+const timelineCard = () => cy.get("[data-testid=dashboard-card][data-kind=timeline]");
 const listCard = () => cy.get("[data-testid=dashboard-card][data-kind=list]");
 
 describe("Tutorial: Dashboards", () => {
   beforeEach(() => cy.openApp());
 
-  it("can be followed to the end: a Dashboard made, given a Document card and a Map card, arranged, given two List cards, one written into, and found again from the sidebar", () => {
+  it("can be followed to the end: a Dashboard made, given a Document card, a Map card and a Timeline card, arranged, given two List cards, one written into, and found again from the sidebar", () => {
     // The Dashboards list lists this Tutorial.
     cy.get("[data-testid=nav-dashboards]").click();
     cy.get("[data-testid=dashboards]").should("be.visible");
@@ -111,9 +113,55 @@ describe("Tutorial: Dashboards", () => {
     });
     cy.tutorialNext();
 
-    // 5. Arrange it in Edit: on a computer the grip and the corner take the
-    // arrow keys (a drag does the same); removed, Undo puts it back whole.
+    // 5. Add card, Timeline, Set up: a Person chosen and saved; their row
+    // alone, picked without Edit and opened from the pick, then Back; zoomed
+    // from the keyboard; Enlarge and back.
     cy.tutorialStep(4);
+    cy.docByTitle("Moses").then((moses) => {
+      cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "true");
+      cy.get("[data-testid=dashboard-add-card]").click();
+      cy.get("[data-testid=dashboard-add-kind-timeline]").click();
+      card().should("have.length", 3);
+      timelineCard().find("[data-testid=card-not-set-up] [data-testid=card-setup]").click();
+      timelineCard().find("[data-testid=timeline-card-save]").should("be.disabled");
+      timelineCard().find("[data-testid=timeline-card-characters-search]").type("Moses");
+      timelineCard().find(`[data-testid=timeline-card-character-option][data-id="${moses.id}"]`).click();
+      timelineCard().find("[data-testid=timeline-card-save]").should("be.enabled").click();
+      timelineCard().find("[data-testid=timeline-card-chip]").should("have.length", 1).and("contain", "Moses");
+      // Two rows taller, so his row shows under the years and the Events (step 6 says how).
+      timelineCard().find("[data-testid=card-resize]").focus();
+      cy.focused().type("{downarrow}{downarrow}");
+      cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
+      timelineCard().find("[data-testid=tl-subject]").should("have.length", 1).and("have.attr", "data-subject", moses.id);
+      timelineCard().find(`[data-testid=tl-subject][data-subject="${moses.id}"] [data-testid=tl-subject-name]`).click();
+      timelineCard().find("[data-testid=tl-pick-hub]").click();
+      cy.hubTitle("Moses");
+      cy.tutorialCommand("nav.back");
+      cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", "The life of Moses");
+      timelineCard()
+        .find("[data-testid=tl-body-plot]")
+        .then(($p) => {
+          const before = `${$p.attr("data-from")}..${$p.attr("data-to")}`;
+          timelineCard().find("[data-testid=timeline]").focus();
+          cy.focused().type("+");
+          timelineCard().find("[data-testid=tl-body-plot]").should(($q) => expect(`${$q.attr("data-from")}..${$q.attr("data-to")}`).not.to.equal(before));
+        });
+      timelineCard().find("[data-testid=timeline-card-enlarge]").click();
+      cy.get("[data-testid=timeline-card-enlarged]").should("be.visible").find("[data-testid=tl-subject]").should("have.attr", "data-subject", moses.id);
+      cy.get("[data-testid=timeline-card-enlarged-close]").click();
+      cy.get("[data-testid=timeline-card-enlarged]").should("not.exist");
+      timelineCard().find("[data-testid=timeline-card-enlarge]").should("have.focus");
+      cy.docByTitle("The life of Moses").then((d) =>
+        cardsSaved(d.path, "the Timeline card set up", (f) =>
+          f.cards.some((c) => c.kind === "timeline" && (c.choices.characters as string[] | undefined)?.[0] === moses.id),
+        ),
+      );
+    });
+    cy.tutorialNext();
+
+    // 6. Arrange it in Edit: on a computer the grip and the corner take the
+    // arrow keys (a drag does the same); removed, Undo puts it back whole.
+    cy.tutorialStep(5);
     cy.get("[data-testid=dashboard-edit]").click();
     cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
     docCard().find("[data-testid=card-move]").focus();
@@ -127,15 +175,15 @@ describe("Tutorial: Dashboards", () => {
       docCard().should("not.exist");
       cy.get("[data-sonner-toast] [data-action]").click();
       docCard().should("have.length", 1).find("[data-testid=document-card]").should("contain", "prayed three times");
-      cardsSaved(d.path, "the card back where it was", (f) => f.cards.length === 2 && doc(f)?.x === 1 && doc(f)?.h === 3);
+      cardsSaved(d.path, "the card back where it was", (f) => f.cards.length === 3 && doc(f)?.x === 1 && doc(f)?.h === 3);
     });
     cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
     cy.get("[data-testid=card-move]").should("not.exist");
     cy.tutorialNext();
 
-    // 6. A List card, set up with a Tag and kinds of page: each Note with its
+    // 7. A List card, set up with a Tag and kinds of page: each Note with its
     // text, read only; a Note made afterwards that matches appears by itself.
-    cy.tutorialStep(5);
+    cy.tutorialStep(6);
     cy.get("[data-testid=dashboard-edit]").click();
     cy.get("[data-testid=dashboard-add-card]").click();
     cy.get("[data-testid=dashboard-add-kind-list]").click();
@@ -187,10 +235,10 @@ describe("Tutorial: Dashboards", () => {
     bySource().contains("[data-testid=list-card-item]", "Joy that lasts").find("[data-testid=list-card-locator]").should("contain", "par. 7");
     cy.tutorialNext();
 
-    // 7. Start one from a Source's page: its Dashboards line offers New
+    // 8. Start one from a Source's page: its Dashboards line offers New
     // Dashboard alone, which makes one named after the Source with a single
     // List card of it, and opens it; Back, and the line lists it.
-    cy.tutorialStep(6);
+    cy.tutorialStep(7);
     const source = "Jesus, the Way";
     cy.docByTitle(source).then((s) => {
       cy.openDoc(source);
@@ -214,10 +262,10 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=hub-dashboard]").should("have.length", 1).and("contain", source);
     cy.tutorialNext();
 
-    // 8. Try it once: work on yours again, leave the page, open the list
+    // 9. Try it once: work on yours again, leave the page, open the list
     // again from the sidebar, and find it at the top, since it was used
     // last, with its cards.
-    cy.tutorialStep(7);
+    cy.tutorialStep(8);
     cy.get("[data-testid=nav-dashboards]").click();
     cy.contains("[data-testid=dashboards-row]", "The life of Moses").click();
     cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", "The life of Moses");
@@ -229,6 +277,7 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=dashboard-intro]").should("contain", "From Egypt to Mount Nebo");
     docCard().find("[data-testid=card-title]").should("contain", "Gethsemane and prayer");
     mapCard().find("[data-testid=map-card-chip]").should("contain", "Gethsemane");
+    timelineCard().find("[data-testid=timeline-card-chip]").should("contain", "Moses");
     listCard().first().find("[data-testid=list-card-item]").should("have.length.greaterThan", 1);
     listCard().last().find("[data-testid=list-card-item]").should("contain", "Joy that lasts");
     cy.docByTitle("The life of Moses").then((d) => {
@@ -239,12 +288,13 @@ describe("Tutorial: Dashboards", () => {
         (got) => !!got?.includes("From Egypt to Mount Nebo"),
       );
       cy.docByTitle("Gethsemane and prayer").then((note) =>
-        cardsSaved(d.path, "a Document card, a Map card and two List cards", (f) => f.cards.length === 4).then((f) => {
+        cardsSaved(d.path, "a Document card, a Map card, a Timeline card and two List cards", (f) => f.cards.length === 5).then((f) => {
           expect(f.page).to.equal(d.id);
           const doc = f.cards.find((c) => c.kind === "document");
           expect(doc).to.include({ x: 1, y: 0, w: 2, h: 3 });
           expect(doc?.choices).to.include({ page: note.id });
           expect(f.cards.filter((c) => c.kind === "map")).to.have.length(1);
+          expect(f.cards.filter((c) => c.kind === "timeline")).to.have.length(1);
           const lists = f.cards.filter((c) => c.kind === "list").map((c) => c.choices);
           expect(lists[0]).to.deep.include({ tags: ["prayer"], kinds: ["note"] });
           expect(lists[1]).to.include({ sourceTitle: "Keep Enduring with Joy" });
