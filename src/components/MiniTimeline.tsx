@@ -14,6 +14,7 @@ import {
   runsOnAttr,
   resolveLabels,
   type Lane,
+  type Mark,
   type Placed,
 } from "@/lib/timeline";
 import { useStore } from "@/lib/store";
@@ -34,6 +35,20 @@ const PAD = 10;
 
 function labelWidth(label: string) {
   return label.length * 5.7;
+}
+
+/**
+ * One Lane's marks placed on the small timeline, with the labels that fit.
+ * A range carries no label (it would sit over its hatching), so it reserves
+ * no room that could cost a neighbour its label.
+ */
+export function miniPlaced(
+  marks: Mark[],
+  x: (year: number) => number,
+  right: number,
+): Placed[] {
+  const placed = placeMarks(marks, x, right).map((p) => (p.range ? { ...p, label: null } : p));
+  return resolveLabels(placed, labelWidth, right, (p) => p.x + 6);
 }
 
 /** The Subject's own Dates, then the Events naming it, as at most two Lanes. */
@@ -133,7 +148,7 @@ export function MiniTimeline({
           />
           {lanes.map((lane, i) => {
             const mid = AXIS + i * H + H / 2;
-            const placed = resolveLabels(placeMarks(lane.marks, x, w - PAD), labelWidth, w - PAD, (p) => p.x + 6);
+            const placed = miniPlaced(lane.marks, x, w - PAD);
             return (
               <g key={lane.id} data-testid="mini-lane" data-lane={lane.id}>
                 {placed.map((p) => (
