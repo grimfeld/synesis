@@ -104,7 +104,7 @@ describe("a range on a Lane", () => {
     expect(lane.marks[0].to).to.equal(null);
   });
 
-  it("draws a Span with a range end solid, from the start's first year to the end's last", () => {
+  it("draws a Span with range ends from the start's first year to the end's last, the ranges carried", () => {
     const jacob = doc("jacob", "Jacob");
     const [lane] = buildLanes(
       [
@@ -119,6 +119,8 @@ describe("a range on a Lane", () => {
     expect(span.from).to.equal(-1899);
     expect(span.to).to.equal(-1698);
     expect(span.rangeEnd).to.equal(undefined);
+    expect(span.startRangeEnd).to.equal(-1848);
+    expect(span.endRangeStart).to.equal(-1759);
   });
 
   it("makes an Event dated by a range one range mark", () => {
