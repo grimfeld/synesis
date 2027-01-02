@@ -937,6 +937,11 @@ export const en = {
     language: "Language",
     language_placeholder: "Latin, Hebrew and Aramaic…",
     original_text_hint: "A text in the languages the Bible was written in, such as the Masoretic Text.",
+    // Its Translators (spec #687): links to People, or plain text.
+    add_translator: "Add translator",
+    search_translators: "Search People, or type a name…",
+    /** The picker's row keeping the words typed as they are, not as a link. */
+    translator_as_text: (words: string) => `Add “${words}” as text`,
   },
   /** An Artifact's page (spec #667): its kind and its facts. */
   artifact: {

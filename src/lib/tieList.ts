@@ -190,9 +190,15 @@ export const ARTIFACT_TIES: Record<"made_at" | "found_at", TieProperty> = {
 export const MADE_FROM: TieProperty = { key: "made_from", type: "translation", shape: { list: true } };
 
 /**
+ * A Translation's Translators (spec #687): links to People, or plain text,
+ * which is a translator too (`TieSection`'s `plainText`).
+ */
+export const TRANSLATORS: TieProperty = { key: "translators", type: "character", shape: { list: true } };
+
+/**
  * The tie sections each type's Hub shows, in order: an Event's Place, then
- * its Characters; a Translation's Made from. Every other type keeps these in
- * Properties.
+ * its Characters; a Translation's Translators, then its Made from. Every
+ * other type keeps these in Properties.
  */
 export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
   event: [
@@ -200,7 +206,7 @@ export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
     { key: "characters", type: "character", shape: { list: true } },
   ],
   artifact: [ARTIFACT_TIES.made_at, ARTIFACT_TIES.found_at],
-  translation: [MADE_FROM],
+  translation: [TRANSLATORS, MADE_FROM],
 };
 
 /**

@@ -2,7 +2,9 @@
 //! marked as an original-language text, the Septuagint and the Vulgate, each
 //! an ordinary page in `Translations/` with its Language and Dates with an
 //! era, the later two naming what they were made from (spec #686, ticket
-//! #695). Opened on a copy, never the checked-in folder.
+//! #695), and who made them (spec #687, ticket #697): Jerome, a Person, for
+//! the Vulgate, and words as typed for the Septuagint. Opened on a copy,
+//! never the checked-in folder.
 
 use engine::descent::Descent;
 use engine::document::DocType;
@@ -135,4 +137,38 @@ fn the_demo_vault_translations_name_what_they_were_made_from() {
     assert_eq!(made_from_it("Masoretic Text"), ["Septuagint", "Vulgate"]);
     assert_eq!(made_from_it("Septuagint"), ["Vulgate"]);
     assert!(made_from_it("Vulgate").is_empty());
+}
+
+#[test]
+fn the_demo_vault_translations_name_their_translators() {
+    let (_dir, v) = demo();
+    let translators = |title: &str| {
+        let d = v.resolve(title).unwrap().unwrap();
+        v.read(&d.id).unwrap().frontmatter["translators"].clone()
+    };
+    assert_eq!(translators("Vulgate"), serde_json::json!(["[[Jerome]]"]));
+    assert_eq!(
+        translators("Septuagint"),
+        serde_json::json!(["72 translators, by tradition"])
+    );
+
+    // Jerome's page lists the Vulgate among his Translations.
+    let jerome = v.resolve("Jerome").unwrap().expect("a page for Jerome");
+    assert_eq!(jerome.doc_type, DocType::Character);
+    let by = match v.query(Query::TranslationsBy { id: jerome.id }).unwrap() {
+        Answer::Docs(d) => d.into_iter().map(|d| d.title).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(by, ["Vulgate"]);
+
+    // Search finds each by its translators, linked or plain text.
+    let found = |q: &str| -> Vec<String> {
+        v.search(q, 20)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.doc.title)
+            .collect()
+    };
+    assert!(found("tradition").contains(&"Septuagint".to_string()));
+    assert!(found("Jerome").contains(&"Vulgate".to_string()));
 }

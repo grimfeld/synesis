@@ -836,8 +836,12 @@ export interface PickerExtra {
   detail?: string;
   /** A Bible place's row, shown instead of the label, with `detail` as its tag. */
   place?: PlaceRow;
-  /** Its dot's colour. */
-  type: DocType;
+  /** Its dot's colour; none for a row that picks no page (a translator as text), marked with `icon`. */
+  type?: DocType;
+  /** In place of the dot, for a row with no `type`. */
+  icon?: ReactNode;
+  /** Its `data-kind`: which of the caller's rows it is, for tests. */
+  kind?: string;
   /** The document it picks, when it is one: left out when the matches already list it. */
   doc?: string;
   onPick: () => void;
@@ -1070,6 +1074,7 @@ export function DocPicker({
                 key={x.key}
                 {...optionProps(i)}
                 data-testid="picker-extra"
+                data-kind={x.kind}
                 data-recognized={x.doc && x.place ? "" : undefined}
                 className={cn(
                   row,
@@ -1079,7 +1084,7 @@ export function DocPicker({
                 )}
                 onClick={() => pickExtra(x)}
               >
-                <TypeDot type={x.type} className={x.place && "mt-1.5"} />
+                {x.type ? <TypeDot type={x.type} className={x.place && "mt-1.5"} /> : x.icon}
                 {x.place ? (
                   <PlaceRowText row={x.place} tag={x.detail} />
                 ) : (
@@ -2235,6 +2240,11 @@ function Palette({
                           {h.snippet && h.field === "kept_at" && (
                             <span data-testid="palette-hit-kept-at" className="ml-2 text-xs text-muted-foreground">
                               {t.property_labels.kept_at}
+                            </span>
+                          )}
+                          {h.snippet && h.field === "translators" && (
+                            <span data-testid="palette-hit-translators" className="ml-2 text-xs text-muted-foreground">
+                              {t.property_labels.translators}
                             </span>
                           )}
                           {h.snippet && (
