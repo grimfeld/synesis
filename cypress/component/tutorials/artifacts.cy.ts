@@ -128,7 +128,7 @@ describe("Tutorial: Artifacts", () => {
     cy.get(fact("holds", "done")).click();
     cy.get(`${fact("holds", "item")}[data-read=true]`).should("have.length", 1);
     writtenMatches("Silver Scrolls", /^holds:\n {0,2}- ["']?Numbers 6:24-26["']?$/m);
-    cy.get("[data-testid=hub-about] button").contains("Add a note about Silver Scrolls").click();
+    cy.get("[data-testid=hub-about-empty]").click();
     cy.get("[data-testid=hub-about] .cm-content").should("be.visible").type("Found at Ketef Hinnom, Nu 6:24.");
     cy.get("[data-testid=hub-about] .cm-passage").should("contain", "Nu 6:24");
     cy.docByTitle("Silver Scrolls").its("path").should("match", /^Artifacts\//);
