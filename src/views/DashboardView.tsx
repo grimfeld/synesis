@@ -6,7 +6,7 @@
 // (`dashboard/useDashboardCards.ts`); a file that cannot be read is said so,
 // and never written. Edit works in Reading mode too: it locks texts, not the
 // arrangement.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Pencil, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { DASHBOARD_USED, markUsed } from "@/lib/dashboards";
@@ -133,10 +133,14 @@ export function DashboardView({ id }: { id: string }) {
   // a List card in one column keeps the heights its rows had (`ListCard.tsx`).
   const scroll = useKeptScroll<HTMLDivElement>("page", d.doc !== null && (cards.dashboard !== null || cards.failed));
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const scrollRef = (el: HTMLDivElement | null) => {
-    scroll.ref.current = el;
-    if (el !== scroller) setScroller(el);
-  };
+  // The same function at every render: a new one is called with null, then the element, each time.
+  const scrollRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroll.ref.current = el;
+      setScroller(el);
+    },
+    [scroll.ref],
+  );
 
   const doc = d.doc;
   if (!doc)

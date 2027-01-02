@@ -8,7 +8,7 @@
 // they last had, so the card, or the page, scrolls as if all were there. It asks again at every change in the Vault, so a new Note
 // that matches appears. Showing a page is not a Mention, and a card's choices
 // are its own: nothing here reads or changes the main views' filters.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
 import type { EditorView } from "@codemirror/view";
 import { CircleAlert } from "lucide-react";
 import { cn } from "cn";
@@ -111,10 +111,14 @@ function Rows({ card, items, grows }: { card: DashboardCard; items: ListItem[]; 
   // scroll, or, where the card grows, the page's (rows keep their heights).
   const scroll = useKeptScroll<HTMLDivElement>(`card:${card.id}`, !grows);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const setRef = (el: HTMLDivElement | null) => {
-    scroll.ref.current = el;
-    if (el !== box) setBox(el);
-  };
+  // The same function at every render, so the rows keep watching the same box.
+  const setRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroll.ref.current = el;
+      setBox(el);
+    },
+    [scroll.ref],
+  );
   const page = usePageScroller();
   // Each drawn editor draws only its lines in sight: a scroll asks them to
   // measure (as the Document card does).

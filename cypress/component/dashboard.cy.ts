@@ -902,6 +902,30 @@ describe("List card", () => {
     cardEl("c1").find("[data-testid=card-taller]").should("not.exist");
   });
 
+  it("keeps watching the same rows when the Dashboard draws itself again", () => {
+    cy.viewport(390, 844);
+    makePage("note", "Kept row", { tags: ["kept"] }, "Stay.\n");
+    openWithCards("Steady list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["kept"] })] }));
+    items("c1").find(".cm-content").should("contain", "Stay.");
+    const watched = { rows: 0 };
+    cy.window().then((win) => {
+      const Real = win.IntersectionObserver;
+      win.IntersectionObserver = class extends Real {
+        constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super(cb, options);
+          // The List card's rows' own, not the editors'.
+          if (options?.rootMargin === "400px 0px") watched.rows++;
+        }
+      };
+    });
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "true");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "false");
+    items("c1").should("have.attr", "data-drawn", "true");
+    cy.then(() => expect(watched.rows).to.equal(0));
+  });
+
   it("grows to its list in a narrow Pane on a computer too, and keeps its rows' height in the grid", () => {
     cy.viewport(1000, 800);
     manyNotes(3, "narrow");
