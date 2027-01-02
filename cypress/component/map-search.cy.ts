@@ -57,6 +57,22 @@ describe("Map search", () => {
     });
   });
 
+  // A WebView may give the header's `container-type` layout containment too,
+  // which makes it a stacking context (Chromium does not): forced here.
+  it("keeps its results above the map where the header is a stacking context of its own", () => {
+    openMap();
+    cy.get("header").invoke("css", "contain", "layout");
+    // Enough matches that the list reaches well over the map, under the filter row.
+    cy.get(search).type("e");
+    cy.get(option).eq(2).should(($o) => {
+      const { left, top, width, height } = $o[0].getBoundingClientRect();
+      const doc = $o[0].ownerDocument;
+      expect(top, "over the map").to.be.gte(doc.querySelector("[data-testid=map]")!.getBoundingClientRect().top);
+      const hit = doc.elementFromPoint(left + width / 2, top + height / 2);
+      expect($o[0].contains(hit), "the result is on top").to.equal(true);
+    });
+  });
+
   it("goes to the Place chosen and opens its card, the focus in it, the filters as they were", () => {
     openMap();
     cy.docByTitle("Corinth").then((p) => {

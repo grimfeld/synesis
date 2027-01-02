@@ -94,7 +94,8 @@ export function AppSidebar() {
   const vaultName = s.info?.root.split(/[\\/]/).filter(Boolean).pop();
 
   return (
-    <Sidebar collapsible="offcanvas">
+    // Over the view headers (z-20), which its rail overlaps.
+    <Sidebar collapsible="offcanvas" className="z-[21]">
       <SidebarHeader className="gap-3 p-3">
         <div className="flex items-center gap-2.5">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -154,7 +155,7 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       data-testid={`nav-${kind}`}
                       isActive={s.view.kind === kind}
-                      onClick={() => s.navigate({ kind })}
+                      onClick={s.openViewOnClick({ kind })}
                     >
                       <Icon />
                       <span>{t.views[kind]}</span>
@@ -192,7 +193,7 @@ export function AppSidebar() {
             <SidebarMenuButton
               data-testid="nav-settings"
               isActive={s.view.kind === "settings"}
-              onClick={() => s.navigate({ kind: "settings" })}
+              onClick={s.openViewOnClick({ kind: "settings" })}
             >
               <SettingsIcon />
               <span>{t.views.settings}</span>

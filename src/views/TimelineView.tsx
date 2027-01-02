@@ -5,7 +5,7 @@
 // margin, on a phone too. Its other Dates (labelled by their name,
 // `propertyLabel`) and the Events naming it are drawn in its Lane once it is
 // picked. The year axis and the Events Lane stay pinned at the top while the
-// rows scroll. The years on screen, Back and
+// rows scroll. The years on screen, Undo zoom or move and
 // every gesture that moves them are `useTimelineView`; the Events Lane is
 // `TimelineLane`. Above the axis, the years on screen are written out
 // (`writtenRange`) beside the note on the Dates outside the limits
@@ -479,8 +479,8 @@ export function TimelineView() {
     zoomGesture,
     move,
     zoom,
-    back,
-    canGoBack,
+    undo,
+    canUndo,
     nextGesture,
     onKeyDown,
     plotHandlers,
@@ -1241,11 +1241,11 @@ export function TimelineView() {
           <Button
             size="icon-sm"
             variant="outline"
-            data-testid="tl-back"
-            aria-label={t.tl_back}
-            title={t.tl_back_title}
-            disabled={!canGoBack}
-            onClick={back}
+            data-testid="tl-undo"
+            aria-label={t.tl_undo}
+            title={t.tl_undo}
+            disabled={!canUndo}
+            onClick={undo}
           >
             <Undo2 />
           </Button>
@@ -1280,12 +1280,14 @@ export function TimelineView() {
             size="sm"
             variant="outline"
             aria-label={t.types.event}
+            title={t.types.event}
             onClick={() => s.setDialog({ kind: "new", type: "event" })}
           >
             <Plus />
-            {/* Icon-only below 420px: beside five icon buttons (Back
-                among them), "Événement" pushes the row past a 390px phone. */}
-            <span className="hidden min-[420px]:inline">{t.types.event}</span>
+            {/* Icon-only in a header under 420px, on a phone or in a Pane
+                beside another: beside the icon buttons (Back and Undo zoom or
+                move among them), "Événement" pushes the row past its end. */}
+            <span className="hidden @min-[420px]/view-header:inline">{t.types.event}</span>
           </Button>
         </div>
       </ViewHeader>
