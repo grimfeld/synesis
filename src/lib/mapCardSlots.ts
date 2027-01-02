@@ -5,17 +5,24 @@
 // gives it back once the picture is taken (`drawn`), and shows the picture
 // from then on. One card at most is live, the one last tapped or clicked
 // (`wake`); waking another puts the first back to its picture. So a page never
-// holds more than `limit` drawing maps and one live one, whatever its size.
+// holds more than `limit` drawing maps, `limit` failed ones and one live one,
+// whatever its size.
 // A card whose map cannot be made, or whose picture cannot be taken, gives
 // its turn back too (`failed`) and shows its map as it is, so one card never
 // keeps the others from drawing; it tries again once it has left the view.
+// No more than `limit` failed cards keep their map: the others are `spent`,
+// showing the picture they had or saying they could not be drawn, so failures
+// never add up to more maps than the browser keeps. A card that leaves the
+// view (`sleep`) gives up its place in line and its turn, so the cards on
+// screen are drawn first.
 
 /**
  * `draw`: holds a turn to draw its picture; `live`: tapped, the map moves;
  * `failed`: its picture could not be drawn, it shows its map as it is;
+ * `spent`: failed too, past the failed cards that keep a map: no map;
  * `wait`: in line; `idle`: none of these.
  */
-export type MapCardPhase = "idle" | "wait" | "draw" | "live" | "failed";
+export type MapCardPhase = "idle" | "wait" | "draw" | "live" | "failed" | "spent";
 
 export interface MapCardSlots {
   /** Ask for a turn to draw (a card came into view without its picture). */
@@ -26,7 +33,10 @@ export interface MapCardSlots {
   failed(id: string): void;
   /** Make `id` the live card; the one before goes back to its picture. */
   wake(id: string): void;
-  /** `id` stops being live (it left the view, or the page is closing it); one that failed may try again. */
+  /**
+   * `id` left the view, or the page rests it: it stops being live, gives up
+   * its place in line and its turn to draw, and one that failed may try again.
+   */
   sleep(id: string): void;
   /** The card is gone: its turn, its place in line and its life go with it. */
   leave(id: string): void;
@@ -37,7 +47,8 @@ export interface MapCardSlots {
 export function createMapCardSlots(limit: number): MapCardSlots {
   const waiting: string[] = [];
   const drawing = new Set<string>();
-  const failed = new Set<string>();
+  // Failed cards, in the order they failed: the first `limit` keep their map.
+  const failed: string[] = [];
   let live: string | null = null;
   const listeners = new Set<() => void>();
 
@@ -48,14 +59,16 @@ export function createMapCardSlots(limit: number): MapCardSlots {
     grant();
     for (const l of [...listeners]) l();
   };
-  const unqueue = (id: string) => {
-    const i = waiting.indexOf(id);
-    if (i >= 0) waiting.splice(i, 1);
+  const drop = (list: string[], id: string) => {
+    const i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1);
+    return i >= 0;
   };
+  const unqueue = (id: string) => drop(waiting, id);
 
   return {
     want(id) {
-      if (live === id || drawing.has(id) || failed.has(id) || waiting.includes(id)) return;
+      if (live === id || drawing.has(id) || failed.includes(id) || waiting.includes(id)) return;
       waiting.push(id);
       changed();
     },
@@ -67,7 +80,7 @@ export function createMapCardSlots(limit: number): MapCardSlots {
     failed(id) {
       drawing.delete(id);
       unqueue(id);
-      failed.add(id);
+      if (!failed.includes(id)) failed.push(id);
       changed();
     },
     wake(id) {
@@ -80,19 +93,22 @@ export function createMapCardSlots(limit: number): MapCardSlots {
     sleep(id) {
       const wasLive = live === id;
       if (wasLive) live = null;
-      if (failed.delete(id) || wasLive) changed();
+      const gave = drawing.delete(id);
+      const left = unqueue(id);
+      if (drop(failed, id) || wasLive || gave || left) changed();
     },
     leave(id) {
       drawing.delete(id);
       unqueue(id);
-      failed.delete(id);
+      drop(failed, id);
       if (live === id) live = null;
       changed();
     },
     phaseOf(id) {
       if (live === id) return "live";
       if (drawing.has(id)) return "draw";
-      if (failed.has(id)) return "failed";
+      const f = failed.indexOf(id);
+      if (f >= 0) return f < limit ? "failed" : "spent";
       return waiting.includes(id) ? "wait" : "idle";
     },
     subscribe(listener) {
@@ -103,7 +119,8 @@ export function createMapCardSlots(limit: number): MapCardSlots {
 }
 
 /**
- * The app's one set: two cards draw at a time, plus the live one and an
- * enlarged Map, four WebGL maps at most, well under what phones keep (8 or more).
+ * The app's one set: two cards draw at a time, two failed ones keep their map,
+ * plus the live one and an enlarged Map: six WebGL maps at most, under what
+ * phones keep (8 or more).
  */
 export const mapCardSlots = createMapCardSlots(2);

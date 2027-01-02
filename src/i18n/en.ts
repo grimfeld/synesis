@@ -858,6 +858,7 @@ export const en = {
     map_tap_to_move: "Tap to move the map",
     map_click_to_move: "Click to move the map",
     map_drawing: "Drawing the map…",
+    map_not_drawn: "This map could not be drawn here.",
     map_enlarge: "Enlarge",
     map_enlarged_close: "Close",
     map_keep_view: "Keep this view",

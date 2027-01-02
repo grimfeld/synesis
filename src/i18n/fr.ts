@@ -757,6 +757,7 @@ export const fr: Dict = {
     map_tap_to_move: "Touchez pour déplacer la carte",
     map_click_to_move: "Cliquez pour déplacer la carte",
     map_drawing: "Dessin de la carte…",
+    map_not_drawn: "Cette carte n’a pas pu être dessinée ici.",
     map_enlarge: "Agrandir",
     map_enlarged_close: "Fermer",
     map_keep_view: "Garder cette vue",

@@ -215,7 +215,8 @@ function useInView(el: React.RefObject<HTMLElement | null>) {
  * The card's map, drawn only once the card comes into view, and then as a
  * still picture until it is tapped or clicked (`mapCardSlots`): a browser keeps
  * only a few live WebGL maps and blanks the oldest. Until its picture is taken
- * the card shows the map drawing, or says it is about to; a button over it all
+ * the card shows the map drawing, or says it is about to (or, `spent`, that it
+ * could not be drawn: too many cards failed to keep its map); a button over it all
  * says that a tap (a click) makes it move, and lets the page scroll over it on
  * a phone. Tapped, the map moves, zooms and opens what is on it, from its set
  * view; it goes back to its picture when another card is tapped or it leaves
@@ -336,10 +337,16 @@ function MapCardMap({
   }, [isLive]);
 
   const mounted = !drawable || phase === "draw" || phase === "live" || phase === "failed";
+  const spent = phase === "spent";
   // While it waits to be drawn again, the picture it had stays rather than a blank.
   const still = fresh ?? picture?.html ?? null;
   return (
-    <div ref={box} data-testid="map-card-map" data-phase={mounted ? phase : fresh ? "still" : "wait"} className="absolute inset-0">
+    <div
+      ref={box}
+      data-testid="map-card-map"
+      data-phase={mounted || spent ? phase : fresh ? "still" : "wait"}
+      className="absolute inset-0"
+    >
       {mounted ? (
         <LiveMap
           filters={filters}
@@ -359,7 +366,7 @@ function MapCardMap({
         />
       ) : (
         <div data-testid="map-card-waiting" className="flex size-full min-w-0 items-center justify-center bg-muted p-3 text-center text-xs text-muted-foreground">
-          <p className="min-w-0">{t.dashboard.map_drawing}</p>
+          <p className="min-w-0">{spent ? t.dashboard.map_not_drawn : t.dashboard.map_drawing}</p>
         </div>
       )}
       {drawable && !isLive && (
