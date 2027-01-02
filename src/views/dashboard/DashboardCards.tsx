@@ -37,6 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { CARD_KINDS, cardKind } from "./cardKinds";
 import { MapCardDataProvider } from "./mapCardData";
+import { TimelineCardDataProvider } from "./timelineCardData";
 
 /** Space between cells, in pixels. */
 const GAP_PX = 12;
@@ -151,7 +152,7 @@ export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; 
   const [said, setSaid] = useState<{ id: string; what: Said } | null>(null);
   const shown = column ? readingOrder(cards) : cards;
   return (
-    <MapCardDataProvider on={cards.some((c) => c.kind === "map")}>
+    <CardsData cards={cards}>
       <div
         ref={grid}
         data-testid="dashboard-grid"
@@ -184,6 +185,15 @@ export function CardGrid({ cards, editing, actions }: { cards: DashboardCard[]; 
       <p data-testid="dashboard-announce" aria-live="polite" className="sr-only">
         {editing ? saying(t, said, cards) : ""}
       </p>
+    </CardsData>
+  );
+}
+
+/** What the cards of a kind share, read once for the Dashboard while it holds one (`mapCardData`, `timelineCardData`). */
+function CardsData({ cards, children }: { cards: DashboardCard[]; children: React.ReactNode }) {
+  return (
+    <MapCardDataProvider on={cards.some((c) => c.kind === "map")}>
+      <TimelineCardDataProvider on={cards.some((c) => c.kind === "timeline")}>{children}</TimelineCardDataProvider>
     </MapCardDataProvider>
   );
 }

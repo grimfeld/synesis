@@ -40,6 +40,7 @@ import { DocChoiceList, PeriodYears } from "@/components/PeriodFilter";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
+import { ChosenLine, type Chip } from "./ChosenLine";
 import { useMapCardData, type MapCardData } from "./mapCardData";
 import { useMapCardMatch, type MapCardMatch } from "./useMapCardMatch";
 
@@ -123,7 +124,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
 
   return (
     <div data-testid="map-card" className="-m-3 flex h-[calc(100%+1.5rem)] min-w-0 flex-col">
-      <ChosenLine filters={filters} />
+      <MapChosenLine filters={filters} />
       {editing && onChoices && (
         <div data-testid="map-card-view" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1">
           {live ? (
@@ -636,18 +637,14 @@ function EnlargedMap({
   );
 }
 
-/**
- * The chosen filters, as small muted chips, in the order the setup offers
- * them. Two lines at most: more scroll, and the line then takes the focus so
- * a keyboard scrolls it too. A chip cut short says its whole name on hover.
- */
-function ChosenLine({ filters: f }: { filters: DashboardMapFilters }) {
+/** The chosen filters, in the order the setup offers them (`ChosenLine`). */
+function MapChosenLine({ filters: f }: { filters: DashboardMapFilters }) {
   const t = useT();
   const s = useStore();
   const title = (id: string) => s.docsById.get(id)?.title ?? id;
   const bookName = (n: number) => s.books.find((b) => b.number === n)?.name ?? String(n);
   const period = ordered(f.period);
-  const chips: { key: string; text: string }[] = [
+  const chips: Chip[] = [
     ...(period ? [{ key: "period", text: formatPeriod(period, { bce: t.bce, ce: t.ce }) }] : []),
     ...f.places.map((id) => ({ key: `place:${id}`, text: title(id) })),
     ...f.tags.map((tag) => ({ key: `tag:${tag}`, text: `#${tag}` })),
@@ -656,38 +653,7 @@ function ChosenLine({ filters: f }: { filters: DashboardMapFilters }) {
     ...f.journeys.map((id) => ({ key: `journey:${id}`, text: title(id) })),
     ...f.characters.map((id) => ({ key: `character:${id}`, text: title(id) })),
   ];
-  const list = useRef<HTMLUListElement>(null);
-  const [scrolls, setScrolls] = useState(false);
-  useLayoutEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    const measure = () => setScrolls(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [chips.length]);
-  return (
-    <ul
-      ref={list}
-      data-testid="map-card-chosen"
-      aria-label={t.dashboard.map_chosen}
-      tabIndex={scrolls ? 0 : undefined}
-      className="flex max-h-[3.75rem] min-w-0 shrink-0 flex-wrap gap-1 overflow-y-auto border-b px-2 py-1.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
-    >
-      {chips.map((c) => (
-        <li
-          key={c.key}
-          data-testid="map-card-chip"
-          data-key={c.key}
-          title={c.text}
-          className="max-w-full min-w-0 truncate rounded-full border px-2 py-0.5 text-[11px] leading-4 text-muted-foreground"
-        >
-          {c.text}
-        </li>
-      ))}
-    </ul>
-  );
+  return <ChosenLine chips={chips} testid="map-card" />;
 }
 
 /** What the setup offers to choose from: the same reads as the Map's. */
@@ -719,7 +685,7 @@ function useChoices() {
 }
 
 /** The Period's two year fields, on the setup's own draft rather than the shared Period. */
-function useDraftPeriod(period: Period | null, onChange: (p: Period | null) => void): PeriodFields {
+export function useDraftPeriod(period: Period | null, onChange: (p: Period | null) => void): PeriodFields {
   const [from, setFrom] = useState<YearText>(() => yearToField(period?.from ?? null));
   const [to, setTo] = useState<YearText>(() => yearToField(period?.to ?? null));
   return {
@@ -739,7 +705,7 @@ function useDraftPeriod(period: Period | null, onChange: (p: Period | null) => v
 }
 
 /** One part of the setup, under its name. */
-function Part({ label, children, testid }: { label: string; children: React.ReactNode; testid: string }) {
+export function Part({ label, children, testid }: { label: string; children: React.ReactNode; testid: string }) {
   return (
     <section data-testid={testid} className="flex min-w-0 flex-col gap-1.5">
       <Label className="text-xs text-muted-foreground">{label}</Label>
