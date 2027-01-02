@@ -376,6 +376,12 @@ export function CardGrid({
   // The pinned card folded by hand (its id), and the box typed in elsewhere.
   const [foldedByHand, setFoldedByHand] = useState<string | null>(null);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
+  // A fold by hand is forgotten once the card is unpinned: pinned again, it is open.
+  const [foldedPin, setFoldedPin] = useState(pinned);
+  if (foldedPin !== pinned) {
+    setFoldedPin(pinned);
+    setFoldedByHand(null);
+  }
   const folded = stuckPx !== null && (foldedByHand === pinned || typing !== null);
   const followFocus = useTypingEndsAfterPress(setTyping);
   // What the keyboard focused in another card (`:focus-visible`), a button reached with Tab.

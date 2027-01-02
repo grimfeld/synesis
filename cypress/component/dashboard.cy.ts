@@ -1394,6 +1394,17 @@ describe("Pinned card", () => {
     });
   });
 
+  it("is open again when the card folded by hand is unpinned and pinned again", () => {
+    phonePinned("Repinned pin");
+    cy.get("[data-testid=dashboard-edit]").click();
+    fold().click();
+    cardEl("p").should("have.attr", "data-folded", "true");
+    cardEl("p").find("[data-testid=card-pin]").click();
+    cardEl("p").should("have.attr", "data-pinned", "false");
+    cardEl("p").find("[data-testid=card-pin]").click();
+    cardEl("p").should("have.attr", "data-stuck", "true").and("have.attr", "data-folded", "false");
+  });
+
   it("folds by itself while something is typed in another card, and opens again after", () => {
     phonePinned("Typing pin");
     cy.get("[data-testid=dashboard-edit]").click();
