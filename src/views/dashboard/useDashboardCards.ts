@@ -133,6 +133,10 @@ export function useDashboardCards(
       action: {
         label: t.undo,
         onClick: () => {
+          // Sonner hands the focus back to where it was before the toast
+          // once the focus leaves it, which would take it from the restored
+          // card: let it do so now, before the card is back.
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
           save(restoreAt(cards(), index, card, GRID_COLUMNS));
           callbacks.current.onRestored?.(card.id);
         },

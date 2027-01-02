@@ -287,14 +287,29 @@ describe("Dashboard cards", () => {
         expect(f.cards.map((c) => c.id)).to.deep.equal(["a", "c"]);
         expect(f.layout).to.equal("future");
       });
-      cy.contains("[data-sonner-toast]", en.dashboard.card_removed).find("button").contains(en.undo).click();
-      cardEl("b").should("exist").find("[data-testid=card-title-input]").should("have.value", "The arrest");
+      cy.contains("[data-sonner-toast]", en.dashboard.card_removed).find("[data-action]").click();
+      cardEl("b").should("have.focus").find("[data-testid=card-title-input]").should("have.value", "The arrest");
       cardsSaved(d, "the card put back", (f) => f.cards.length === 3);
       readCards(d).then((f) => {
         expect(f.cards.map((c) => c.id)).to.deep.equal(["a", "b", "c"]);
         expect(f.cards[1]).to.deep.equal(middle);
         expect(f.layout).to.equal("future");
       });
+    });
+  });
+
+  it("puts the focus on the card Undo put back when Undo is reached from the keyboard", () => {
+    openWithCards("Undone by key", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardEl("c").should("have.focus");
+      // Into the toast from the card that holds the focus, and a real Space on
+      // Undo (`cy.press` sends an Enter without the character a button needs).
+      cy.get("[data-sonner-toast] [data-action]").focus().should("have.focus");
+      cy.press(Cypress.Keyboard.Keys.SPACE);
+      cardEl("b").should("exist");
+      cardsSaved(d, "the card put back", (f) => f.cards.length === 3);
+      cardEl("b").should("have.focus");
     });
   });
 
