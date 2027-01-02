@@ -7,7 +7,7 @@
 // On the demo vault's Masoretic Text, Septuagint and Vulgate (the Septuagint
 // made from the Masoretic Text, the Vulgate from both, ticket #695), beside
 // new Translations each test writes as it needs.
-import { vaultFile } from "../support/vault";
+import { writtenMatches } from "../support/vault";
 
 const section = "[data-testid=descent-made-from]";
 const row = `${section} [data-testid=descent-made-from-row]`;
@@ -19,22 +19,6 @@ const fromIt = "[data-testid=descent-made-from-it]";
 const fromItRow = `${fromIt} [data-testid=descent-made-from-it-row]`;
 const fromItEmpty = `${fromIt} [data-testid=descent-made-from-it-empty]`;
 const picker = "[data-testid=descent-picker-input]";
-
-/** Until the file holds what the page wrote: the save is not instant. */
-const writtenMatches = (title: string, re: RegExp, not = false) =>
-  cy.docByTitle(title).then((d) => {
-    const check = (tries: number): Cypress.Chainable =>
-      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
-        if (re.test(text) !== not || tries === 0) {
-          if (not) expect(text).not.to.match(re);
-          else expect(text).to.match(re);
-          return;
-        }
-        cy.wait(200);
-        return check(tries - 1);
-      });
-    return check(30);
-  });
 
 const make = (title: string, made_from?: string[]) =>
   cy.bridge("create_document", { docType: "translation", title, fields: made_from ? { made_from } : {} });
@@ -96,12 +80,12 @@ describe("A Translation's Descent", () => {
     cy.get(remove).first().click();
     cy.get(row).should("have.length", 1).and("contain", "Masoretic Text");
     cy.get(remove).first().should("have.focus");
-    writtenMatches("Old Latin", /Septuagint/, true);
+    writtenMatches("Old Latin", /Septuagint/, { not: true });
     cy.get(remove).first().click();
     cy.get(row).should("not.exist");
     cy.get(empty).should("be.visible");
     cy.get(add).should("have.focus");
-    writtenMatches("Old Latin", /Masoretic/, true);
+    writtenMatches("Old Latin", /Masoretic/, { not: true });
   });
 
   it("leaves out a link to itself and one to a page that is not a Translation, saying why", () => {
@@ -116,7 +100,7 @@ describe("A Translation's Descent", () => {
     cy.get(`${leftOut}[data-kind=self_link] [data-testid=descent-left-out-remove]`).click();
     cy.get(`${leftOut}[data-kind=self_link]`).should("not.exist");
     cy.get("[data-testid=descent-left-out-remove]").should("have.focus");
-    writtenMatches("Old Latin", /\[\[Old Latin\]\]/, true);
+    writtenMatches("Old Latin", /\[\[Old Latin\]\]/, { not: true });
   });
 
   it("does not list again among its backlinks the pages its Descent lists", () => {

@@ -2,7 +2,7 @@
 // step, from the demo vault's Vulgate, so a change to a Translation's page,
 // its sidebar group or its Timeline section that outdates the Tutorial fails
 // here (PLAN §25.13, §60, spec #685).
-import { vaultFile } from "../../support/vault";
+import { writtenMatches } from "../../support/vault";
 
 type Doc = { id: string; path: string; title: string };
 
@@ -19,21 +19,6 @@ const madeFromRemove = `${madeFrom} [data-testid=descent-made-from-remove]`;
 const fromItRow = "[data-testid=descent-made-from-it] [data-testid=descent-made-from-it-row]";
 // The other kinds folded, so the Translations' rows are in sight.
 const OTHERS = ["character", "place", "journey", "concept"];
-
-/** Until the file holds what the page wrote: the save is not instant. */
-const writtenMatches = (title: string, re: RegExp) =>
-  cy.docByTitle<Doc>(title).then((d) => {
-    const check = (tries: number): Cypress.Chainable =>
-      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
-        if (re.test(text) || tries === 0) {
-          expect(text).to.match(re);
-          return;
-        }
-        cy.wait(200);
-        return check(tries - 1);
-      });
-    return check(30);
-  });
 
 /** Every Subject the Translations section holds, drawn or off screen. */
 const held = () =>
