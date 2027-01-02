@@ -77,7 +77,7 @@ export function MapClusterList({ map, at, title, events = false, items, sheet, f
       className={
         "absolute z-[1001] flex min-w-0 flex-col gap-2 bg-popover p-3 text-xs text-popover-foreground outline-none " +
         (sheet
-          ? "thin-scroll inset-x-0 bottom-0 max-h-[50dvh] overflow-auto rounded-t-xl border-t shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
+          ? "thin-scroll inset-x-0 bottom-0 max-h-[min(50dvh,100%)] overflow-auto rounded-t-xl border-t shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
           : "thin-scroll w-64 max-w-[calc(100%-1rem)] max-h-[calc(100%-1rem)] overflow-auto rounded-md border shadow-md")
       }
     >

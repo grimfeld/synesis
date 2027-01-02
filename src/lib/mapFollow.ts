@@ -155,6 +155,15 @@ export function characterSteps(ties: PlaceTie[], id: string): FollowStep[] {
 }
 
 /**
+ * The Places a Character's steps stand at (`characterSteps`), each once, in
+ * step order: those with coordinates, which the Map can draw. What Show on
+ * map draws for them, and what a Map card on a Dashboard shows (spec #627).
+ */
+export function characterPlaceIds(steps: FollowStep[]): string[] {
+  return [...new Set(steps.filter((st) => st.at && st.place).map((st) => st.place!))];
+}
+
+/**
  * The step a key moves to from step `i` of `count`, or null when it moves
  * nowhere: Left and Up go back, Right and Down go on, Home and End go to the
  * first and the last. Never before the first nor past the last.

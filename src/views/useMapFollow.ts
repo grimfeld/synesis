@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { DatedProperty, DocSummary, EventLink, Journey, PlaceTie } from "@/lib/api";
 import { routePoints, viewOf, type Extent, type LatLon, type MapFilters } from "@/lib/map";
-import { characterSteps, journeySteps, stepEvents, stepLegs, type FollowTarget, type StepEvent } from "@/lib/mapFollow";
+import { characterPlaceIds, characterSteps, journeySteps, stepEvents, stepLegs, type FollowTarget, type StepEvent } from "@/lib/mapFollow";
 import type { PeriodFilter } from "@/lib/period";
 import { placeHeight, type MlMap } from "@/lib/maplibre";
 import { useStore } from "@/lib/store";
@@ -63,6 +63,8 @@ export function useMapFollow(o: {
   fit: (box: Extent, how: { duration: number; padding: Padding }) => void;
   /** Following starts: what else was open over the Map closes. */
   onStart: () => void;
+  /** A Map card on a Dashboard: it follows nothing, nor sees what the main Map follows. */
+  off?: boolean;
 }) {
   const s = useStore();
   const { journeys, map, host, view, narrow, fittedFor } = o;
@@ -70,7 +72,7 @@ export function useMapFollow(o: {
   const pf = s.periodFilter;
   // What is followed, its steps and the current one. Session-only, in the
   // store, so the panel is still there when the Map is opened again.
-  const follow = s.mapFollow;
+  const follow = o.off ? null : s.mapFollow;
   const target = follow?.target;
   const journeyId = target && "journey" in target ? target.journey : null;
   const characterId = target && "character" in target ? target.character : null;
@@ -90,7 +92,7 @@ export function useMapFollow(o: {
   );
   /** The Places a Character's steps stand at: shown whatever the filters say. */
   const characterPlaces = useMemo(
-    () => (character ? [...new Set(steps.filter((st) => st.at && st.place).map((st) => st.place!))] : []),
+    () => (character ? characterPlaceIds(steps) : []),
     [character, steps],
   );
   // Each step's height, read from the bundled terrain once it is followed,
