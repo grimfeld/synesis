@@ -165,17 +165,17 @@ export function spanParts(
   const out: BarPart[] = [];
   let at = a;
   if (startRangeEnd != null) {
-    const h = Math.max(x(startRangeEnd), a + RANGE_MIN_PX);
-    out.push({ x: a, x2: h, hatched: true });
-    at = h;
+    const hatchedTo = Math.max(x(startRangeEnd), a + RANGE_MIN_PX);
+    out.push({ x: a, x2: hatchedTo, hatched: true });
+    at = hatchedTo;
   }
   if (endRangeStart == null) {
     out.push({ x: at, x2: Math.max(b, at + MIN_CORE_PX), hatched: false });
     return out;
   }
-  const s = Math.max(x(endRangeStart), at + MIN_CORE_PX);
-  out.push({ x: at, x2: s, hatched: false });
-  out.push({ x: s, x2: Math.max(b, s + RANGE_MIN_PX), hatched: true });
+  const sureUntil = Math.max(x(endRangeStart), at + MIN_CORE_PX);
+  out.push({ x: at, x2: sureUntil, hatched: false });
+  out.push({ x: sureUntil, x2: Math.max(b, sureUntil + RANGE_MIN_PX), hatched: true });
   return out;
 }
 

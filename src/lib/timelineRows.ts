@@ -57,7 +57,7 @@ function extentOf({ from, to, runsOn, rangeEnd, startRangeEnd, endRangeStart }: 
  * widen it as they are drawn (`spanParts`); null for any other mark.
  */
 function partsEnd(e: Extent, ypp: number): number | null {
-  if (e.runsOn || (e.startRangeEnd == null && e.endRangeStart == null)) return null;
+  if (e.runsOn) return null;
   const parts = spanParts(e, (y) => (y - e.from) / ypp, Infinity);
   return parts ? e.from + parts[parts.length - 1].x2 * ypp : null;
 }
@@ -120,23 +120,26 @@ export function footprintYears(it: PackItem, ypp: number): [number, number] {
   let start = Infinity;
   let end = -Infinity;
   for (const e of extentsOf(it)) {
-    const point = e.to == null && !e.runsOn && e.rangeEnd == null;
+    const point = isPoint(e);
     start = Math.min(start, point ? e.from - POINT_R_PX * ypp : e.from);
-    const parts = partsEnd(e, ypp);
-    end = Math.max(
-      end,
-      e.runsOn
-        ? Infinity
-        : parts != null
-          ? parts
-          : e.rangeEnd != null
-          ? Math.max(e.rangeEnd, e.from + RANGE_MIN_PX * ypp)
-          : point
-            ? e.from + POINT_R_PX * ypp
-            : Math.max(e.to as number, e.from + MIN_BAR_PX * ypp),
-    );
+    end = Math.max(end, rightEdge(e, ypp));
   }
   return [start, Math.max(end, start + it.nameW * ypp)];
+}
+
+/** A single Date drawn as a point: no end, no range, not running on. */
+function isPoint(e: Extent): boolean {
+  return e.to == null && !e.runsOn && e.rangeEnd == null;
+}
+
+/** Where one mark's drawn shape ends at `ypp`, in years (`footprintYears`). */
+function rightEdge(e: Extent, ypp: number): number {
+  if (e.runsOn) return Infinity;
+  const parts = partsEnd(e, ypp);
+  if (parts != null) return parts;
+  if (e.rangeEnd != null) return Math.max(e.rangeEnd, e.from + RANGE_MIN_PX * ypp);
+  if (isPoint(e)) return e.from + POINT_R_PX * ypp;
+  return Math.max(e.to as number, e.from + MIN_BAR_PX * ypp);
 }
 
 /**
