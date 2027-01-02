@@ -124,8 +124,14 @@ export type DateReading = Omit<
   "ok" | "words" | "precision"
 >;
 
-/** The segments a reading of the field opens the picker on. */
+/**
+ * The segments a reading of the field opens the picker on. The picker offers
+ * no range (ADR 0036): on one, every segment is empty but the era, the
+ * range's own (its first year's, when it crosses eras), so no tap writes a
+ * year nobody typed.
+ */
 function segmentsOf(r: DateReading): DateSegments {
+  if (r.last) return { ...EMPTY_SEGMENTS, bce: r.bce };
   const hebrew = r.hebrew_month != null;
   return {
     certainty: r.certainty,
@@ -143,6 +149,11 @@ export interface PickState {
   segments: DateSegments;
   /** The Reckoning of the field's text: which era words the picker shows. */
   reckoning: Reckoning;
+  /**
+   * The field holds a range, which the picker cannot show: it says so, and
+   * picking a year replaces it. Until then nothing is written.
+   */
+  range: boolean;
   /** A year typed and not yet written. */
   yearTyped: boolean;
   /** The latest write the picker asked for, numbered: only its text lands. */
@@ -202,6 +213,7 @@ export const EMPTY_SEGMENTS: DateSegments = {
 export const INITIAL_PICK: PickState = {
   segments: EMPTY_SEGMENTS,
   reckoning: "common",
+  range: false,
   yearTyped: false,
   write: null,
   ticket: 0,
@@ -227,7 +239,7 @@ function pick(state: PickState, segments: DateSegments): PickState {
   const date = datePickOf(segments);
   if (date == null) return { ...state, segments, yearTyped: false };
   const ticket = state.ticket + 1;
-  return { ...state, segments, yearTyped: false, ticket, write: { ticket, date } };
+  return { ...state, segments, range: false, yearTyped: false, ticket, write: { ticket, date } };
 }
 
 /** The Date picker's reducer. */
@@ -238,13 +250,21 @@ export function datePick(before: PickState, action: PickAction): PickState {
     case "opened":
       return { ...state, wrote: [], picked: false };
     case "cleared":
-      return { ...state, segments: EMPTY_SEGMENTS, reckoning: "common", yearTyped: false, read: null };
+      return {
+        ...state,
+        segments: EMPTY_SEGMENTS,
+        reckoning: "common",
+        range: false,
+        yearTyped: false,
+        read: null,
+      };
     case "read":
       if (state.wrote.includes(action.text) || (state.picked && action.text === state.read)) return state;
       return {
         ...state,
         segments: segmentsOf(action.reading),
         reckoning: action.reading.reckoning,
+        range: action.reading.last != null,
         read: action.text,
       };
     case "certainty":

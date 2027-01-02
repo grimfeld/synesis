@@ -239,19 +239,35 @@ describe("Locale layout", () => {
         expectNoOverflow();
       });
 
-      // The Date preview's Span hint is the longest line under a field, and
-      // it sits beside a label on a 390px screen.
+      // A backwards range's refusal is a long line under a field, and it
+      // sits beside a label on a 390px screen.
       it("keeps the Date preview inside its row on a phone", () => {
         jaelWithALifespan();
-        cy.get("[data-testid=date-input-born]").type("1250–1200 BCE");
+        cy.get("[data-testid=date-input-born]").type("1200–1250 BCE");
         cy.get("[data-testid=date-preview-born]").should(
           "have.attr",
           "data-error",
-          "span_in_one_value",
+          "backwards_range",
         );
         expectNoOverflow();
         cy.get("[data-testid=date-input-born]").clear().type("c. 1250 BCE");
         cy.get("[data-testid=date-preview-born]").should("have.attr", "data-ok", "true");
+        expectNoOverflow();
+      });
+
+      // The longest range (#661): "c. 180 – c. 100 av. n. è." shows whole in
+      // its field on a 390px screen, and the line under it ("Approximative :
+      // un moment entre 180 et 100 av. n. è. Pour un début et une fin…")
+      // wraps inside its row.
+      it("fits the longest range in its Date field on a phone", () => {
+        jaelWithALifespan();
+        const range = "c. 180 – c. 100 av. n. è.";
+        cy.get("[data-testid=date-input-born]").type(range).should("have.value", range);
+        cy.get("[data-testid=date-preview-born]").should("have.attr", "data-ok", "true");
+        cy.get("[data-testid=date-input-born]").should(($i) => {
+          const input = $i[0] as HTMLInputElement;
+          expect(input.scrollWidth, "the text fits its field").to.be.lte(input.clientWidth);
+        });
         expectNoOverflow();
       });
 

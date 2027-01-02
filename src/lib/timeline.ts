@@ -28,6 +28,12 @@ export interface Mark {
   from: number;
   to: number | null;
   /**
+   * A Date that is a range (ADR 0036): where its hatched bar ends, the end of
+   * its last year (`rangeEndOf`). Still one Date, not a Span: `to` stays null,
+   * so a Birth given as a range is still a Birth.
+   */
+  rangeEnd?: number;
+  /**
    * A span with no end yet: a Place with `start` and no `end`, a city still
    * standing. `to` stays null so the extent is not stretched to some year;
    * the bar runs to the plot's right edge instead (`placeMarks`).
@@ -72,6 +78,47 @@ export function yearOf(d: BibleDate): number {
   const m = d.month ? (d.month - 1) / 12 : 0;
   const day = d.day ? (d.day - 1) / 365 : 0;
   return d.year + m + day;
+}
+
+/**
+ * Where a Date ends on the year axis, as the Period weighs it: a range's last
+ * year (ADR 0036), else `yearOf`. Its bar runs to the end of that year, one
+ * more.
+ */
+export function lastYearOf(d: BibleDate): number {
+  return d.last_year ?? yearOf(d);
+}
+
+/**
+ * Where a range's bar ends on the year axis: the end of its last year, one
+ * more than `lastYearOf`. Null for a Date that is no range.
+ */
+export function rangeEndOf(d: BibleDate): number | null {
+  return d.last_year == null ? null : d.last_year + 1;
+}
+
+/**
+ * The narrowest a range's hatched bar is drawn, in pixels: wide enough for a
+ * few stripes, so a range of eighty years still reads as one with all the
+ * Bible's years on a phone.
+ */
+export const RANGE_MIN_PX = 10;
+
+/**
+ * A range's bar in plot x: from its first year to the end of its last, never
+ * thinner than `RANGE_MIN_PX`, widened from its start.
+ */
+export function rangeBar(
+  m: { from: number; rangeEnd: number },
+  x: (year: number) => number,
+): [number, number] {
+  const a = x(m.from);
+  return [a, Math.max(x(m.rangeEnd), a + RANGE_MIN_PX)];
+}
+
+/** Where a mark's years end: a Span's end, a range's bar end, else its Date. */
+export function markEnd(m: Pick<Mark, "from" | "to" | "rangeEnd">): number {
+  return m.to ?? m.rangeEnd ?? m.from;
 }
 
 /** The year as people say it: astronomical 0 is 1 BCE. */
@@ -274,6 +321,7 @@ function marksFor(
   if (open) out.push(open);
   for (const d of dates) {
     if (used.has(d.name) || !d.date) continue;
+    const rangeEnd = rangeEndOf(d.date);
     out.push({
       key: `${doc.id}:${d.name}`,
       doc,
@@ -282,6 +330,7 @@ function marksFor(
       text: d.text,
       from: yearOf(d.date),
       to: null,
+      ...(rangeEnd == null ? {} : { rangeEnd }),
       fromCertainty: d.date.certainty,
       toCertainty: d.date.certainty,
       type: doc.type,
@@ -315,7 +364,9 @@ function closedSpans(
       label: label("span"),
       text: `${ta.text} – ${tb.text}`,
       from: yearOf(da),
-      to: yearOf(db),
+      // Until a Span's range ends get their own look (#658): solid, to the
+      // end of the end's last year.
+      to: rangeEndOf(db) ?? yearOf(db),
       fromCertainty: da.certainty,
       toCertainty: db.certainty,
       type: doc.type,
@@ -516,7 +567,7 @@ export function yearTicks(from: number, to: number, plotW = Infinity): number[] 
 
 /** The extent a set of Lanes covers, padded, with a floor so a lone point still has width. */
 export function extentOf(lanes: Lane[], fallback: [number, number] = [-2000, 100]): [number, number] {
-  const ys = lanes.flatMap((l) => l.marks.flatMap((m) => [m.from, m.to ?? m.from]));
+  const ys = lanes.flatMap((l) => l.marks.flatMap((m) => [m.from, markEnd(m)]));
   return ys.length === 0 ? fallback : padded(Math.min(...ys), Math.max(...ys));
 }
 
@@ -533,7 +584,7 @@ function padded(lo: number, hi: number): [number, number] {
 /** Whether a mark has anything to draw inside the limits. */
 function drawable(m: Mark): boolean {
   const [lo, hi] = TIMELINE_LIMITS;
-  const end = m.runsOn ? Infinity : (m.to ?? m.from);
+  const end = m.runsOn ? Infinity : markEnd(m);
   return m.from <= hi && end >= lo;
 }
 
@@ -548,7 +599,7 @@ export function vaultExtent(lanes: Lane[], fallback: View = [-2000, 100]): View 
   const [lo, hi] = TIMELINE_LIMITS;
   const clamp = (y: number) => Math.min(Math.max(y, lo), hi);
   const ys = lanes.flatMap((l) =>
-    l.marks.filter(drawable).flatMap((m) => [clamp(m.from), clamp(m.to ?? m.from)]),
+    l.marks.filter(drawable).flatMap((m) => [clamp(m.from), clamp(markEnd(m))]),
   );
   if (ys.length === 0) return fallback;
   const [a, b] = padded(Math.min(...ys), Math.max(...ys));
@@ -574,9 +625,16 @@ export function drawableLanes(lanes: Lane[]): Lane[] {
 /**
  * The readable Dates outside the limits, which nothing draws: the rows as the
  * engine gave them, in their order, for the note that counts and lists them.
+ * A range partly inside is drawn as far as the limits go, so it is not one.
  */
 export function outsideLimits(rows: DatedProperty[]): DatedProperty[] {
-  return rows.filter((r) => r.date != null && !inLimits(yearOf(r.date)));
+  const [lo, hi] = TIMELINE_LIMITS;
+  return rows.filter((r) => {
+    if (r.date == null) return false;
+    const end = rangeEndOf(r.date);
+    if (end == null) return !inLimits(yearOf(r.date));
+    return !(yearOf(r.date) <= hi && end >= lo);
+  });
 }
 
 /** A point mark, or several that fell too close to draw apart (PLAN §16). */
@@ -586,8 +644,10 @@ export interface Placed {
   marks: Mark[];
   /** Plot x of the mark, or of a Cluster's centre. */
   x: number;
-  /** Plot x of a span's end; null for a point or a Cluster. */
+  /** Plot x of a span's or a range's bar end; null for a point or a Cluster. */
   x2: number | null;
+  /** A lone Date that is a range: its bar is hatched, not a Span's solid one. */
+  range?: true;
   /** Label to draw, once collisions are resolved; null when it would overlap. */
   label: string | null;
   /** True when a point sits over a span on its own Lane, and must ride above it. */
@@ -650,7 +710,9 @@ export const CLUSTER_PX = 14;
 /**
  * Lay one Lane's marks out in plot space. Spans keep their width and never
  * Cluster, since the bar is the thing they show; points within CLUSTER_PX of
- * each other merge into one mark carrying a count.
+ * each other merge into one mark carrying a count. A range is a Date, so it
+ * Clusters from its first year like a point; alone, it is its hatched bar
+ * (`rangeBar`).
  *
  * `right` is the plot's right edge, where a span that runs on ends.
  */
@@ -695,12 +757,17 @@ function clusterPoints(points: Mark[], x: (year: number) => number): Placed[] {
   }
   return groups.map((group) => {
     const xs = group.map((m) => x(m.from));
+    const [only] = group;
+    if (group.length === 1 && only.rangeEnd != null) {
+      const [a, b] = rangeBar({ from: only.from, rangeEnd: only.rangeEnd }, x);
+      return { key: only.key, marks: group, x: a, x2: b, label: only.label, range: true as const };
+    }
     return {
-      key: group.length === 1 ? group[0].key : `cluster:${group[0].key}`,
+      key: group.length === 1 ? only.key : `cluster:${only.key}`,
       marks: group,
       x: (Math.min(...xs) + Math.max(...xs)) / 2,
       x2: null,
-      label: group.length === 1 ? group[0].label : String(group.length),
+      label: group.length === 1 ? only.label : String(group.length),
     };
   });
 }
@@ -718,6 +785,8 @@ export interface EventLine {
   x: number;
   /** Plot x of the band's end; null for a line. */
   x2: number | null;
+  /** The band of an Event dated by a range: hatched, like its mark. */
+  range?: true;
   /** The Event's certainty at each end: a band fades as its bar does. */
   fromCertainty: Certainty;
   toCertainty: Certainty;
@@ -745,6 +814,7 @@ export function eventLines(
         x2: p.x2,
         fromCertainty: m.fromCertainty,
         toCertainty: m.toCertainty,
+        ...(p.range ? { range: true as const } : {}),
       };
       // Culled to the view like the marks: nothing is drawn only to be clipped.
       if ((line.x2 ?? line.x) >= left && line.x <= right) out.push(line);
@@ -982,7 +1052,7 @@ export function hiddenLaneList(hiddenLanes: string[], docs: DocSummary[]): DocSu
 export function cullToView(lanes: Lane[], from: number, to: number): Lane[] {
   return lanes.filter((l) =>
     l.marks.some(
-      (m) => m.from <= to && (m.runsOn ? Infinity : (m.to ?? m.from)) >= from,
+      (m) => m.from <= to && (m.runsOn ? Infinity : markEnd(m)) >= from,
     ),
   );
 }

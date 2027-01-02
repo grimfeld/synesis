@@ -164,7 +164,7 @@ One Place on a Journey, at one position in its order. The same Place may be Stop
 _Avoid_: Leg, Waypoint, Station
 
 **Date**:
-A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span.
+A moment in the Bible's chronology, written the way a reader would say it: "c. 1513 BCE", "14 Nisan 33 CE", "52 CE". Carries its own precision (year, month, day), its certainty, and its Reckoning. Its certainty is one of three: exact; approximate, an estimate written with "c." ("c. 1513 BCE"); or a guess, a year the user does not know but needs, written with "?" ("2000? BCE"). Its month may be a civil one or a Hebrew one. The app never rewrites a Date on its own: it changes only when the user types it or picks it, and a pick keeps the Date's Reckoning and any note beside it. A pair of Dates makes a Span. May be a range or a century ("180–100 BCE", "3rd century BCE"), when all that is known is that the moment falls within those years. A range is one Date, not a Span: it says when something happened, not how long it lasted.
 _Avoid_: Timestamp, year (a year is one precision of Date); unknown Date (a guess has a value)
 
 **Reckoning**:
