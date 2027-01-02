@@ -906,6 +906,16 @@ export const en = {
       coin: "Coin",
       object: "Object",
     },
+    /** The sidebar's folders of Artifacts, one per kind in use (spec #669). */
+    kind_folders: {
+      manuscript: "Manuscripts",
+      inscription: "Inscriptions",
+      seal: "Seals",
+      coin: "Coins",
+      object: "Objects",
+    },
+    /** The last folder: no kind, or a word that is not one of the five. */
+    kind_folder_none: "Without a kind",
     /** The button of an empty fact. */
     add: "Add",
     /** Its accessible name: the button says "Add" under the fact's name. */

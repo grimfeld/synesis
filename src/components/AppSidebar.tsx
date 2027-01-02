@@ -27,6 +27,7 @@ import {
   type SourceNode,
 } from "@/lib/library";
 import { useQuery } from "@/lib/useQuery";
+import { kindFolders } from "@/lib/artifactKinds";
 import { shortcut } from "@/lib/keys";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
@@ -76,7 +77,7 @@ const ORDER: DocType[] = [
   "composition",
   "source",
   "concept",
-  // One list until #669 groups them by kind.
+  // In folders by kind (spec #669): `ArtifactFolders`.
   "artifact",
   "character",
   "place",
@@ -301,6 +302,8 @@ function DocumentsTab() {
           >
             {type === "source" ? (
               <SourceTree activeId={active} />
+            ) : type === "artifact" ? (
+              <ArtifactFolders docs={list} activeId={active} />
             ) : hasFolders(type) ? (
               <FolderTreeView type={type} docs={list} activeId={active} />
             ) : (
@@ -399,6 +402,78 @@ function SourceTree({ activeId }: { activeId: string | null }) {
               <ul className="flex min-w-0 flex-col gap-0.5 py-0.5">
                 {f.nodes.map((n) => (
                   <SourceRow key={n.entry.id} node={n} depth={1} open={open} toggle={toggle} activeId={activeId} />
+                ))}
+              </ul>
+            )}
+          </SidebarMenuItem>
+        );
+      })}
+    </SidebarMenu>
+  );
+}
+
+/**
+ * The Artifacts in one folder per kind in use, then those without a kind
+ * (spec #669), like the Sources' Shelves: folded at first, and the folder of
+ * the Artifact opened unfolds by itself.
+ */
+function ArtifactFolders({ docs, activeId }: { docs: DocSummary[]; activeId: string | null }) {
+  const s = useStore();
+  const t = useT();
+  const folders = useMemo(() => kindFolders(docs), [docs]);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (k: string) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+  const activeFolder = folders.find((f) => f.docs.some((d) => d.id === activeId));
+  const activeKey = activeFolder ? (activeFolder.kind ?? "none") : null;
+  useEffect(() => {
+    if (activeKey) setOpen((o) => (o.has(activeKey) ? o : new Set([...o, activeKey])));
+  }, [activeId, activeKey]);
+  return (
+    <SidebarMenu>
+      {folders.map((f) => {
+        const key = f.kind ?? "none";
+        const isOpen = open.has(key);
+        return (
+          <SidebarMenuItem key={key}>
+            <SidebarMenuButton
+              data-testid="artifact-kind-folder"
+              data-kind={key}
+              size="sm"
+              className="pl-6"
+              aria-expanded={isOpen}
+              onClick={() => toggle(key)}
+            >
+              <ChevronRight
+                className={cn(
+                  "size-3.5 text-muted-foreground transition-transform",
+                  isOpen && "rotate-90",
+                )}
+              />
+              <span>{f.kind ? t.artifact.kind_folders[f.kind] : t.artifact.kind_folder_none}</span>
+            </SidebarMenuButton>
+            <SidebarMenuBadge>{f.docs.length}</SidebarMenuBadge>
+            {isOpen && (
+              <ul className="flex min-w-0 flex-col gap-0.5 py-0.5">
+                {f.docs.map((d) => (
+                  <SidebarMenuItem key={d.id}>
+                    <SidebarMenuButton
+                      data-testid="doc-item"
+                      size="sm"
+                      className="pl-11"
+                      isActive={activeId === d.id}
+                      {...s.openDocClicks(d.id)}
+                      title={d.path}
+                    >
+                      <TypeDot type={d.type} className="ml-0.5" />
+                      <span>{d.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
                 ))}
               </ul>
             )}

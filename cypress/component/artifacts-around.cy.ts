@@ -21,33 +21,79 @@ const counts = () =>
 describe("Artifacts around the app", () => {
   beforeEach(() => cy.viewport(1280, 800));
 
-  it("the sidebar lists the Artifacts in one group, after the Concepts", () => {
+  it("the sidebar lists the Artifacts in one group, after the Concepts, in folders by kind", () => {
     cy.bridge("create_document", { docType: "artifact", title: "Pilate Stone", fields: { kind: "inscription" } });
+    cy.bridge("create_document", { docType: "artifact", title: "Widow's Mite", fields: { kind: "Coin" } });
+    cy.bridge("create_document", { docType: "artifact", title: "Gezer Calendar", fields: { kind: "" } });
+    cy.bridge("create_document", { docType: "artifact", title: "Lachish Ostracon", fields: { kind: "ostracon" } });
     cy.openApp();
     artifacts().then((list) => {
-      expect(list.length, "the demo Vault's and the new one").to.be.greaterThan(1);
+      expect(list.length, "the demo Vault's and the new ones").to.be.greaterThan(4);
       cy.get("[data-testid=group-artifact]").should("contain", "Artifacts").and("contain", String(list.length)).click();
-      cy.get("[data-testid=group-artifact]")
-        .closest("[data-slot=collapsible]")
-        .find("[data-testid=doc-item]")
-        .should("have.length", list.length)
-        .then(($items) => {
-          const shown = [...$items].map((el) => el.textContent!.trim());
-          expect(shown).to.deep.equal([...shown].sort((a, b) => a.localeCompare(b)));
-          expect(shown).to.include("Pilate Stone");
-          expect(shown).to.include("Qumran Isaiah Scroll");
-        });
-      cy.get("[data-testid=group-artifact]")
-        .closest("[data-slot=collapsible]")
-        .contains("[data-testid=doc-item]", "Pilate Stone")
-        .click();
-      cy.hubTitle("Pilate Stone");
     });
+    const group = () => cy.get("[data-testid=group-artifact]").closest("[data-slot=collapsible]");
+    // One folder per kind in use, in the picker's order, then those without a
+    // kind (another word among them); Object is in no use, so it has none.
+    group()
+      .find("[data-testid=artifact-kind-folder]")
+      .then(($f) => {
+        expect([...$f].map((el) => el.dataset.kind)).to.deep.equal(["manuscript", "inscription", "seal", "coin", "none"]);
+        expect([...$f].map((el) => el.textContent!.trim())).to.deep.equal([
+          "Manuscripts",
+          "Inscriptions",
+          "Seals",
+          "Coins",
+          "Without a kind",
+        ]);
+      });
+    // Folded at first, with each folder's count beside it.
+    group().find("[data-testid=doc-item]").should("not.exist");
+    const folder = (kind: string) => group().find(`[data-testid=artifact-kind-folder][data-kind=${kind}]`);
+    folder("manuscript").should("have.attr", "aria-expanded", "false").parent().should("contain", "2");
+    folder("none").parent().should("contain", "2");
+    folder("manuscript").click().should("have.attr", "aria-expanded", "true");
+    folder("manuscript")
+      .parent()
+      .find("[data-testid=doc-item]")
+      .then(($items) => {
+        expect([...$items].map((el) => el.textContent!.trim())).to.deep.equal([
+          "Qumran Isaiah Scroll",
+          "Rylands Papyrus P52",
+        ]);
+      });
+    folder("none").click();
+    folder("none")
+      .parent()
+      .find("[data-testid=doc-item]")
+      .then(($items) => {
+        expect([...$items].map((el) => el.textContent!.trim())).to.deep.equal(["Gezer Calendar", "Lachish Ostracon"]);
+      });
+    folder("inscription").click();
+    folder("inscription").parent().contains("[data-testid=doc-item]", "Pilate Stone").click();
+    cy.hubTitle("Pilate Stone");
     // In the sidebar's order: after the Concepts, before the People.
     cy.get("[data-testid^=group-]").then(($g) => {
       const order = [...$g].map((el) => el.dataset.testid);
       expect(order.indexOf("group-artifact")).to.equal(order.indexOf("group-concept") + 1);
     });
+  });
+
+  it("the sidebar's folders of Artifacts are in French too, and unfold to the Artifact opened", () => {
+    cy.bridge("create_document", { docType: "artifact", title: "Gezer Calendar", fields: { kind: "" } });
+    cy.bridge("set_language", { lang: "fr" });
+    cy.openApp();
+    cy.get("[data-testid=group-artifact]").click();
+    cy.get("[data-testid=artifact-kind-folder]").then(($f) => {
+      expect([...$f].map((el) => el.textContent!.trim())).to.deep.equal([
+        "Manuscrits",
+        "Inscriptions",
+        "Sceaux",
+        "Sans genre",
+      ]);
+    });
+    cy.openDoc("Qumran Isaiah Scroll");
+    cy.get("[data-testid=artifact-kind-folder][data-kind=manuscript]").should("have.attr", "aria-expanded", "true");
+    cy.get("[data-testid=artifact-kind-folder][data-kind=seal]").should("have.attr", "aria-expanded", "false");
   });
 
   it("the Graph's filter hides the Artifacts and shows them again", () => {
