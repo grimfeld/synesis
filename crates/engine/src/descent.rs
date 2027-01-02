@@ -50,8 +50,9 @@ pub struct Descent {
 
 /// Read `page`'s Descent from its own `made_from` targets, in the order
 /// written, and from `naming`: every other Translation with one of the
-/// targets its `made_from` holds. `resolve` answers what a target names.
-/// Only a Translation has Descent; any other page answers empty.
+/// targets its `made_from` holds, by title, as the index selects them
+/// (`Index::descent`). `resolve` answers what a target names. Only a
+/// Translation has Descent; any other page answers empty.
 pub fn read(
     page: &DocSummary,
     own: Vec<String>,
@@ -89,18 +90,9 @@ pub fn read(
     }
     let mut seen = HashSet::new();
     for (from, target) in naming {
-        if from.id == page.id || from.doc_type != DocType::Translation {
-            continue;
-        }
         if resolve(&target)?.is_some_and(|d| d.id == page.id) && seen.insert(from.id.clone()) {
             out.made_from_it.push(from);
         }
     }
-    out.made_from_it.sort_by(|a, b| {
-        a.title
-            .to_lowercase()
-            .cmp(&b.title.to_lowercase())
-            .then(a.id.cmp(&b.id))
-    });
     Ok(out)
 }

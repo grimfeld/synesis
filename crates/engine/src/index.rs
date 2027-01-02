@@ -2215,15 +2215,8 @@ impl Index {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let mut memo: HashMap<String, Option<DocSummary>> = HashMap::new();
-        let mut resolve = |target: &str| -> Result<Option<DocSummary>> {
-            if let Some(d) = memo.get(target) {
-                return Ok(d.clone());
-            }
-            let d = self.resolve(target)?;
-            memo.insert(target.to_string(), d.clone());
-            Ok(d)
-        };
+        let memo = Memo::default();
+        let mut resolve = |target: &str| self.resolve_memo(target, &memo);
         let mut kinship = crate::kinship::read(links, &mut resolve)?;
         // Relations (PLAN §32): every other front-matter link on a Character;
         // `read_relations` keeps those naming a Character.
@@ -2260,6 +2253,7 @@ impl Index {
         let own: Vec<String> = st
             .query_map(params![id, crate::descent::MADE_FROM], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        // Only another Translation can be made from it, listed by title.
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, l.target FROM links l JOIN documents d ON d.id = l.from_id \
              WHERE d.type = 'translation' AND l.property = ?1 AND d.id <> ?2 \
@@ -2270,16 +2264,11 @@ impl Index {
                 Ok((row_summary(r)?, r.get("target")?))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let mut memo: HashMap<String, Option<DocSummary>> = HashMap::new();
-        let resolve = |target: &str| -> Result<Option<DocSummary>> {
-            if let Some(d) = memo.get(target) {
-                return Ok(d.clone());
-            }
-            let d = self.resolve(target)?;
-            memo.insert(target.to_string(), d.clone());
-            Ok(d)
-        };
-        crate::descent::read(&page, own, naming, resolve).map(Some)
+        let memo = Memo::default();
+        crate::descent::read(&page, own, naming, |target| {
+            self.resolve_memo(target, &memo)
+        })
+        .map(Some)
     }
 
     fn events_by_title(&self) -> Result<Vec<DocSummary>> {
@@ -2290,14 +2279,19 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// A link's target, when it resolves to a document of type `t`.
-    fn resolve_as(&self, target: &str, t: DocType, memo: &Memo) -> Result<Option<DocSummary>> {
+    /// What a link's target names, each target resolved once per `memo`.
+    fn resolve_memo(&self, target: &str, memo: &Memo) -> Result<Option<DocSummary>> {
         if let Some(d) = memo.borrow().get(target) {
-            return Ok(d.clone().filter(|d| d.doc_type == t));
+            return Ok(d.clone());
         }
         let d = self.resolve(target)?;
         memo.borrow_mut().insert(target.to_string(), d.clone());
-        Ok(d.filter(|d| d.doc_type == t))
+        Ok(d)
+    }
+
+    /// A link's target, when it resolves to a document of type `t`.
+    fn resolve_as(&self, target: &str, t: DocType, memo: &Memo) -> Result<Option<DocSummary>> {
+        Ok(self.resolve_memo(target, memo)?.filter(|d| d.doc_type == t))
     }
 
     /// Each Character's `places` that are Places, in the order written, each once.
