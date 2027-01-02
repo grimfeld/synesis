@@ -428,7 +428,12 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         )?),
         "board_at" => ok(board_at(state, arg(&a, "id")?, arg(&a, "frontier")?)?),
         // `sourceId` is optional: absent means every Clipping in the vault.
-        "attach_image" => ok(attach_image(state, arg(&a, "title")?, arg(&a, "path")?)?),
+        "attach_image" => ok(attach_image(
+            state,
+            arg(&a, "title")?,
+            arg(&a, "path")?,
+            arg(&a, "docType")?,
+        )?),
         "read_attachment" => ok(read_attachment(state, arg(&a, "path")?)?),
         "attach_picture" => ok(attach_picture(
             state,
@@ -441,6 +446,7 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             app.clone(),
             arg(&a, "title")?,
             arg(&a, "url")?,
+            arg(&a, "docType")?,
         ))?),
         "find_source_by_url" => ok(find_source_by_url(state, arg(&a, "url")?)?),
         "detect_passages" => ok(detect_passages(state, arg(&a, "text")?)?),

@@ -1538,54 +1538,49 @@ fn export_board(path: String, data: String, base64: bool) -> CmdResult<()> {
     std::fs::write(&path, bytes).map_err(|e| e.to_string())
 }
 
-/// Shrink a picture to a Cover (ADR 0012).
-fn to_cover(bytes: &[u8], ext: &str) -> Result<(Vec<u8>, String), String> {
-    engine::attachments::shrink(bytes, ext, engine::attachments::MAX_EDGE, false).map_err(err)
-}
-
 /// Copy a picture into `Attachments/`, downscaled, and return its
-/// vault-relative path for the Source's `cover` property.
+/// vault-relative path for the page's `cover` property: a Source's Cover, or
+/// an Artifact's main picture, kept larger (`doc_type`, spec #668; absent
+/// means a Source).
 ///
 /// Copied rather than linked: a vault that points outside itself breaks on
 /// sync and breaks in Obsidian (ADR 0012).
 #[tauri::command]
-fn attach_image(state: State<AppState>, title: String, path: String) -> CmdResult<String> {
+fn attach_image(
+    state: State<AppState>,
+    title: String,
+    path: String,
+    doc_type: Option<DocType>,
+) -> CmdResult<String> {
+    let doc_type = doc_type.unwrap_or(DocType::Source);
     let ext = std::path::Path::new(&path)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if title.trim().is_empty() {
-        // Checked before the file is read: the title is what names the
-        // picture, so without one there is nothing to write (ADR 0012).
-        return Err("a Cover needs the Source's title to be named after".into());
-    }
+    // Checked before the file is read: the title is what names the picture,
+    // so without one there is nothing to write (ADR 0012).
+    engine::attachments::require_title(doc_type, &title).map_err(err)?;
     if !engine::attachments::is_supported(&path) {
         return Err(format!("not a picture we can store: {path}"));
     }
     let bytes = std::fs::read(&path).map_err(err)?;
-    let (bytes, ext) = to_cover(&bytes, &ext)?;
-    state.with_vault(|v| {
-        let root = v.root().to_path_buf();
-        let rel = engine::attachments::unique_path(&root, &title, &ext)?;
-        let abs = root.join(&rel);
-        if let Some(dir) = abs.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&abs, &bytes)?;
-        Ok(rel)
-    })
+    state.with_vault(|v| engine::attachments::store_cover(v.root(), doc_type, &title, &ext, &bytes))
 }
 
-/// Download a remote Cover into `Attachments/` and return its vault-relative
-/// path, so a picture that would rot when the site reorganises becomes one the
-/// vault owns. Always the user's explicit choice, never a side effect of
-/// fetching metadata (ADR 0012).
+/// Download a remote Cover, or an Artifact's picture, into `Attachments/` and
+/// return its vault-relative path, so a picture that would rot when the site
+/// reorganises becomes one the vault owns. Always the user's explicit choice,
+/// never a side effect of fetching metadata (ADR 0012).
 #[tauri::command]
-async fn save_remote_cover(app: tauri::AppHandle, title: String, url: String) -> CmdResult<String> {
-    if title.trim().is_empty() {
-        return Err("a Cover needs the Source's title to be named after".into());
-    }
+async fn save_remote_cover(
+    app: tauri::AppHandle,
+    title: String,
+    url: String,
+    doc_type: Option<DocType>,
+) -> CmdResult<String> {
+    let doc_type = doc_type.unwrap_or(DocType::Source);
+    engine::attachments::require_title(doc_type, &title).map_err(err)?;
     let client = remote::client(std::time::Duration::from_secs(20))?;
     let res = remote::get(&client, &url).await?;
     // Where the redirects ended, for the extension fallback below.
@@ -1611,18 +1606,8 @@ async fn save_remote_cover(app: tauri::AppHandle, title: String, url: String) ->
         .ok_or_else(|| format!("not a picture: {url}"))?
         .to_string();
     let bytes = remote::body(res, remote::COVER_LIMIT).await?;
-    let (bytes, ext) = to_cover(&bytes, &ext)?;
     let state = app.state::<AppState>();
-    state.with_vault(|v| {
-        let root = v.root().to_path_buf();
-        let rel = engine::attachments::unique_path(&root, &title, &ext)?;
-        let abs = root.join(&rel);
-        if let Some(dir) = abs.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&abs, &bytes)?;
-        Ok(rel)
-    })
+    state.with_vault(|v| engine::attachments::store_cover(v.root(), doc_type, &title, &ext, &bytes))
 }
 
 /// Read a stored picture back as a data URL.

@@ -122,6 +122,7 @@ import { EventShowsSection } from "@/components/EventShowsSection";
 import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
 import { CharacterPicker, PlacePicker, TieSection } from "@/components/TieSection";
 import { ARTIFACT_OWNED, ArtifactFacts, ArtifactKindLine } from "@/components/ArtifactFacts";
+import { ArtifactPicture, ArtifactPictureAdd, type PictureFocus } from "@/components/ArtifactPicture";
 import { HubTiesSection } from "@/components/HubTiesSection";
 import { LifePlaceField } from "@/components/LifePlaceField";
 import { PlaceLinkSection } from "@/components/PlaceLinkSection";
@@ -723,6 +724,10 @@ function HubHeader({
   const isPlace =
     type === "place" && doc.summary.lat != null && doc.summary.lon != null;
   const aliasSuggestions = useMemo(() => [] as { value: string }[], []);
+  // An Artifact's picture stands at the top, its Add under the title: the
+  // focus moves between the two as one is added or removed (spec #668).
+  const [pictureFocus, setPictureFocus] = useState<PictureFocus>(null);
+  const picture = { doc, fm, onFmChange, focus: pictureFocus, setFocus: setPictureFocus };
   // Only what says what this page is (§28.2): its type, title and Tags, and
   // the values a type edits with a control of its own. Every other Property
   // is at the foot of the page.
@@ -733,6 +738,7 @@ function HubHeader({
         "grid gap-4 rounded-2xl border bg-card p-6 shadow-xs md:grid-cols-[1fr_auto]",
       )}
     >
+      {type === "artifact" && <ArtifactPicture {...picture} />}
       <div className="min-w-0">
         {type === "source" && (
           <SourceBreadcrumb doc={doc} fm={fm} onFmChange={onFmChange} library={library} />
@@ -753,6 +759,7 @@ function HubHeader({
           <SourceKindLine doc={doc} fm={fm} onFmChange={onFmChange} library={library} />
         )}
         {type === "artifact" && <ArtifactKindLine doc={doc} fm={fm} onFmChange={onFmChange} />}
+        {type === "artifact" && <ArtifactPictureAdd {...picture} />}
         <TagsRow doc={doc} fm={fm} onFmChange={onFmChange} />
         {hasAliases && (
           <div className="mt-2 flex items-start gap-2">
