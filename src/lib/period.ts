@@ -152,7 +152,7 @@ export function samePeriod(a: Period | null, b: Period | null): boolean {
 }
 
 /** Whether a Span shares at least one moment with the Period. */
-function overlaps(span: Span, p: Period): boolean {
+export function overlaps(span: Span, p: Period): boolean {
   const lo = p.from ?? -Infinity;
   // Inclusive of the whole final year: 580 BCE runs until 579 BCE begins.
   const hi = p.to == null ? Infinity : p.to + 1;
