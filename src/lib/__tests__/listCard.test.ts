@@ -2,7 +2,7 @@
 // `choices` map, and which of its states it is in.
 import { describe, expect, it } from "vitest";
 import type { DocSummary, ListCard } from "../api";
-import { listCardState, listChoices } from "../listCard";
+import { listCardState, listChoices, listHasQuickBox } from "../listCard";
 
 const doc = (id: string): DocSummary => ({ id, title: id, type: "note", path: `Notes/${id}.md` }) as DocSummary;
 const answer = (over: Partial<ListCard> = {}): ListCard => ({ items: [], missingSource: false, missingSubject: false, ...over });
@@ -71,5 +71,30 @@ describe("a List card's state", () => {
 
   it("waits while there is no answer yet", () => {
     expect(listCardState(tagged, null)).toEqual({ kind: "loading" });
+  });
+});
+
+// Spec #635: a card set to one Source alone has the Source page's quick box,
+// when nothing else chosen could leave a new Note or Clipping out of the list.
+describe("a List card's quick box", () => {
+  const c = (choices: Record<string, unknown>) => listHasQuickBox(listChoices(choices));
+
+  it("is there on a card set to one Source, with no kinds or with both Notes and Clippings", () => {
+    expect(c({ source: "s1" })).toBe(true);
+    expect(c({ source: "s1", kinds: ["note", "clipping"] })).toBe(true);
+    expect(c({ source: "s1", kinds: ["clipping", "source", "note"] })).toBe(true);
+  });
+
+  it("is not there without a Source, nor with a Subject or Tags beside it", () => {
+    expect(c({})).toBe(false);
+    expect(c({ tags: ["vigil"] })).toBe(false);
+    expect(c({ source: "s1", tags: ["vigil"] })).toBe(false);
+    expect(c({ source: "s1", subject: "p1" })).toBe(false);
+  });
+
+  it("is not there when the kinds leave out Notes or Clippings", () => {
+    expect(c({ source: "s1", kinds: ["note"] })).toBe(false);
+    expect(c({ source: "s1", kinds: ["clipping"] })).toBe(false);
+    expect(c({ source: "s1", kinds: ["composition", "source"] })).toBe(false);
   });
 });

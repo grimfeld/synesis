@@ -15,7 +15,7 @@ import { cn } from "cn";
 import { api, type DashboardCard, type DocSummary, type DocType, type DocumentPayload, type ListCard, type ListItem } from "@/lib/api";
 import { splitFrontmatter } from "@/lib/frontmatter";
 import { useKeptScroll } from "@/lib/keptScroll";
-import { LIST_KINDS, LIST_SUBJECT_TYPES, listCardState, listChoices, listIsSetUp } from "@/lib/listCard";
+import { LIST_KINDS, LIST_SUBJECT_TYPES, listCardState, listChoices, listHasQuickBox, listIsSetUp } from "@/lib/listCard";
 import { useStore } from "@/lib/store";
 import { useNames } from "@/lib/useNames";
 import { useQuery } from "@/lib/useQuery";
@@ -24,6 +24,7 @@ import { Editor } from "@/editor/Editor";
 import type { EditorEnv } from "@/editor/decorations";
 import { useEditorEnv } from "@/editor/useEditorEnv";
 import { HoverCard, type HoverState } from "@/components/HoverCard";
+import { SourceCapture } from "@/components/SourceCapture";
 import { DocPicker } from "@/components/Dialogs";
 import { Chips } from "@/components/FilterChips";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ const showsText = (d: DocSummary) => d.type === "note" || d.type === "clipping";
 /** A card that is set up: what matches, or why nothing is shown. */
 export function ListCardView({ card, grows }: CardViewProps) {
   const t = useT();
+  const { docsById } = useStore();
   const choices = listChoices(card.choices);
   const { data } = useQuery<ListCard>({
     key: [JSON.stringify(choices)],
@@ -83,13 +85,20 @@ export function ListCardView({ card, grows }: CardViewProps) {
         )}
       </div>
     );
+  // Set to one Source alone, the card has the Source page's quick box, so a
+  // Note is written from here, the first one too (spec #635).
+  const source = listHasQuickBox(choices) ? docsById.get(choices.source) : undefined;
+  const capture = source && <SourceCapture source={source} testId="list-card-capture" className="mb-3" />;
   if (state.kind === "nothing")
     return (
-      <p data-testid="list-card-nothing" className="min-w-0 text-muted-foreground">
-        {t.dashboard.list_nothing}
-      </p>
+      <div className="min-w-0">
+        {capture}
+        <p data-testid="list-card-nothing" className="min-w-0 text-muted-foreground">
+          {t.dashboard.list_nothing}
+        </p>
+      </div>
     );
-  return <Rows card={card} items={state.items} grows={grows} />;
+  return <Rows card={card} items={state.items} grows={grows} capture={capture} />;
 }
 
 function Notice({ children }: { children: ReactNode }) {
@@ -101,7 +110,7 @@ function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-function Rows({ card, items, grows }: { card: DashboardCard; items: ListItem[]; grows: boolean }) {
+function Rows({ card, items, grows, capture }: { card: DashboardCard; items: ListItem[]; grows: boolean; capture: ReactNode }) {
   const t = useT();
   const { docsById } = useStore();
   const names = useNames();
@@ -138,6 +147,7 @@ function Rows({ card, items, grows }: { card: DashboardCard; items: ListItem[]; 
       data-scrolls={grows ? "page" : "card"}
       className={cn("min-w-0", !grows && "-m-3 h-[calc(100%+1.5rem)] thin-scroll overflow-y-auto p-3")}
     >
+      {capture}
       <ul
         aria-label={t.dashboard.list_items(card.title || listCardName(card, docsById) || t.dashboard.kinds.list)}
         className="flex min-w-0 flex-col gap-3"

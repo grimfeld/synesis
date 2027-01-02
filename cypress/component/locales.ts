@@ -264,18 +264,19 @@ describe("Locale layout", () => {
       }
 
       // A List card (spec #616): long titles, Tags and a Locator in its rows,
-      // nothing matching, a deleted Source and Subject named, and its Set up
-      // with every kind of page; at 390px and 320px.
+      // nothing matching, a deleted Source and Subject named, a card set to
+      // one Source with its quick box and Locator field (spec #635), and its
+      // Set up with every kind of page; at 390px and 320px.
       for (const width of [390, 320]) {
         it(`keeps a List card inside the screen at ${width}px`, () => {
           cy.viewport(width, 844);
           const tag = "letters-from-the-first-imprisonment-in-rome";
           const long = "Paul's letter to the congregation in Philippi, written from his house arrest in Rome";
-          cy.bridge("create_document", {
+          cy.bridge<{ summary: { id: string; title: string } }>("create_document", {
             docType: "source",
             title: "Insight on the Scriptures, volume two, Jehovah to Zuzim",
             fields: { kind: "book" },
-          });
+          }).then(({ summary }) => cy.wrap(summary).as("source"));
           cy.bridge("create_document", {
             docType: "note",
             title: long,
@@ -283,26 +284,32 @@ describe("Locale layout", () => {
             body: "I have learned, in whatever circumstances I am, to be self-sufficient (Philippians 4:11).\n",
           });
           cy.bridge("create_document", { docType: "clipping", title: long, fields: { tags: [tag] }, body: "Rejoice in the Lord always.\n" });
-          cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title: "Philippi", fields: {} }).then(({ summary }) => {
-            const card = (id: string, y: number, choices: Record<string, unknown>) => ({ id, kind: "list", title: "", x: 0, y, w: 4, h: 4, choices });
-            cy.task("file:write", {
-              path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
-              text: JSON.stringify({
-                page: summary.id,
-                cards: [
-                  card("rows", 0, { tags: [tag] }),
-                  card("none", 4, { tags: ["a-tag-nothing-carries-any-more"] }),
-                  card("gone", 8, { source: "deleted-source", sourceTitle: long, subject: "deleted-subject", subjectTitle: long }),
-                ],
-              }),
-            });
-          });
+          cy.get<{ id: string; title: string }>("@source").then((source) =>
+            cy.bridge<{ summary: { id: string; path: string } }>("create_document", { docType: "dashboard", title: "Philippi", fields: {} }).then(({ summary }) => {
+              const card = (id: string, y: number, choices: Record<string, unknown>) => ({ id, kind: "list", title: "", x: 0, y, w: 4, h: 4, choices });
+              cy.task("file:write", {
+                path: `${VAULT}/${summary.path.replace(/\.md$/, ".dashboard.json")}`,
+                text: JSON.stringify({
+                  page: summary.id,
+                  cards: [
+                    card("rows", 0, { tags: [tag] }),
+                    card("none", 4, { tags: ["a-tag-nothing-carries-any-more"] }),
+                    card("gone", 8, { source: "deleted-source", sourceTitle: long, subject: "deleted-subject", subjectTitle: long }),
+                    card("source", 12, { source: source.id, sourceTitle: source.title }),
+                  ],
+                }),
+              });
+            }),
+          );
           cy.openApp();
           cy.openDoc("Philippi");
           cy.get("[data-card-id=rows] [data-testid=list-card-item]").should("have.length", 2);
           cy.get("[data-card-id=rows] [data-testid=list-card-item] .cm-content").should("contain", "self-sufficient");
           cy.get("[data-card-id=none] [data-testid=list-card-nothing]").scrollIntoView().should("be.visible");
           cy.get("[data-card-id=gone] [data-testid=list-card-missing]").scrollIntoView().should("be.visible");
+          cy.get("[data-card-id=source] [data-testid=list-card-capture] [data-testid=capture-as-note]").scrollIntoView().click();
+          cy.get("[data-card-id=source] [data-testid=capture-locator]").should("be.visible");
+          cy.get("[data-card-id=source] [data-testid=capture-title]").should("be.visible");
           expectNoOverflow();
           cy.get("[data-testid=dashboard-edit]").click();
           cy.get("[data-card-id=rows] [data-testid=card-setup]").click();

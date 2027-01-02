@@ -682,6 +682,62 @@ describe("List card", () => {
     );
   });
 
+  // Spec #635: a card set to one Source alone has the Source page's quick box.
+  it("writes a Note from the quick box of a card set to one Source, outside Edit, and shows it at its Locator, linked to the Source", () => {
+    makePage("source", "Keep on the Watch", { kind: "book" }).then((src) => {
+      makePage("note", "Paragraph four", { source: "[[Keep on the Watch]]", locator: "4" }, "Stay awake.\n");
+      makePage("note", "Paragraph eleven", { source: "[[Keep on the Watch]]", locator: "11" }, "Be ready.\n");
+      openWithCards("Watch study", (page) => ({ page, cards: [listCard("c1", 0, 0, { source: src.id, sourceTitle: src.title })] }));
+      items("c1").should("have.length", 2);
+      cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "false");
+      cardEl("c1").find("[data-testid=list-card-capture]").should("be.visible").find("[data-testid=capture-as-note]").click();
+      cardEl("c1").find("[data-testid=capture-text] .cm-content").type("Keep the lamp burning.");
+      cardEl("c1").find("[data-testid=capture-title]").type("Paragraph seven");
+      cardEl("c1").find("[data-testid=capture-locator]").type("7");
+      cardEl("c1").find("[data-testid=capture-submit]").click();
+      items("c1")
+        .should("have.length", 3)
+        .should(($i) =>
+          expect([...$i].map((e) => e.querySelector("[data-testid=list-card-open]")?.textContent)).to.deep.equal([
+            "Paragraph four",
+            "Paragraph seven",
+            "Paragraph eleven",
+          ]),
+        );
+      cy.docByTitle("Paragraph seven").then((d) =>
+        cy.bridge<{ text: string }>("get_document", { id: d.id }).its("text").should("match", /source: "?\[\[Keep on the Watch\]\]"?/).and("match", /locator: "?7"?\n/),
+      );
+      // Still on the Dashboard, the box ready for the next Note.
+      cy.get("[data-testid=doc-title]").should("have.value", "Watch study");
+      cardEl("c1").find("[data-testid=capture-locator]").should("have.value", "7");
+    });
+  });
+
+  it("has the quick box when nothing cites its Source yet, and none with a Tag, a Subject, kinds without Notes or Clippings, or its Source gone", () => {
+    makePage("source", "An unread book", { kind: "book" }).then((src) =>
+      makePage("concept", "Vigilance", {}).then((concept) => {
+        const one = { source: src.id, sourceTitle: src.title };
+        openWithCards("Quick boxes", (page) => ({
+          page,
+          cards: [
+            listCard("box", 0, 0, one),
+            listCard("both", 2, 0, { ...one, kinds: ["note", "clipping"] }),
+            listCard("tag", 0, 4, { ...one, tags: ["vigil"] }),
+            listCard("subject", 2, 4, { ...one, subject: concept.id, subjectTitle: concept.title }),
+            listCard("notes", 0, 8, { ...one, kinds: ["note"] }),
+            listCard("clippings", 2, 8, { ...one, kinds: ["clipping"] }),
+            listCard("gone", 0, 12, { source: "deleted-source", sourceTitle: "A lost book" }),
+          ],
+        }));
+        cardEl("box").find("[data-testid=list-card-nothing]").should("exist");
+        cardEl("box").find("[data-testid=list-card-capture] [data-testid=capture-locator]").should("exist");
+        cardEl("both").find("[data-testid=list-card-capture]").should("exist");
+        cardEl("gone").find("[data-testid=list-card-missing]").should("exist");
+        for (const id of ["tag", "subject", "notes", "clippings", "gone"]) cardEl(id).find("[data-testid=list-card-capture]").should("not.exist");
+      }),
+    );
+  });
+
   it("says when nothing matches, which is not the same as not set up", () => {
     openWithCards("Empty lists", (page) => ({
       page,
