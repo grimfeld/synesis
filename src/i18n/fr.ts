@@ -668,7 +668,7 @@ export const fr: Dict = {
     add_card: "Ajouter une carte",
     cards_empty: "Aucune carte pour l’instant. Une carte montre ce que vous choisissez pour cette étude.",
     kinds: { document: "Document" },
-    card_empty: "Cette carte ne montre encore rien.",
+    card_not_set_up: "Cette carte ne montre encore rien.",
     card_setup: "Configurer",
     card_title: "Titre de la carte",
     card_move: "Déplacer la carte",

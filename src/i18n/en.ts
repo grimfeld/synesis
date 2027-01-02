@@ -750,7 +750,7 @@ export const en = {
     add_card: "Add card",
     cards_empty: "No cards yet. A card shows what you choose for this study.",
     kinds: { document: "Document" },
-    card_empty: "This card shows nothing yet.",
+    card_not_set_up: "This card shows nothing yet.",
     card_setup: "Set up",
     card_title: "Card title",
     card_move: "Move card",

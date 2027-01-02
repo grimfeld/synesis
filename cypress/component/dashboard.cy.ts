@@ -213,7 +213,7 @@ describe("Dashboard cards", () => {
       cy.get("[data-testid=dashboard-cards-empty]").should("not.exist");
       cy.get("[data-testid=dashboard-card]").should("have.length", 1).first().as("first");
       cy.get("@first").find("[data-testid=card-title-input]").should("have.focus");
-      cy.get("@first").find("[data-testid=card-not-set-up]").should("contain", en.dashboard.card_empty);
+      cy.get("@first").find("[data-testid=card-not-set-up]").should("contain", en.dashboard.card_not_set_up);
       cy.get("@first").find("[data-testid=card-setup]").should("be.visible");
       cardsSaved(d, "the new card saved", (f) => f.cards.length === 1);
       readCards(d).then((f) => {
@@ -239,7 +239,7 @@ describe("Dashboard cards", () => {
       cardEl("c1").find("[data-testid=card-title]").should("contain", en.dashboard.kinds.document);
       for (const tool of ["card-title-input", "card-move", "card-resize", "card-remove", "card-setup"])
         cardEl("c1").find(`[data-testid=${tool}]`).should("not.exist");
-      cardEl("c1").find("[data-testid=card-not-set-up]").should("contain", en.dashboard.card_empty);
+      cardEl("c1").find("[data-testid=card-not-set-up]").should("contain", en.dashboard.card_not_set_up);
       cy.get("[data-testid=dashboard-edit]").should("contain", en.dashboard.edit).click();
       // Done ends Edit.
       cy.get("[data-testid=dashboard-edit]").should("contain", en.dashboard.done);

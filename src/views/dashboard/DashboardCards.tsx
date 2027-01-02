@@ -444,7 +444,7 @@ function CardBox({
           <View card={card} />
         ) : (
           <div data-testid="card-not-set-up" className="flex min-w-0 flex-col items-start gap-2">
-            <p className="min-w-0 text-muted-foreground">{t.dashboard.card_empty}</p>
+            <p className="min-w-0 text-muted-foreground">{t.dashboard.card_not_set_up}</p>
             {editing && (
               <Button
                 type="button"
