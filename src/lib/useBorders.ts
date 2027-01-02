@@ -17,6 +17,8 @@ export function useBorders({ enabled = true }: { enabled?: boolean } = {}): {
   borders: Border[];
   /** Whether `borders` is the engine's current answer: not before the first one, nor while asking again. */
   settled: boolean;
+  /** Whether the engine has answered once: `borders` are the last answer, maybe being asked again. */
+  answered: boolean;
 } {
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -30,7 +32,7 @@ export function useBorders({ enabled = true }: { enabled?: boolean } = {}): {
     enabled,
     fetch: () => api.borders(),
   });
-  return { borders: data ?? NO_BORDERS, settled: status === "ready" };
+  return { borders: data ?? NO_BORDERS, settled: status === "ready", answered: data !== null };
 }
 
 /**

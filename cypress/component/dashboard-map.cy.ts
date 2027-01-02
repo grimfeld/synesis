@@ -213,6 +213,42 @@ describe("Map card", () => {
     });
   });
 
+  it("keeps its still picture when a Place it does not show is saved, while the Borders are read again", () => {
+    idsOf("Rome").then((id) => {
+      openWithCards("Unmoved", [mapCard("c1", 0, 0, { places: [id.Rome] })]);
+      cardEl("c1").find("[data-testid=map-card-still][data-fresh=true] img", { timeout: 60000 }).should("exist");
+      cardEl("c1").find("[data-testid=map-card-map]").should("have.attr", "data-phase", "still");
+      // Every phase the card's map goes through from now on.
+      const seen: string[] = [];
+      cardEl("c1").then(($c) => {
+        const win = $c[0].ownerDocument.defaultView!;
+        new win.MutationObserver((records) => {
+          for (const r of records) {
+            const el = r.target as HTMLElement;
+            seen.push(`${r.attributeName}=${el.getAttribute(r.attributeName!)}`);
+          }
+        }).observe($c[0], { subtree: true, attributes: true, attributeFilter: ["data-phase", "data-fresh"] });
+      });
+      // The Borders take a moment to be read again, as on a large Vault.
+      let bordersAsked = 0;
+      cy.answer("query", async (args, real) => {
+        if ((args.query as { kind: string }).kind === "borders") {
+          bordersAsked++;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        return real();
+      });
+      cy.bridge<{ summary: Doc }>("create_document", { docType: "place", title: "Cy Far", fields: { lat: 10, lon: 10 } }).then(({ summary: far }) => {
+        cy.engineEvent("vault:changed", { changed: [far], removed: [] });
+      });
+      until("the Borders read again", () => cy.wrap(null).then(() => bordersAsked), (n) => n > 0);
+      // Their answer in, and the page drawn from it.
+      cy.wait(1000);
+      cy.then(() => expect(seen, "the card's phases since the save").to.deep.equal([]));
+      cardEl("c1").find("[data-testid=map-card-still][data-fresh=true] img").should("exist");
+    });
+  });
+
   it("says the Map cannot be drawn with the main Map's words, listing what the card shows", () => {
     idsOf("Rome", "Babylon").then((id) => {
       cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title: "No graphics", fields: {} }).then(({ summary: d }) => {

@@ -24,7 +24,11 @@ export interface MapCardData {
   journeys: Journey[] | null;
   dated: MapCardDated | null;
   borders: Border[];
-  /** The Borders are read. */
+  /**
+   * The Borders are read: once they have answered, the last answer stands
+   * while they are read again (a Place saved), so no card's match goes, nor
+   * its picture with it, for a save that changes nothing it draws.
+   */
   bordersIn: boolean;
 }
 
@@ -44,10 +48,10 @@ export function MapCardDataProvider({ on, children }: { on: boolean; children: R
       return { rows, links, ties, members };
     },
   });
-  const { borders, settled } = useBorders({ enabled: on });
+  const { borders, answered } = useBorders({ enabled: on });
   const value = useMemo(
-    (): MapCardData => ({ places, facts, journeys, dated, borders, bordersIn: settled }),
-    [places, facts, journeys, dated, borders, settled],
+    (): MapCardData => ({ places, facts, journeys, dated, borders, bordersIn: answered }),
+    [places, facts, journeys, dated, borders, answered],
   );
   return <MapCardDataContext.Provider value={value}>{children}</MapCardDataContext.Provider>;
 }
