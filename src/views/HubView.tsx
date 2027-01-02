@@ -118,6 +118,9 @@ import { FamilySection, FamilyTreeButton } from "@/components/FamilySection";
 import { MadeFromItSection, MadeFromSection } from "@/components/DescentSection";
 import { withoutDescent } from "@/lib/descent";
 import { useDescent } from "@/lib/useDescent";
+import { CarriedBySection, CarriesSection } from "@/components/CarriesSection";
+import { withoutCarriers } from "@/lib/carries";
+import { useArtifactsCarrying } from "@/lib/useArtifactsCarrying";
 import { RelationsSection } from "@/components/RelationsSection";
 import { EventShowsSection } from "@/components/EventShowsSection";
 import { EventFormView, HubEventsSection } from "@/components/HubEventsSection";
@@ -213,7 +216,13 @@ export function HubView({ id }: { id: string }) {
   const { data: answer } = useDescent(id, mtime ?? 0, isTranslation);
   // Only a Translation has one: a page that stopped being one keeps no answer.
   const descent = (isTranslation && answer) || undefined;
-  const backlinks = useMemo(() => withoutDescent(backlinksData ?? [], descent), [backlinksData, descent]);
+  // And the Artifacts that carry it (spec #688), listed in their own section.
+  const { data: carrying } = useArtifactsCarrying(id, mtime ?? 0, isTranslation);
+  const carriers = (isTranslation && carrying) || undefined;
+  const backlinks = useMemo(
+    () => withoutCarriers(withoutDescent(backlinksData ?? [], descent), carriers),
+    [backlinksData, descent, carriers],
+  );
   const unlinked = useMemo<UnlinkedMentionsData>(
     () => unlinkedData ?? { items: [], total: 0 },
     [unlinkedData],
@@ -524,6 +533,7 @@ export function HubView({ id }: { id: string }) {
               status={d.status}
               eventCharacters={eventCharacters}
               descent={descent}
+              carriers={carriers}
             />
             {boards.length > 0 && (
               <Section
@@ -1391,11 +1401,13 @@ const HUB_SECTIONS: Record<
     before: ({ doc, fm, onFmChange }) => (
       <TranslationSection doc={doc} fm={fm} onFmChange={onFmChange} />
     ),
-    // Its Descent (spec #686), one list under the other at every width.
-    after: ({ doc, fm, descent }) => (
+    // Its Descent (spec #686), one list under the other at every width,
+    // then the Artifacts that carry it (spec #688).
+    after: ({ doc, fm, descent, carriers }) => (
       <>
         <MadeFromSection doc={doc} fm={fm} />
         <MadeFromItSection doc={doc} descent={descent} />
+        <CarriedBySection carriers={carriers} />
       </>
     ),
   },
@@ -1442,9 +1454,15 @@ const HUB_SECTIONS: Record<
   },
   // The Events naming it, read-only: no Add on a Concept's Hub (spec #363).
   concept: { after: ({ doc }) => <HubEventsSection doc={doc} /> },
-  // Its facts: Made, Made at, Found, Found at, Kept at, Holds, web address (spec #667).
+  // Its facts: Made, Made at, Found, Found at, Kept at, Holds, web address
+  // (spec #667); then the Translations it carries (spec #688).
   artifact: {
-    before: ({ doc, fm, onFmChange }) => <ArtifactFacts doc={doc} fm={fm} onFmChange={onFmChange} />,
+    before: ({ doc, fm, onFmChange }) => (
+      <>
+        <ArtifactFacts doc={doc} fm={fm} onFmChange={onFmChange} />
+        <CarriesSection doc={doc} fm={fm} />
+      </>
+    ),
   },
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,

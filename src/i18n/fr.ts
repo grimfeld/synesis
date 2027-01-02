@@ -893,6 +893,12 @@ export const fr: Dict = {
     not_a_translation: (title: string) =>
       `Fait à partir de désigne ${title}, qui n’est pas une Traduction. Ce lien est laissé de côté.`,
   },
+  carries: {
+    add: "Ajouter une Traduction",
+    not_a_translation: "Ce n’est pas une Traduction",
+    carried_by: "Artefacts qui la portent",
+    carried_by_empty: "Aucun Artefact ne la porte pour l’instant.",
+  },
   kinds: {
     article: "Article",
     video: "Vidéo",

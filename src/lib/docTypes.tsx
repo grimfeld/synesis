@@ -41,6 +41,8 @@ export interface SectionProps {
   eventCharacters?: EventCharacters;
   /** A Translation's Descent (`api.descent`); undefined otherwise or while it loads. */
   descent?: Descent;
+  /** The Artifacts that carry a Translation (`api.artifactsCarrying`); undefined otherwise or while it loads. */
+  carriers?: DocSummary[];
 }
 
 /**
