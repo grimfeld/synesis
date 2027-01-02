@@ -26,8 +26,9 @@
 // by itself while a box in another card has the focus, and opens after unless
 // the person had folded it (after the press that took the focus away, if one
 // did, so the press lands where it was aimed). Its height limit follows what a phone's keyboard
-// leaves of the page (`visualViewport`), and the box typed in, or what the
-// keyboard focused in another card, is scrolled out from under it.
+// leaves of the page (`visualViewport`), and the box typed in, what the
+// keyboard focused in another card, or the control a move kept the focus on,
+// is scrolled out from under it.
 import {
   useEffect,
   useId,
@@ -387,12 +388,25 @@ export function CardGrid({
   // The box typed in, or what the keyboard focused, comes out from under the
   // stuck card, once it has folded or opened (WCAG 2.4.11, Focus Not Obscured).
   const clear = typing ?? keyFocus;
-  useLayoutEffect(() => {
+  const clearOut = (el: Element | null) => {
     const over = grid.current?.querySelector<HTMLElement>("[data-stuck=true]");
-    if (!scroller || !over || !inOtherCard(clear) || !clear.isConnected) return;
-    const under = over.getBoundingClientRect().bottom + GAP_PX - clear.getBoundingClientRect().top;
+    if (!scroller || !over || !inOtherCard(el) || !el.isConnected) return;
+    const under = over.getBoundingClientRect().bottom + GAP_PX - el.getBoundingClientRect().top;
     if (under > 0) scroller.scrollTop -= under;
-  }, [clear, folded, stuckPx, scroller]);
+  };
+  const clearOutRef = useRef(clearOut);
+  clearOutRef.current = clearOut;
+  useLayoutEffect(() => clearOutRef.current(clear), [clear, folded, stuckPx, scroller]);
+  // A move keeps the focus on the control pressed, by keyboard or pointer, or
+  // the page hands it to its pair (in its own effect, after this one): that
+  // control comes out from under the stuck card too, wherever the move took it.
+  const order = shown.map((c) => c.id).join();
+  const lastOrder = useRef(order);
+  useEffect(() => {
+    if (lastOrder.current === order) return;
+    lastOrder.current = order;
+    queueMicrotask(() => clearOutRef.current(document.activeElement));
+  }, [order]);
   return (
     <>
       <div

@@ -1493,6 +1493,30 @@ describe("Pinned card", () => {
     );
   });
 
+  it("brings the button the page refocuses after a Move up just below the pinned card out from under it", () => {
+    phonePinned("Moved up pin");
+    cy.get("[data-testid=dashboard-edit]").click();
+    // As Safari, which keeps no card in place as the others move (scroll anchoring).
+    scroller().invoke("css", "overflow-anchor", "none");
+    // b just below the pinned card: one step up takes it where a was, under it.
+    // Again and again: the first scroll sticks the pinned card, which moves its bottom.
+    for (let i = 0; i < 3; i++)
+      scroller().then(($s) =>
+        cardEl("p").then(($p) =>
+          cardEl("b").then(($c) => {
+            $s[0].scrollTop += $c[0].getBoundingClientRect().top - $p[0].getBoundingClientRect().bottom - 14;
+          }),
+        ),
+      );
+    cardEl("b").then(($c) => cardEl("p").should(($p) => expect($c[0].getBoundingClientRect().top - $p[0].getBoundingClientRect().bottom).to.be.within(0, 40)));
+    cardEl("b").find("[data-testid=card-move-up]").then(($b) => realClick($b[0]));
+    shownOrder().should("deep.equal", ["p", "b", "a", "c", "d", "e", "f"]);
+    // First under the pinned card, its Move up is off: the focus is on its Move down.
+    cardEl("b").find("[data-testid=card-move-down]").should("have.focus").then(($b) =>
+      cardEl("p").should(($p) => expect($b[0].getBoundingClientRect().top).to.be.gte($p[0].getBoundingClientRect().bottom - 1)),
+    );
+  });
+
   it("stays folded after the typing when the person had folded it", () => {
     phonePinned("Hand folded pin");
     cy.get("[data-testid=dashboard-edit]").click();
