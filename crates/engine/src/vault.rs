@@ -3261,6 +3261,7 @@ impl Vault {
                     .descent(&id)?
                     .ok_or_else(|| crate::Error::NotFound(id.clone()))?,
             ),
+            Query::TranslationsBy { id } => Answer::Docs(self.index.translations_by(&id)?),
             Query::TimelineTags => Answer::DocTags(self.index.timeline_tags()?),
             Query::DocTags => Answer::DocTags(self.index.doc_tags()?),
             Query::Journeys => Answer::Journeys(self.index.journeys()?),

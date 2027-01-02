@@ -600,6 +600,7 @@ export const en = {
     sources: "Sources",
     spouses: "Spouses",
     start: "Start",
+    translators: "Translators",
     url: "URL",
   },
   date_placeholder: "c. 1513 BCE",

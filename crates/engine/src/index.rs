@@ -192,7 +192,7 @@ pub struct SearchHit {
     /// U+0003: control characters no Note contains, unlike brackets.
     pub snippet: String,
     /// Where `snippet` comes from: the page's text, or an Artifact's Kept at
-    /// when only that matched.
+    /// or a Translation's translators when only that matched.
     pub field: SearchField,
 }
 
@@ -201,6 +201,7 @@ pub struct SearchHit {
 pub enum SearchField {
     Text,
     KeptAt,
+    Translators,
 }
 
 /// One Date-typed Property on a document (ADR 0005). `date` is `None` when the
@@ -660,9 +661,10 @@ CREATE TABLE IF NOT EXISTS region_borders(region TEXT PRIMARY KEY, polygons TEXT
 CREATE TABLE IF NOT EXISTS in_region(place TEXT NOT NULL, region TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS in_region_place ON in_region(place);
 CREATE INDEX IF NOT EXISTS in_region_region ON in_region(region);
--- `kept_at` is an Artifact's Kept at, searched apart from its text: features
--- that read `body`, such as unlinked mentions, never see it (ADR 0038).
-CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(id UNINDEXED, title, body, kept_at, tokenize='unicode61 remove_diacritics 2');
+-- `kept_at` is an Artifact's Kept at, and `translators` a Translation's
+-- translators (spec #687), each searched apart from its text: features that
+-- read `body`, such as unlinked mentions, never see them (ADR 0038).
+CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(id UNINDEXED, title, body, kept_at, translators, tokenize='unicode61 remove_diacritics 2');
 "#;
 
 /// Bring an index written by an older build up to the current schema.
@@ -732,10 +734,12 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has_fts_rowid {
         conn.execute_batch("ALTER TABLE documents ADD COLUMN fts_rowid INTEGER")?;
     }
-    let has_kept_at = conn
-        .prepare("SELECT 1 FROM pragma_table_info('docs_fts') WHERE name = 'kept_at'")?
+    // The last column the search table gained: an index without it lacks
+    // every one added with or before it.
+    let has_translators = conn
+        .prepare("SELECT 1 FROM pragma_table_info('docs_fts') WHERE name = 'translators'")?
         .exists([])?;
-    if !has_kept_at {
+    if !has_translators {
         rebuild_search_rows(conn)?;
     }
     link_search_rows(conn)
@@ -749,7 +753,7 @@ fn rebuild_search_rows(conn: &Connection) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(
         "DROP TABLE docs_fts;
-         CREATE VIRTUAL TABLE docs_fts USING fts5(id UNINDEXED, title, body, kept_at, tokenize='unicode61 remove_diacritics 2');
+         CREATE VIRTUAL TABLE docs_fts USING fts5(id UNINDEXED, title, body, kept_at, translators, tokenize='unicode61 remove_diacritics 2');
          UPDATE documents SET fts_rowid = NULL;",
     )?;
     let rows: Vec<(String, String, String, String, i64, String)> = tx
@@ -765,15 +769,16 @@ fn rebuild_search_rows(conn: &Connection) -> Result<()> {
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let mut insert =
-        tx.prepare("INSERT INTO docs_fts(id, title, body, kept_at) VALUES(?1, ?2, ?3, ?4)")?;
+    let mut insert = tx.prepare(
+        "INSERT INTO docs_fts(id, title, body, kept_at, translators) VALUES(?1, ?2, ?3, ?4, ?5)",
+    )?;
     for (id, title, ty, text, body_offset, fm) in rows {
         let body = text.get(body_offset.max(0) as usize..).unwrap_or("");
         let fm: Map<String, Value> = serde_json::from_str(&fm).unwrap_or_default();
-        let kept_at = DocType::parse(&ty)
-            .map(|t| searched_kept_at(t, &fm))
+        let (kept_at, translators) = DocType::parse(&ty)
+            .map(|t| searched_facts(t, &fm))
             .unwrap_or_default();
-        insert.execute(params![id, title, body, kept_at])?;
+        insert.execute(params![id, title, body, kept_at, translators])?;
     }
     drop(insert);
     tx.commit()?;
@@ -1214,9 +1219,10 @@ impl Index {
         };
         let body = &text[doc.body_offset.min(text.len())..];
         let label = label_for(doc.doc_type, &doc.title, body);
+        let (kept_at, translators) = searched_facts(doc.doc_type, fm);
         tx.execute(
-            "INSERT INTO docs_fts(id, title, body, kept_at) VALUES(?1, ?2, ?3, ?4)",
-            params![id, doc.title, body, searched_kept_at(doc.doc_type, fm)],
+            "INSERT INTO docs_fts(id, title, body, kept_at, translators) VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![id, doc.title, body, kept_at, translators],
         )?;
         let fts_rowid = tx.last_insert_rowid();
         tx.execute(
@@ -2044,17 +2050,22 @@ impl Index {
         };
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, snippet(docs_fts, 2, char(2), char(3), '…', 14) AS snip,
-                    snippet(docs_fts, 3, char(2), char(3), '…', 14) AS kept_snip
+                    snippet(docs_fts, 3, char(2), char(3), '…', 14) AS kept_snip,
+                    snippet(docs_fts, 4, char(2), char(3), '…', 14) AS translators_snip
                FROM docs_fts f JOIN documents d ON d.id = f.id WHERE docs_fts MATCH ?1{only}
-              ORDER BY bm25(docs_fts, 0, 5.0, 1.0, 1.0) LIMIT ?2"
+              ORDER BY bm25(docs_fts, 0, 5.0, 1.0, 1.0, 1.0) LIMIT ?2"
         ))?;
         let rows = st.query_map(params![q, limit as i64], |r| {
             let text: String = r.get("snip")?;
             let kept: String = r.get("kept_snip")?;
-            // The text's words when they matched, else Kept at's: the
-            // result shows why it was found.
-            let (snippet, field) = if !text.contains('\u{2}') && kept.contains('\u{2}') {
+            let translators: String = r.get("translators_snip")?;
+            // The text's words when they matched, else Kept at's, else the
+            // translators': the result shows why it was found.
+            let matched = |s: &str| s.contains('\u{2}');
+            let (snippet, field) = if !matched(&text) && matched(&kept) {
                 (kept, SearchField::KeptAt)
+            } else if !matched(&text) && matched(&translators) {
+                (translators, SearchField::Translators)
             } else {
                 (text, SearchField::Text)
             };
@@ -2290,6 +2301,29 @@ impl Index {
         let args = to.args();
         let rows = st.query_map(args.as_slice(), row_summary)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The Translations whose `translators` links name `id` (spec #687): a
+    /// Person's Translations, by title. Read from the links table, so a
+    /// `translators` the schema types otherwise still yields its links; a
+    /// translator written as plain text names no page.
+    pub fn translations_by(&self, id: &str) -> Result<Vec<DocSummary>> {
+        let Some(doc) = self.get(id)? else {
+            return Ok(vec![]);
+        };
+        let to = self.links_to(&doc)?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT DISTINCT {SUMMARY_COLS} FROM links l JOIN documents d ON d.id = l.from_id \
+             WHERE +d.type = 'translation' AND l.property = 'translators' AND {}",
+            to.sql("l"),
+        ))?;
+        let args = to.args();
+        let mut out: Vec<DocSummary> = st
+            .query_map(args.as_slice(), row_summary)?
+            .collect::<rusqlite::Result<_>>()?;
+        // SQLite's lower() knows only ASCII: the title's case is folded here.
+        out.sort_by_cached_key(|d| (d.title.to_lowercase(), d.id.clone()));
+        Ok(out)
     }
 
     /// Every Character↔Place tie, or only those touching `id` (a Character or
@@ -3820,13 +3854,15 @@ impl Index {
     }
 }
 
-/// The Kept at search reads for a document: an Artifact's, and nothing for
-/// any other type, whose `kept_at` is not that fact.
-fn searched_kept_at(ty: DocType, fm: &Map<String, Value>) -> String {
-    if ty == DocType::Artifact {
-        crate::artifact::kept_at(fm)
-    } else {
-        String::new()
+/// The facts search reads for a document apart from its text, as
+/// `(kept_at, translators)`: an Artifact's Kept at and a Translation's
+/// translators, and nothing for any other type, whose Properties of those
+/// names are not those facts.
+fn searched_facts(ty: DocType, fm: &Map<String, Value>) -> (String, String) {
+    match ty {
+        DocType::Artifact => (crate::artifact::kept_at(fm), String::new()),
+        DocType::Translation => (String::new(), crate::translators::searched(fm)),
+        _ => (String::new(), String::new()),
     }
 }
 
@@ -6281,6 +6317,46 @@ tags: [judgment]
             search_rows(&idx),
             vec![row("a", "two"), row("s", "A scroll.")]
         );
+    }
+
+    /// The search table as the releases that searched Kept at, and not yet
+    /// the translators, wrote it.
+    fn drop_translators_column(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TEMP TABLE was AS SELECT id, title, body, kept_at FROM docs_fts;
+             DROP TABLE docs_fts;
+             CREATE VIRTUAL TABLE docs_fts USING fts5(id UNINDEXED, title, body, kept_at, tokenize='unicode61 remove_diacritics 2');
+             INSERT INTO docs_fts(id, title, body, kept_at) SELECT id, title, body, kept_at FROM was;
+             UPDATE documents SET fts_rowid = (SELECT rowid FROM docs_fts f WHERE f.id = documents.id);",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_index_predating_translators_search_gains_it_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        let mut idx = Index::open(&path).unwrap();
+        let vulgate = "---\ntype: translation\ntranslators: [\"[[Jerome]]\"]\n---\nLatin.";
+        let p = "Translations/vulgate.md";
+        idx.upsert("v", p, 1, vulgate, &document::parse(p, vulgate), &[])
+            .unwrap();
+        let scroll = "---\ntype: artifact\nkept_at: Shrine of the Book\n---\nA scroll.";
+        let p = "Artifacts/scroll.md";
+        idx.upsert("s", p, 1, scroll, &document::parse(p, scroll), &[])
+            .unwrap();
+        drop(idx);
+        drop_translators_column(&path);
+
+        let idx = Index::open(&path).unwrap();
+        // Rebuilt in place: nothing is read from the Vault again for it.
+        assert!(!idx.parser_stale().unwrap());
+        assert_linked(&idx);
+        let hits = idx.search("jerome", &[], 10).unwrap();
+        assert_eq!(hits[0].doc.id, "v");
+        assert_eq!(hits[0].field, SearchField::Translators);
+        assert_eq!(idx.search("shrine", &[], 10).unwrap()[0].doc.id, "s");
     }
 
     /// An older build given the index back (a downgrade) writes documents

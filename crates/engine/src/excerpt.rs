@@ -213,7 +213,7 @@ fn flatten(block: &str) -> String {
 
 /// Inline markup, removed in one pass: `[[link|alias]]`, `[text](url)`,
 /// `**bold**`, `*em*`, `` `code` ``, `==highlight==`.
-fn inline(s: &str) -> String {
+pub(crate) fn inline(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let b: Vec<char> = s.chars().collect();
     let mut i = 0usize;

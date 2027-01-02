@@ -161,6 +161,10 @@ pub enum Query {
     /// written, the Translations made from it, read from the other side, and
     /// the links left out with why. Empty for any other page.
     Descent { id: String },
+    /// The Translations naming this page among their `translators` (spec
+    /// #687): a Person's Translations, by title. Empty for a page no
+    /// Translation names, and for an unknown id.
+    TranslationsBy { id: String },
     /// Every Journey with its Stops in travel order (ADR 0010).
     Journeys,
     /// Tags, Books and mention counts per Place, for the Map's filters.
@@ -366,6 +370,7 @@ mod wire_tests {
             },
             Query::DashboardsAbout { id: "x".into() },
             Query::Descent { id: "x".into() },
+            Query::TranslationsBy { id: "x".into() },
             Query::VerseCoverage {
                 book: 1,
                 chapter: 1,
