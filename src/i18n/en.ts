@@ -631,7 +631,6 @@ export const en = {
     value: (name: string) => `“${name}” reads as a value, not a name. Choose another.`,
   },
   date_precision: { year: "year", month: "month", day: "day" },
-  /** Why a Date field's value is not a Date, under the field as you type. */
   /**
    * The line under a Date field when the Date is a range: one moment within
    * its years, not a Span (ADR 0036). `from` and `to` are the years, the era
@@ -645,6 +644,7 @@ export const en = {
     guess: (from: string, to: string) =>
       `A guess: one moment between ${from} and ${stop(to)} For a start and an end, use two Dates.`,
   },
+  /** Why a Date field's value is not a Date, under the field as you type. */
   date_errors: {
     no_era: "Not a Date: no era. Add BCE or CE, as in “c. 1513 BCE”.",
     unknown_month: "Not a Date: unknown month. Write it like “14 Nisan 33 CE”.",
