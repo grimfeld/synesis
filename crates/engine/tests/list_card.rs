@@ -328,6 +328,58 @@ fn a_subject_lists_the_same_pages_as_its_backlinks_for_every_way_of_pointing_at_
 }
 
 #[test]
+fn a_dashboard_or_a_scripture_page_carrying_the_tag_is_never_listed() {
+    let (_tmp, mut v) = vault();
+    note(
+        &mut v,
+        "Tagged",
+        "2024-01-01T09:00:00",
+        json!({ "tags": ["grace"] }),
+        "Romans 8:28.",
+    );
+    page(
+        &mut v,
+        DocType::Dashboard,
+        "Study",
+        json!({ "tags": ["grace"] }),
+        "",
+    );
+    for ty in [DocType::Book, DocType::Chapter, DocType::Verse] {
+        let scripture = v.list(Some(ty)).unwrap();
+        assert!(!scripture.is_empty(), "no {ty:?} page");
+        let id = scripture[0].id.clone();
+        let text = v.read(&id).unwrap().text;
+        let tagged = match text.strip_prefix("---\n") {
+            Some(rest) => format!("---\ntags: [grace]\n{rest}"),
+            None => format!("---\ntags: [grace]\n---\n{text}"),
+        };
+        v.write(&id, &tagged).unwrap();
+    }
+    // Each of them does carry the Tag.
+    let tagged: Vec<DocType> = v
+        .list(None)
+        .unwrap()
+        .into_iter()
+        .filter(|d| {
+            v.read(&d.id)
+                .map(|r| r.text.contains("tags: [grace]") || r.text.contains("- grace"))
+                .unwrap_or(false)
+        })
+        .map(|d| d.doc_type)
+        .collect();
+    for ty in [
+        DocType::Dashboard,
+        DocType::Book,
+        DocType::Chapter,
+        DocType::Verse,
+    ] {
+        assert!(tagged.contains(&ty), "{ty:?} not tagged: {tagged:?}");
+    }
+
+    assert_eq!(titles(&ask(&v, json!({ "tags": ["grace"] }))), ["Tagged"]);
+}
+
+#[test]
 fn a_deleted_source_or_subject_is_reported_missing_and_a_renamed_one_still_matches() {
     let (_tmp, mut v) = vault();
     let source = page(&mut v, DocType::Source, "Insight", json!({}), "");
