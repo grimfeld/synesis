@@ -9,10 +9,10 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { Dashboard, DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, resizeInOrder, restoreAt, sameBox, settle } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, NEW_CARD_SIZE, newCardId, placeNew, readingOrder, resizeInOrder, restoreAt, sameBox, settle } from "@/lib/dashboardGrid";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
-import { pinnedId, withPin } from "@/lib/dashboardPin";
+import { moveInColumn, pinnedId, withPin } from "@/lib/dashboardPin";
 import { cardsKey, dashboardCards } from "./dashboardCardsStore";
 
 export interface DashboardCards {
@@ -28,7 +28,7 @@ export interface DashboardCards {
   update: (id: string, patch: Partial<DashboardCard>) => void;
   /** Move or resize a card; the cards it now covers go down below it. Whether anything changed. */
   place: (id: string, box: Pick<DashboardCard, "x" | "y" | "w" | "h">) => boolean;
-  /** Move a card one step up or down in the reading order (one column). Whether anything changed. */
+  /** Move a card one step up or down in one column, among the cards that are not pinned. Whether anything changed. */
   move: (id: string, step: -1 | 1) => boolean;
   /** Make a card `h` rows tall, the reading order kept (one column). Whether anything changed. */
   resizeRows: (id: string, h: number) => boolean;
@@ -108,7 +108,7 @@ export function useDashboardCards(
 
   const move = (cardId: string, step: -1 | 1) => {
     const all = cards();
-    return saveIfChanged(all, moveInOrder(all, cardId, step, GRID_COLUMNS));
+    return saveIfChanged(all, moveInColumn(all, pinnedId(dashboardCards.get(key).dashboard), cardId, step, GRID_COLUMNS));
   };
 
   const resizeRows = (cardId: string, h: number) => {

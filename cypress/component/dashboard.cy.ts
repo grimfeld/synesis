@@ -1260,6 +1260,27 @@ describe("Pinned card", () => {
     });
   }
 
+  it("moves the cards under the pinned one among themselves on a phone, the pinned card staying at the top", () => {
+    cy.viewport(390, 844);
+    openWithCards("Moved under pin", (page) => ({ page, pinned: "p", cards: [card("a", 0, 0), card("p", 0, 2), card("b", 0, 4), card("c", 0, 6)] })).then((d) => {
+      shownOrder().should("deep.equal", ["p", "a", "b", "c"]);
+      cy.get("[data-testid=dashboard-edit]").click();
+      // The stuck card has nowhere to go; the first and last under it have one way each.
+      cardEl("p").find("[data-testid=card-move-up]").should("not.exist");
+      cardEl("p").find("[data-testid=card-move-down]").should("not.exist");
+      cardEl("a").find("[data-testid=card-move-up]").should("be.disabled");
+      cardEl("c").find("[data-testid=card-move-down]").should("be.disabled");
+      cardEl("a").find("[data-testid=card-move-down]").click();
+      shownOrder().should("deep.equal", ["p", "b", "a", "c"]);
+      cardEl("a").find("[data-testid=card-move-down]").should("have.focus");
+      cy.get("[data-testid=dashboard-announce]").should("contain", en.dashboard.card_position(3, 4));
+      cardsSaved(d, "the new order saved, the pin kept", (f) =>
+        f.pinned === "p" && [...f.cards].sort((p, q) => p.y - q.y || p.x - q.x).map((c) => c.id).join() === "b,p,a,c",
+      );
+      cardEl("b").find("[data-testid=card-move-up]").should("be.disabled");
+    });
+  });
+
   it("scrolls a long List inside the pinned card on a phone, rather than growing to it", () => {
     cy.viewport(390, 844);
     for (let i = 0; i < 8; i++)

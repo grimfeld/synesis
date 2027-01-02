@@ -175,8 +175,19 @@ export function resizeInOrder<C extends GridBox>(cards: readonly C[], id: string
 export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, step: -1 | 1, cols: number = GRID_COLUMNS): C[] {
   const order = readingOrder(cards);
   const i = order.findIndex((c) => c.id === id);
-  const j = i + step;
-  if (i < 0 || j < 0 || j >= order.length) return [...cards];
+  return i < 0 ? [...cards] : swapInOrder(cards, id, order[i + step]?.id ?? null, cols);
+}
+
+/**
+ * The cards once `a` and `b` traded places in the reading order, the cards
+ * between them and around them keeping theirs (`layInOrder`). Nothing changes
+ * when either is missing.
+ */
+export function swapInOrder<C extends GridBox>(cards: readonly C[], a: string, b: string | null, cols: number = GRID_COLUMNS): C[] {
+  const order = readingOrder(cards);
+  const i = order.findIndex((c) => c.id === a);
+  const j = order.findIndex((c) => c.id === b);
+  if (i < 0 || j < 0 || i === j) return [...cards];
   const target = [...order];
   // Each of the two at the other's place.
   target[i] = { ...order[j], x: order[i].x, y: order[i].y };

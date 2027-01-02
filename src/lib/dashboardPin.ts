@@ -5,7 +5,7 @@
 // `pinnedMaxPx`, while the others scroll under it; in the grid it changes
 // nothing. Pure, so the rules are unit-tested.
 import type { Dashboard } from "./api";
-import { readingOrder, type GridBox } from "./dashboardGrid";
+import { GRID_COLUMNS, readingOrder, swapInOrder, type GridBox } from "./dashboardGrid";
 
 /** The key of the cards file that names the pinned card. */
 export const PINNED_KEY = "pinned";
@@ -27,6 +27,19 @@ export function columnOrder<C extends GridBox>(cards: readonly C[], pinned: stri
   const order = readingOrder(cards);
   const i = order.findIndex((c) => c.id === pinned);
   return i < 0 ? order : [order[i], ...order.slice(0, i), ...order.slice(i + 1)];
+}
+
+/**
+ * The cards once `id` went one step up (`-1`) or down (`1`) in one column,
+ * where the pinned card stands first: it trades places with the nearest card
+ * that is not pinned, in the reading order, stepping over the pinned one,
+ * which keeps its place. The pinned card itself does not move, and nothing
+ * changes at either end.
+ */
+export function moveInColumn<C extends GridBox>(cards: readonly C[], pinned: string | null, id: string, step: -1 | 1, cols: number = GRID_COLUMNS): C[] {
+  const order = readingOrder(cards).filter((c) => c.id !== pinned);
+  const i = order.findIndex((c) => c.id === id);
+  return i < 0 ? [...cards] : swapInOrder(cards, id, order[i + step]?.id ?? null, cols);
 }
 
 /** Of the height the cards are seen in, what the pinned card may take: half upright, 40% sideways. */

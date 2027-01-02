@@ -15,9 +15,10 @@
 // one column, which a tablet held upright and a phone held either way get too
 // (`HANDHELD_QUERY`), it is drawn first and sticks to the top of the page's
 // scrolling box while the others scroll under it, no taller than
-// `pinnedMaxPx`, its content scrolling inside it. In the grid it changes
-// nothing. When the layout switches (a tablet turned), the card at the top of
-// the page stays where it was.
+// `pinnedMaxPx`, its content scrolling inside it; the others move up and
+// down among themselves, stepping over it (`moveInColumn`). In the grid it
+// changes nothing. When the layout switches (a tablet turned), the card at
+// the top of the page stays where it was.
 //
 // Stuck, the pinned card folds to its title with its chevron, and opens with
 // it again; that is not kept, so it is open when the Dashboard opens. It folds
@@ -37,7 +38,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, FoldVertical, GripVertical, Pin, Plus, Settings2, Trash2, UnfoldVertical } from "lucide-react";
 import { cn } from "cn";
 import type { DashboardCard } from "@/lib/api";
-import { GRID_COLUMNS, GRID_ROW_PX, HANDHELD_QUERY, MAX_CARD_ROWS, clampToGrid, isOneColumn, readingOrder, resizeInGrid } from "@/lib/dashboardGrid";
+import { GRID_COLUMNS, GRID_ROW_PX, HANDHELD_QUERY, MAX_CARD_ROWS, clampToGrid, isOneColumn, resizeInGrid } from "@/lib/dashboardGrid";
 import { columnOrder, pinnedMaxPx } from "@/lib/dashboardPin";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
@@ -136,14 +137,15 @@ export interface CardActions {
 /** What the live region says about the card last arranged from the keyboard or its buttons. */
 type Said = "place" | "size" | "position" | "height";
 
-function saying(t: Dict, said: { id: string; what: Said } | null, cards: DashboardCard[]): string {
+function saying(t: Dict, said: { id: string; what: Said } | null, cards: DashboardCard[], pinned: string | null): string {
   const c = said && cards.find((k) => k.id === said.id);
   if (!said || !c) return "";
   const b = clampToGrid(c, GRID_COLUMNS);
   if (said.what === "place") return t.dashboard.card_place(b.x + 1, b.y + 1);
   if (said.what === "size") return t.dashboard.card_size(b.w, b.h);
   if (said.what === "height") return t.dashboard.card_height(b.h);
-  return t.dashboard.card_position(readingOrder(cards).indexOf(c) + 1, cards.length);
+  // Only one column has positions: counted as shown there, the pinned card first.
+  return t.dashboard.card_position(columnOrder(cards, pinned).indexOf(c) + 1, cards.length);
 }
 
 /** The grid's own width, as laid out: null until measured. */
@@ -283,6 +285,8 @@ export function CardGrid({
   const [drag, setDrag] = useState<{ id: string; box: Box } | null>(null);
   const [said, setSaid] = useState<{ id: string; what: Said } | null>(null);
   const shown = column ? columnOrder(cards, pinned) : cards;
+  // In one column the cards under the pinned one are arranged among themselves.
+  const arranged = shown.filter((c) => c.id !== pinned);
   // In one column the pinned card sticks to the top, no taller than this.
   const stuckPx = column && pinned !== null ? (view ? pinnedMaxPx(view) : 0) : null;
   // The pinned card folded by hand (its id), and the box typed in elsewhere.
@@ -315,7 +319,7 @@ export function CardGrid({
           gap: `${GAP_PX}px`,
         }}
       >
-        {shown.map((c, i) => (
+        {shown.map((c) => (
           <CardBox
             key={c.id}
             card={c}
@@ -325,7 +329,7 @@ export function CardGrid({
             folded={c.id === pinned && folded}
             onFold={(fold) => setFoldedByHand(fold ? c.id : null)}
             editing={editing}
-            column={column ? { first: i === 0, last: i === shown.length - 1 } : null}
+            column={column ? { first: arranged[0] === c, last: arranged[arranged.length - 1] === c } : null}
             actions={actions}
             grid={grid}
             onDrag={(box) => setDrag(box && { id: c.id, box })}
@@ -334,7 +338,7 @@ export function CardGrid({
         ))}
       </div>
       <p data-testid="dashboard-announce" aria-live="polite" className="sr-only">
-        {editing ? saying(t, said, cards) : ""}
+        {editing ? saying(t, said, cards, pinned) : ""}
       </p>
     </>
   );
@@ -605,24 +609,29 @@ function CardBox({
           data-testid="card-arrange"
           className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
         >
-          <IconButton
-            label={t.dashboard.card_move_up}
-            size="icon"
-            data-testid="card-move-up"
-            disabled={column.first}
-            onClick={() => moveBy(-1, "card-move-up")}
-          >
-            <ArrowUp />
-          </IconButton>
-          <IconButton
-            label={t.dashboard.card_move_down}
-            size="icon"
-            data-testid="card-move-down"
-            disabled={column.last}
-            onClick={() => moveBy(1, "card-move-down")}
-          >
-            <ArrowDown />
-          </IconButton>
+          {/* The stuck card stays first: the others move among themselves. */}
+          {!stuck && (
+            <>
+              <IconButton
+                label={t.dashboard.card_move_up}
+                size="icon"
+                data-testid="card-move-up"
+                disabled={column.first}
+                onClick={() => moveBy(-1, "card-move-up")}
+              >
+                <ArrowUp />
+              </IconButton>
+              <IconButton
+                label={t.dashboard.card_move_down}
+                size="icon"
+                data-testid="card-move-down"
+                disabled={column.last}
+                onClick={() => moveBy(1, "card-move-down")}
+              >
+                <ArrowDown />
+              </IconButton>
+            </>
+          )}
           {/* A card as tall as its content has no height to change. */}
           {!grows && (
             <>
