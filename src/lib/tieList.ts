@@ -180,6 +180,12 @@ export interface TieProperty {
   shape: TieShape;
 }
 
+/** Where an Artifact was made and where it was found (spec #667), by Property. */
+export const ARTIFACT_TIES: Record<"made_at" | "found_at", TieProperty> = {
+  made_at: { key: "made_at", type: "place", shape: {} },
+  found_at: { key: "found_at", type: "place", shape: {} },
+};
+
 /**
  * The tie sections each type's Hub shows, in order: an Event's Place, then
  * its Characters. Every other type keeps these in Properties.
@@ -189,11 +195,7 @@ export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
     { key: "place", type: "place", shape: {} },
     { key: "characters", type: "character", shape: { list: true } },
   ],
-  // Where an Artifact was made and where it was found (spec #667).
-  artifact: [
-    { key: "made_at", type: "place", shape: {} },
-    { key: "found_at", type: "place", shape: {} },
-  ],
+  artifact: [ARTIFACT_TIES.made_at, ARTIFACT_TIES.found_at],
 };
 
 /**

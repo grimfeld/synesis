@@ -18,7 +18,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, fmString, type DocumentPayload } from "@/lib/api";
 import { ARTIFACT_KINDS, artifactKind } from "@/lib/artifactKinds";
 import { setField } from "@/lib/frontmatter";
-import { HUB_TIES } from "@/lib/tieList";
+import { ARTIFACT_TIES } from "@/lib/tieList";
 import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { propertyLabel, useT } from "@/i18n";
@@ -112,11 +112,11 @@ export function ArtifactFacts({ doc, fm, onFmChange }: Props) {
   const t = useT();
   const write = (name: string) => (value: string) => onFmChange(setField(fm, name, value));
   const url = fmString(doc.frontmatter.url).trim();
-  const place = (key: "made_at" | "found_at") => (
+  const place = (key: keyof typeof ARTIFACT_TIES) => (
     <TieSection
       doc={doc}
       fm={fm}
-      tie={HUB_TIES.artifact!.find((x) => x.key === key)!}
+      tie={ARTIFACT_TIES[key]}
       testId={`hub-artifact-${key}`}
       words={{ add: t.ties_edit.add_place, change: t.ties_edit.change_place, wrongType: t.ties_edit.not_a_place }}
       picker={(p) => <PlacePicker {...p} />}
