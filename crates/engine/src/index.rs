@@ -38,6 +38,10 @@ pub struct DocSummary {
     pub start: Option<String>,
     /// An Event's `end` Date as written; `None` when absent or on every other type.
     pub end: Option<String>,
+    /// An Artifact's `kind` text as written (spec #669), so a list can group
+    /// by it; `None` when blank, not text, or on every other type. Which of the
+    /// five it names is read by the UI (`src/lib/artifactKinds.ts`).
+    pub artifact_kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -981,10 +985,11 @@ fn row_summary(r: &Row) -> rusqlite::Result<DocSummary> {
         first_verse: r.get::<_, Option<i64>>("first_verse")?.map(|x| x as u32),
         start: r.get("start_text")?,
         end: r.get("end_text")?,
+        artifact_kind: r.get("artifact_kind")?,
     })
 }
 
-const SUMMARY_COLS: &str = "d.id, d.path, d.title, d.label, d.type, d.mtime, d.book, d.chapter, d.verse, d.lat, d.lon, (SELECT MIN(verse_id) FROM mentions m WHERE m.doc_id = d.id) AS first_verse, (SELECT sd.text FROM dates sd WHERE sd.doc_id = d.id AND sd.name = 'start' AND d.type = 'event' LIMIT 1) AS start_text, (SELECT sd.text FROM dates sd WHERE sd.doc_id = d.id AND sd.name = 'end' AND d.type = 'event' LIMIT 1) AS end_text";
+const SUMMARY_COLS: &str = "d.id, d.path, d.title, d.label, d.type, d.mtime, d.book, d.chapter, d.verse, d.lat, d.lon, (SELECT MIN(verse_id) FROM mentions m WHERE m.doc_id = d.id) AS first_verse, (SELECT sd.text FROM dates sd WHERE sd.doc_id = d.id AND sd.name = 'start' AND d.type = 'event' LIMIT 1) AS start_text, (SELECT sd.text FROM dates sd WHERE sd.doc_id = d.id AND sd.name = 'end' AND d.type = 'event' LIMIT 1) AS end_text, CASE WHEN d.type = 'artifact' AND json_type(d.frontmatter, '$.kind') = 'text' THEN NULLIF(trim(json_extract(d.frontmatter, '$.kind')), '') END AS artifact_kind";
 
 /// Read a Property out of a document's stored frontmatter as text.
 ///
@@ -3910,6 +3915,7 @@ mod tests {
             first_verse: None,
             start: None,
             end: None,
+            artifact_kind: None,
         };
         // Short enough to draw: left exactly as it is, with no ellipsis.
         assert_eq!(graph_label(&summary("Endurance")), "Endurance");
@@ -4749,6 +4755,46 @@ tags: [judgment]
         assert_eq!(f.end.as_deref(), Some("not a date"));
         let d = idx.get("d").unwrap().unwrap();
         assert_eq!((d.start, d.end), (None, None));
+    }
+
+    /// Spec #669: the sidebar groups Artifacts by kind from the list alone, so
+    /// an Artifact's summary carries its `kind` as written; other types none.
+    #[test]
+    fn an_artifacts_summary_carries_its_kind_as_written() {
+        let idx = idx_with(&[
+            (
+                "a",
+                "Artifacts/Tel Dan.md",
+                "---\ntype: artifact\nkind: Inscription\n---\n",
+            ),
+            (
+                "b",
+                "Artifacts/Odd.md",
+                "---\ntype: artifact\nkind: ostracon\n---\n",
+            ),
+            (
+                "c",
+                "Artifacts/Blank.md",
+                "---\ntype: artifact\nkind: \"\"\n---\n",
+            ),
+            ("d", "Artifacts/None.md", "---\ntype: artifact\n---\n"),
+            (
+                "e",
+                "Artifacts/Number.md",
+                "---\ntype: artifact\nkind: 3\n---\n",
+            ),
+            ("p", "Places/Dan.md", "---\ntype: place\nkind: city\n---\n"),
+        ]);
+        let kind = |id: &str| idx.get(id).unwrap().unwrap().artifact_kind;
+        assert_eq!(kind("a").as_deref(), Some("Inscription"));
+        assert_eq!(kind("b").as_deref(), Some("ostracon"));
+        assert_eq!(kind("c"), None);
+        assert_eq!(kind("d"), None);
+        assert_eq!(kind("e"), None);
+        assert_eq!(kind("p"), None, "a Place's kind is not an Artifact's");
+        let listed = idx.list(Some(DocType::Artifact)).unwrap();
+        let a = listed.iter().find(|d| d.id == "a").unwrap();
+        assert_eq!(a.artifact_kind.as_deref(), Some("Inscription"));
     }
 
     #[test]

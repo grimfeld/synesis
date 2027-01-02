@@ -116,7 +116,11 @@ describe("Tutorial: Translations", () => {
     cy.get("[data-testid=group-translation]").should("contain", "Translations").and("contain", "4");
     cy.tutorialCommand("nav.timeline");
     cy.get(section).should("exist");
-    cy.get("[data-testid=tl-section]").last().should("have.attr", "data-kind", "translation");
+    // Only the Artifacts' section comes after it (spec #669).
+    cy.get("[data-testid=tl-section]").then(($s) => {
+      const kinds = [...$s].map((s) => s.getAttribute("data-kind"));
+      expect(kinds.slice(kinds.indexOf("translation") + 1)).to.deep.equal(["artifact"]);
+    });
     // The undated Masoretic Text has no Lane: three dated Translations.
     cy.get(sectionTitle).should("have.attr", "aria-expanded", "true").click();
     cy.get(sectionTitle).should("have.text", "Translations · 3").and("have.attr", "aria-expanded", "false");
@@ -135,9 +139,12 @@ describe("Tutorial: Translations", () => {
     cy.tutorialNext();
 
     // 6. Try it once: the new Translation, made from the Masoretic Text, is in
-    // the Timeline's section.
+    // the Timeline's section, once Fit all shows the years after about 100 CE
+    // it opens on (#680).
     cy.tutorialStep(5);
     cy.tutorialCommand("nav.timeline");
+    cy.docByTitle<Doc>("Peshitta").then((peshitta) => held().should("not.include", peshitta.id));
+    cy.get("[data-testid=tl-fit]").click();
     cy.docByTitle<Doc>("Peshitta").then((peshitta) => {
       cy.docByTitle<Doc>("Vulgate").then((vulgate) => {
         held().should("include.members", [peshitta.id, vulgate.id]);

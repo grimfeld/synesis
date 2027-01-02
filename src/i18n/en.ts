@@ -957,6 +957,16 @@ export const en = {
       coin: "Coin",
       object: "Object",
     },
+    /** The sidebar's groups of Artifacts, one per kind in use (spec #669). */
+    kind_groups: {
+      manuscript: "Manuscripts",
+      inscription: "Inscriptions",
+      seal: "Seals",
+      coin: "Coins",
+      object: "Objects",
+    },
+    /** The last group: no kind, or a word that is not one of the five. */
+    kind_group_none: "Without a kind",
     /** The button of an empty fact. */
     add: "Add",
     /** Its accessible name: the button says "Add" under the fact's name. */

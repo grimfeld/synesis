@@ -5,7 +5,6 @@
 // main Timeline reads it for itself; a Dashboard reads it once for all its
 // Timeline cards (`timelineCardData`).
 import { api, type DatedProperty, type DocTag, type EventCharacters, type EventLink, type PlaceTie, type RegionMember } from "./api";
-import { onTimeline } from "./timelineFilters";
 
 export interface TimelineData {
   rows: DatedProperty[];
@@ -27,5 +26,5 @@ export async function fetchTimelineData(): Promise<TimelineData> {
     api.placeTies(),
     api.regions(),
   ]);
-  return onTimeline({ rows, links, characters, docTags, placeTies, members });
+  return { rows, links, characters, docTags, placeTies, members };
 }

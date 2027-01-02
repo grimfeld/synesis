@@ -16,7 +16,7 @@ import {
   subjects,
 } from "../support/timeline";
 
-const KINDS = ["character", "place", "journey", "concept", "translation"];
+const KINDS = ["character", "place", "journey", "concept", "translation", "artifact"];
 
 /** The rows shown, each as the ids of every Subject it holds, drawn or off screen. */
 const rowsShown = () =>
@@ -348,6 +348,9 @@ describe("Timeline rows", () => {
     cy.get("[data-testid=tl-display]").click();
     cy.get("[data-testid=tl-in-view]").uncheck();
     cy.get("body").type("{esc}");
+    // Every Date on screen: the opening view stops about 100 CE (#680), and a
+    // mark off screen takes no stop.
+    cy.get("[data-testid=tl-fit]").click();
     const body = "[data-testid=tl-body-plot]";
     cy.get(body).should(($b) => expect(Number($b.attr("data-rows"))).to.be.greaterThan(60));
     cy.get(body).then(($b) => {

@@ -1,12 +1,15 @@
 // Walks the Artifacts Tutorial (docs/tutorials/artifacts.en.md) step by step,
 // doing what each step says, so a change to an Artifact's page that outdates
-// the Tutorial fails here (PLAN §25.13, §61). Making an Artifact is making a
+// the Tutorial fails here (PLAN §25.13, §61), as does a change to its sidebar
+// groups or its Timeline section (#669). Making an Artifact is making a
 // page, not a new main user task, so the walk is a component spec.
 import { vaultFile } from "../../support/vault";
 
 const fact = (name: string, part = "") => `[data-testid=hub-artifact-${name}${part ? `-${part}` : ""}]`;
 const kind = "[data-testid=hub-artifact-kind]";
 const FACTS = ["made", "made_at", "found", "found_at", "kept_at", "holds", "url"] as const;
+const artifacts = "[data-testid=tl-section][data-kind=artifact]";
+const artifactsTitle = `${artifacts} [data-testid=tl-section-title]`;
 
 /** Until the file holds what the page wrote: the save is not instant. */
 const writtenMatches = (title: string, re: RegExp) =>
@@ -28,6 +31,8 @@ describe("Tutorial: Artifacts", () => {
     cy.viewport(1280, 800);
     cy.openApp();
   });
+  // The kinds and the folded sections are Device settings, which outlive a test.
+  afterEach(() => cy.resetTimelineFilters());
 
   it("can be followed to the end", () => {
     const opened: string[] = [];
@@ -115,8 +120,56 @@ describe("Tutorial: Artifacts", () => {
     cy.wrap(opened).should("deep.equal", ["https://example.org/nash-papyrus"]);
     cy.tutorialNext();
 
-    // 6. Do it once: another Artifact, its kind, what it holds and a line in About.
+    // 6. The sidebar's groups by kind, the open one's unfolded; the
+    // Timeline, opening on the Bible's years, with its Artifacts section last:
+    // Made drawn, Found never; folded to its count, hidden under Kinds.
     cy.tutorialStep(5);
+    cy.get("[data-testid=group-artifact]").should("contain", "Artifacts").click();
+    cy.get("[data-testid=group-artifact]").should("have.attr", "data-state", "open");
+    // The demo Vault's Artifacts all have a kind, so there is no Without a kind.
+    cy.get("[data-testid=artifact-kind-group]").then(($f) => {
+      expect([...$f].map((el) => el.dataset.kind)).to.deep.equal(["manuscript", "inscription", "seal"]);
+    });
+    cy.get("[data-testid=artifact-kind-group][data-kind=manuscript]")
+      .should("contain", "Manuscripts")
+      .and("have.attr", "aria-expanded", "true")
+      .parent()
+      .find("[data-testid=doc-item]")
+      .should("contain", "Nash Papyrus");
+    cy.tutorialCommand("nav.timeline");
+    cy.get(artifacts).should("exist");
+    cy.get("[data-testid=tl-section]").last().should("have.attr", "data-kind", "artifact");
+    cy.get("[data-testid=tl-section]").then(($s) => {
+      const kinds = [...$s].map((el) => el.getAttribute("data-kind"));
+      expect(kinds.at(-2)).to.equal("translation");
+    });
+    // It opens on the Bible's years: short of the last Date, the Vulgate's.
+    cy.get("[data-testid=tl-strip]").then(($strip) =>
+      cy.get("[data-testid=timeline] > svg").should(($p) => {
+        expect(Number($p.attr("data-to"))).to.be.lessThan(Number($strip.attr("data-to")));
+      }),
+    );
+    cy.docByTitle("Nash Papyrus").then((nash) => {
+      const row = `${artifacts} [data-testid=tl-subject][data-subject=${nash.id}]`;
+      cy.get(`${row} [data-testid=tl-mark][data-mark$=":made"]`).should("exist");
+      cy.get(`${row} [data-testid=tl-mark][data-mark$=":found"]`).should("not.exist");
+    });
+    cy.get(artifactsTitle).should("have.attr", "aria-expanded", "true").click();
+    cy.get(artifactsTitle).should("have.text", "Artifacts · 5").and("have.attr", "aria-expanded", "false");
+    cy.get(artifactsTitle).click();
+    cy.get(artifactsTitle).should("have.attr", "aria-expanded", "true");
+    cy.get("[data-testid=tl-kinds]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=artifact]").should("contain", "Artifacts").click();
+    cy.closePopover();
+    cy.get(artifacts).should("not.exist");
+    cy.get("[data-testid=tl-kinds]").click();
+    cy.get("[data-testid=tl-filter-kinds] [data-value=artifact]").click();
+    cy.closePopover();
+    cy.get(artifacts).should("exist");
+    cy.tutorialNext();
+
+    // 7. Do it once: another Artifact, its kind, what it holds and a line in About.
+    cy.tutorialStep(6);
     cy.tutorialCommand("create.artifact");
     cy.get("[data-testid=new-doc-title]").type("Silver Scrolls");
     cy.get("[data-testid=submit-doc]").click();

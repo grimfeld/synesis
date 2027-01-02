@@ -6,6 +6,13 @@
  * height tiles read behind it. Measured from opening the Map to `data-ready`
  * (#497): 7 to 8 s on an idle 4-core machine, 15 to 18 s on a busy one, and
  * 1 to 2 s with the same tiles and nothing drawn.
+ *
+ * A second Map's relief may also start that late. MapLibre has one worker for
+ * every Map on the page, which takes its work in order, so the second Map's
+ * shapes wait for the height tiles the first still wants (about 28 after a
+ * zoom). Measured from opening the second Map to its `data-relief`: 1.4 to
+ * 2.3 s on an idle 4-core machine, 3.4 to 5.3 s with 4 busy loops beside it,
+ * and 6.8 to 8.4 s with 12. It always came.
  */
 const SOFTWARE_DRAW_MS = 30000;
 
@@ -13,12 +20,12 @@ const SOFTWARE_DRAW_MS = 30000;
  * Wait until the Map at `selector` is drawn and still: its shapes are in and
  * its relief started (`data-relief`), every tile is drawn (`data-ready`), and
  * no move, zoom or fit is under way (`data-moving`). Pins and corners placed or
- * clicked while a fit is moving the map would land elsewhere. Only the drawing
- * gets longer than usual: a map whose shapes never arrive fails as fast as
- * ever. It reads the first match only, so with two Panes name the one meant.
+ * clicked while a fit is moving the map would land elsewhere. The relief and the
+ * drawing get longer than usual (`SOFTWARE_DRAW_MS`); coming to rest does not.
+ * It reads the first match only, so with two Panes name the one meant.
  */
 export function mapSettledAt(selector: string) {
-  cy.get(selector).should("have.attr", "data-relief", "true");
+  cy.get(selector, { timeout: SOFTWARE_DRAW_MS }).should("have.attr", "data-relief", "true");
   cy.get(selector, { timeout: SOFTWARE_DRAW_MS }).should(($m) => {
     expect($m.attr("data-ready"), "map drawn").to.equal("true");
   });
