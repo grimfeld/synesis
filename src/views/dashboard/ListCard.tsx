@@ -89,16 +89,9 @@ export function ListCardView({ card, grows }: CardViewProps) {
   // Note is written from here, the first one too (spec #635).
   const source = listHasQuickBox(choices) ? docsById.get(choices.source) : undefined;
   const capture = source && <SourceCapture source={source} testId="list-card-capture" className="mb-3" />;
-  if (state.kind === "nothing")
-    return (
-      <div className="min-w-0">
-        {capture}
-        <p data-testid="list-card-nothing" className="min-w-0 text-muted-foreground">
-          {t.dashboard.list_nothing}
-        </p>
-      </div>
-    );
-  return <Rows card={card} items={state.items} grows={grows} capture={capture} />;
+  // One place for the box whether anything matches or not: writing the first
+  // Note must not make it anew.
+  return <Rows card={card} items={state.kind === "items" ? state.items : []} grows={grows} capture={capture} />;
 }
 
 function Notice({ children }: { children: ReactNode }) {
@@ -148,14 +141,20 @@ function Rows({ card, items, grows, capture }: { card: DashboardCard; items: Lis
       className={cn("min-w-0", !grows && "-m-3 h-[calc(100%+1.5rem)] thin-scroll overflow-y-auto p-3")}
     >
       {capture}
-      <ul
-        aria-label={t.dashboard.list_items(card.title || listCardName(card, docsById) || t.dashboard.kinds.list)}
-        className="flex min-w-0 flex-col gap-3"
-      >
-        {items.map((i) => (
-          <Row key={i.doc.id} cardId={card.id} doc={i.doc} locator={i.locator} root={grows ? page : box} env={env} editors={editors.current} />
-        ))}
-      </ul>
+      {items.length === 0 ? (
+        <p data-testid="list-card-nothing" className="min-w-0 text-muted-foreground">
+          {t.dashboard.list_nothing}
+        </p>
+      ) : (
+        <ul
+          aria-label={t.dashboard.list_items(card.title || listCardName(card, docsById) || t.dashboard.kinds.list)}
+          className="flex min-w-0 flex-col gap-3"
+        >
+          {items.map((i) => (
+            <Row key={i.doc.id} cardId={card.id} doc={i.doc} locator={i.locator} root={grows ? page : box} env={env} editors={editors.current} />
+          ))}
+        </ul>
+      )}
       {hover && <HoverCard state={hover} onClose={() => setHover(null)} />}
     </div>
   );

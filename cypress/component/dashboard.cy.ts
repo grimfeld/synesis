@@ -713,6 +713,22 @@ describe("List card", () => {
     });
   });
 
+  it("keeps the quick box as it was once the first Note written from it fills an empty card", () => {
+    makePage("source", "An unread book", { kind: "book" }).then((src) => {
+      openWithCards("First note", (page) => ({ page, cards: [listCard("c1", 0, 0, { source: src.id, sourceTitle: src.title })] }));
+      cardEl("c1").find("[data-testid=list-card-nothing]").should("exist");
+      cardEl("c1").find("[data-testid=capture-as-note]").click();
+      cardEl("c1").find("[data-testid=capture-text] .cm-content").type("The first thing noticed.");
+      cardEl("c1").find("[data-testid=capture-locator]").type("7");
+      cardEl("c1").find("[data-testid=capture-submit]").click();
+      items("c1").should("have.length", 1).find(".cm-content").should("contain", "The first thing noticed.");
+      cardEl("c1").find("[data-testid=list-card-nothing]").should("not.exist");
+      cardEl("c1").find("[data-testid=capture-as-note]").should("have.attr", "aria-pressed", "true");
+      cardEl("c1").find("[data-testid=capture-locator]").should("have.value", "7");
+      cardEl("c1").find("[data-testid=capture-text] .cm-content").should("have.focus");
+    });
+  });
+
   it("has the quick box when nothing cites its Source yet, and none with a Tag, a Subject, kinds without Notes or Clippings, or its Source gone", () => {
     makePage("source", "An unread book", { kind: "book" }).then((src) =>
       makePage("concept", "Vigilance", {}).then((concept) => {
