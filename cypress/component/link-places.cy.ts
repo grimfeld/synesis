@@ -94,6 +94,9 @@ describe("Link my Places to the Bible places list", () => {
             read(jericho).should("contain", "bible_place: aaf03fa").and("contain", "lat: 31.86");
             cy.contains("[data-sonner-toast] button", "Undo").click();
             toast("Undone").should("be.visible");
+            // The toast's button goes, and the focus with it goes to the view, which can hold it (#721).
+            cy.focused().should("have.attr", "data-pane-focus");
+            cy.focused().should("have.attr", "tabindex", "-1");
             read(hebron).should("equal", hebronBefore);
             read(jericho).should("equal", jerichoBefore);
           });
