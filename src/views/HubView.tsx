@@ -212,11 +212,10 @@ export function HubView({ id }: { id: string }) {
   // they are not listed again among its backlinks (spec #686). Asked once,
   // here, for both.
   const isTranslation = doc?.summary.type === "translation";
-  const { data: descent } = useDescent(id, mtime ?? 0, isTranslation);
-  const backlinks = useMemo(
-    () => withoutDescent(backlinksData ?? [], isTranslation ? descent : null),
-    [backlinksData, isTranslation, descent],
-  );
+  const { data: answer } = useDescent(id, mtime ?? 0, isTranslation);
+  // Only a Translation has one: a page that stopped being one keeps no answer.
+  const descent = (isTranslation && answer) || undefined;
+  const backlinks = useMemo(() => withoutDescent(backlinksData ?? [], descent), [backlinksData, descent]);
   const unlinked = useMemo<UnlinkedMentionsData>(
     () => unlinkedData ?? { items: [], total: 0 },
     [unlinkedData],
@@ -525,7 +524,7 @@ export function HubView({ id }: { id: string }) {
               added={added}
               status={d.status}
               eventCharacters={eventCharacters}
-              descent={(isTranslation && descent) || undefined}
+              descent={descent}
             />
             {boards.length > 0 && (
               <Section
