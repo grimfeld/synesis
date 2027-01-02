@@ -313,6 +313,42 @@ describe("Dashboard cards", () => {
     });
   });
 
+  it("keeps a change made in one Pane when the same Dashboard changes in the other", () => {
+    cy.viewport(1000, 800);
+    openWithCards("Shared study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.runCommand("Open in other Pane");
+      const pane = (i: number) => cy.get("[data-testid=pane]").eq(i);
+      pane(0).find("[data-testid=dashboard-edit]").click();
+      pane(0).find('[data-card-id="a"] [data-testid=card-title-input]').type("The upper room{enter}");
+      pane(1).find('[data-card-id="a"] [data-testid=card-title]').should("contain", "The upper room");
+      pane(1).find("[data-testid=dashboard-edit]").click();
+      pane(1).find('[data-card-id="b"] [data-testid=card-remove]').click();
+      pane(0).find('[data-card-id="b"]').should("not.exist");
+      cardsSaved(d, "both changes saved", (f) => f.cards.length === 1 && f.cards[0].title === "The upper room");
+    });
+  });
+
+  it("keeps the newer cards when Undo comes after leaving the Dashboard and coming back", () => {
+    cy.bridge("create_document", { docType: "note", title: "Elsewhere", fields: {}, body: "Away.\n" });
+    openWithCards("Returned study", (page) => ({ page, cards: [card("a", 0, 0), card("b", 2, 0)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("b").find("[data-testid=card-remove]").click();
+      cardsSaved(d, "the removal saved", (f) => f.cards.length === 1);
+      // Hovered, the toast stays while the Dashboard is left and opened again.
+      cy.contains("[data-sonner-toast]", en.dashboard.card_removed).should("be.visible");
+      cy.get("[data-sonner-toast]").trigger("mouseover");
+      cy.openDoc("Elsewhere");
+      cy.get("[data-testid=doc-title]").should("have.value", "Elsewhere");
+      cy.openDoc("Returned study");
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("a").find("[data-testid=card-title-input]").type("Newer{enter}");
+      cardsSaved(d, "the newer title saved", (f) => f.cards[0]?.title === "Newer");
+      cy.get("[data-sonner-toast] [data-action]").click();
+      cardEl("b").should("exist");
+      cardsSaved(d, "the card put back among the newer cards", (f) => f.cards.length === 2 && f.cards.find((c) => c.id === "a")?.title === "Newer");
+    });
+  });
+
   it("moves the focus to Add card when the last card is removed, and changes no page", () => {
     openWithCards("Last card", (page) => ({ page, cards: [card("a", 0, 0)] })).then((d) => {
       cy.task<string>("file:read", vaultFile(d.path)).then((page) => {

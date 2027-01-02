@@ -2,14 +2,16 @@
 // file beside the page, changed in Edit, and saved back whole with
 // `api.saveDashboard`. Every change spreads what was read, so keys the app
 // doesn't know ride along, at the top and in each card. A file that cannot be
-// read leaves `dashboard` null, and nothing is ever written over it.
-import { useCallback, useEffect, useRef, useState } from "react";
+// read leaves `dashboard` null, and nothing is ever written over it. Every
+// view of one Dashboard shares one copy and one save chain
+// (`dashboardCardsStore.ts`).
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { api, type Dashboard, type DashboardCard } from "@/lib/api";
+import type { Dashboard, DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, NEW_CARD_SIZE, moveInOrder, newCardId, placeNew, readingOrder, restoreAt, settle } from "@/lib/dashboardGrid";
-import { deliverLatest } from "@/lib/latest";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
+import { cardsKey, dashboardCards } from "./dashboardCardsStore";
 
 export interface DashboardCards {
   /** The cards file as read and changed since; null until read, or when it cannot be. */
@@ -39,54 +41,29 @@ export function useDashboardCards(
   { onRead, onRestored }: { onRead?: () => void; onRestored?: (cardId: string) => void } = {},
 ): DashboardCards {
   const t = useT();
-  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const current = useRef<Dashboard | null>(null);
-  const saving = useRef<Promise<void>>(Promise.resolve());
+  const { lastChange, info } = useStore();
+  const key = cardsKey(info?.root ?? "", id);
   const callbacks = useRef({ onRead, onRestored });
   callbacks.current = { onRead, onRestored };
 
-  // Read again when the file changes outside this page: the watcher names
-  // the Dashboard, and a sync merge names the page itself (spec #614).
-  const { lastChange } = useStore();
-  useEffect(() => {
-    if (lastChange?.dashboards?.includes(id) || lastChange?.changed.some((c) => c.id === id))
-      setAttempt((n) => n + 1);
-  }, [lastChange, id]);
-  useEffect(() => {
-    return deliverLatest(
-      api.getDashboard(id),
-      (d) => {
-        callbacks.current.onRead?.();
-        current.current = d;
-        setDashboard(d);
-        setFailed(false);
-      },
-      // Reported in place, where the cards would be: not a console fault.
-      () => {
-        current.current = null;
-        setDashboard(null);
-        setFailed(true);
-      },
-    );
-  }, [id, attempt]);
+  const subscribe = useCallback((listener: () => void) => dashboardCards.subscribe(key, id, listener), [key, id]);
+  const { dashboard, failed } = useSyncExternalStore(subscribe, () => dashboardCards.get(key));
+  useEffect(() => dashboardCards.onRead(key, id, () => callbacks.current.onRead?.()), [key, id]);
 
-  /** Show `cards` now and save them after any save still under way. */
-  const save = useCallback(
-    (cards: DashboardCard[]) => {
-      const was = current.current;
-      if (!was) return;
-      const next = { ...was, cards };
-      current.current = next;
-      setDashboard(next);
-      saving.current = saving.current
-        .then(() => api.saveDashboard(id, next))
-        .catch(() => void toast.error(t.dashboard.cards_save_failed));
-    },
-    [id, t],
-  );
-  const cards = () => current.current?.cards ?? [];
+  // Read on opening, and again when the file changes outside the app: the
+  // watcher names the Dashboard, and a sync merge names the page itself
+  // (spec #614).
+  useEffect(() => dashboardCards.load(key, id), [key, id]);
+  const seen = useRef(lastChange);
+  useEffect(() => {
+    if (lastChange === seen.current) return;
+    seen.current = lastChange;
+    if (lastChange?.dashboards?.includes(id) || lastChange?.changed.some((c) => c.id === id)) dashboardCards.load(key, id);
+  }, [lastChange, key, id]);
+
+  /** Show `cards` in every view of this Dashboard now and save them after any save still under way. */
+  const save = (cards: DashboardCard[]) => dashboardCards.save(key, cards, () => void toast.error(t.dashboard.cards_save_failed));
+  const cards = () => dashboardCards.cards(key);
 
   const add = (kind: string) => {
     const all = cards();
@@ -148,5 +125,5 @@ export function useDashboardCards(
     return (order[at + 1] ?? order[at - 1])?.id ?? null;
   };
 
-  return { dashboard, failed, retry: () => setAttempt((n) => n + 1), add, update, place, move, remove };
+  return { dashboard, failed, retry: () => dashboardCards.load(key, id), add, update, place, move, remove };
 }
