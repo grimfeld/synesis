@@ -13,25 +13,27 @@ export function artifactKind(raw: string): ArtifactKind | null {
   return ARTIFACT_KINDS.find((k) => k === lower) ?? null;
 }
 
-/** One of the sidebar's folders of Artifacts: a kind, or null for none. */
-export interface KindFolder<D> {
+/** One of the sidebar's groups of Artifacts: a kind, or null for none. */
+export interface KindGroup<D> {
   kind: ArtifactKind | null;
   docs: D[];
 }
 
+/** The key of the group without a kind, in the sidebar's open set and its `data-kind`. */
+export const NO_KIND_KEY = "none";
+
+/** A group's key: its kind, or NO_KIND_KEY. */
+export function kindGroupKey(kind: ArtifactKind | null): string {
+  return kind ?? NO_KIND_KEY;
+}
+
 /**
- * The sidebar's folders of Artifacts (spec #669): one per kind in use, in the
+ * The sidebar's groups of Artifacts (spec #669): one per kind in use, in the
  * order of ARTIFACT_KINDS, then those without a kind, which holds another word
  * too. Each keeps the order the Artifacts came in.
  */
-export function kindFolders<D extends { artifact_kind: string | null }>(docs: D[]): KindFolder<D>[] {
-  const by = new Map<ArtifactKind | null, D[]>();
-  for (const d of docs) {
-    const k = artifactKind(d.artifact_kind ?? "");
-    by.set(k, [...(by.get(k) ?? []), d]);
-  }
-  return [...ARTIFACT_KINDS, null].flatMap((kind) => {
-    const list = by.get(kind);
-    return list ? [{ kind, docs: list }] : [];
-  });
+export function kindGroups<D extends { artifact_kind: string | null }>(docs: D[]): KindGroup<D>[] {
+  return [...ARTIFACT_KINDS, null]
+    .map((kind) => ({ kind, docs: docs.filter((d) => artifactKind(d.artifact_kind ?? "") === kind) }))
+    .filter((g) => g.docs.length > 0);
 }

@@ -359,7 +359,7 @@ describe("Locale layout", () => {
           cy.openApp();
           cy.get("[data-sidebar=trigger]").first().click();
           cy.get("[data-testid=group-artifact]").should("contain", lang === "fr" ? "Artefacts" : "Artifacts").click();
-          cy.get("[data-testid=artifact-kind-folder][data-kind=inscription]").click();
+          cy.get("[data-testid=artifact-kind-group][data-kind=inscription]").click();
           cy.contains("[data-testid=doc-item]", "Caiaphas").should("be.visible");
           expectNoOverflow();
           cy.get("[data-testid=nav-graph]").click();

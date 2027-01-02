@@ -818,14 +818,14 @@ export const fr: Dict = {
       coin: "Pièce de monnaie",
       object: "Objet",
     },
-    kind_folders: {
+    kind_groups: {
       manuscript: "Manuscrits",
       inscription: "Inscriptions",
       seal: "Sceaux",
       coin: "Pièces de monnaie",
       object: "Objets",
     },
-    kind_folder_none: "Sans genre",
+    kind_group_none: "Sans genre",
     add: "Ajouter",
     add_fact: (fact: string) => `Ajouter : ${fact}`,
     edit_fact: (fact: string) => `Modifier : ${fact}`,

@@ -1,7 +1,7 @@
 // Walks the Artifacts Tutorial (docs/tutorials/artifacts.en.md) step by step,
 // doing what each step says, so a change to an Artifact's page that outdates
 // the Tutorial fails here (PLAN §25.13, §61), as does a change to its sidebar
-// folders or its Timeline section (#669). Making an Artifact is making a
+// groups or its Timeline section (#669). Making an Artifact is making a
 // page, not a new main user task, so the walk is a component spec.
 import { vaultFile } from "../../support/vault";
 
@@ -120,17 +120,17 @@ describe("Tutorial: Artifacts", () => {
     cy.wrap(opened).should("deep.equal", ["https://example.org/nash-papyrus"]);
     cy.tutorialNext();
 
-    // 6. The sidebar's folders by kind, the open one's unfolded; the
+    // 6. The sidebar's groups by kind, the open one's unfolded; the
     // Timeline, opening on the Bible's years, with its Artifacts section last:
     // Made drawn, Found never; folded to its count, hidden under Kinds.
     cy.tutorialStep(5);
     cy.get("[data-testid=group-artifact]").should("contain", "Artifacts").click();
     cy.get("[data-testid=group-artifact]").should("have.attr", "data-state", "open");
     // The demo Vault's Artifacts all have a kind, so there is no Without a kind.
-    cy.get("[data-testid=artifact-kind-folder]").then(($f) => {
+    cy.get("[data-testid=artifact-kind-group]").then(($f) => {
       expect([...$f].map((el) => el.dataset.kind)).to.deep.equal(["manuscript", "inscription", "seal"]);
     });
-    cy.get("[data-testid=artifact-kind-folder][data-kind=manuscript]")
+    cy.get("[data-testid=artifact-kind-group][data-kind=manuscript]")
       .should("contain", "Manuscripts")
       .and("have.attr", "aria-expanded", "true")
       .parent()
