@@ -2257,13 +2257,16 @@ impl Index {
         let mut st = self.conn.prepare(&format!(
             "SELECT {SUMMARY_COLS}, l.target FROM links l JOIN documents d ON d.id = l.from_id \
              WHERE d.type = 'translation' AND l.property = ?1 AND d.id <> ?2 \
-             ORDER BY lower(d.title), d.id, l.start"
+             ORDER BY d.id, l.start"
         ))?;
-        let naming: Vec<(DocSummary, String)> = st
+        let mut naming: Vec<(DocSummary, String)> = st
             .query_map(params![crate::descent::MADE_FROM, id], |r| {
                 Ok((row_summary(r)?, r.get("target")?))
             })?
             .collect::<rusqlite::Result<_>>()?;
+        // SQLite's lower() knows only ASCII: the title's case is folded here.
+        // A stable sort keeps each page's links in the order written.
+        naming.sort_by_cached_key(|(d, _)| (d.title.to_lowercase(), d.id.clone()));
         let memo = Memo::default();
         crate::descent::read(&page, own, naming, |target| {
             self.resolve_memo(target, &memo)

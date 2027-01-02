@@ -90,6 +90,20 @@ fn made_from_is_read_as_written_and_its_reverse_from_the_other_side() {
 }
 
 #[test]
+fn made_from_it_sorts_by_title_whatever_its_case_in_any_script() {
+    // An accented capital sorts as its small letter, not after every one.
+    let (_tmp, v) = vault(&[
+        ("Septuagint", &[]),
+        ("Éthiopienne", &["Septuagint"]),
+        ("écossaise", &["Septuagint"]),
+    ]);
+    assert_eq!(
+        made_from_it(&descent(&v, "Septuagint")),
+        ["écossaise", "Éthiopienne"]
+    );
+}
+
+#[test]
 fn a_link_to_itself_is_left_out_with_its_reason_and_the_file_kept() {
     let (tmp, v) = vault(&[("Septuagint", &[]), ("Vulgate", &["Vulgate", "Septuagint"])]);
     let vg = descent(&v, "Vulgate");
