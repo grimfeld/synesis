@@ -99,6 +99,8 @@ export interface DocSummary {
   start: string | null;
   /** An Event's `end` Date as written; null when absent or on every other type. */
   end: string | null;
+  /** An Artifact's `kind` text as written (spec #669); null when blank or on every other type. */
+  artifact_kind: string | null;
 }
 
 /** One `file` node's identity: which document, and which part of it. */

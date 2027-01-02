@@ -20,6 +20,7 @@ const doc = (title: string, type: DocType = "character"): DocSummary => ({
   first_verse: null,
   start: null,
   end: null,
+  artifact_kind: null,
 });
 
 const dated = (d: DocSummary, name: string, text: string, year: number): DatedProperty => ({

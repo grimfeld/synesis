@@ -1,5 +1,8 @@
 // The Pane and Window Commands (spec #35, #51): which ones the palette offers,
 // and what each does. Vitest: `npm run test:unit`.
+import { createElement, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/windows", async (orig) => ({
@@ -45,6 +48,52 @@ describe("the Pane Commands", () => {
     p.run("pane.open_other");
     expect(p.store.openInOther).toHaveBeenCalledWith(doc);
     expect(palette(one, { fit: false }).ids).toEqual([]);
+  });
+
+  // The palette runs it from a timeout, where React renders the new Pane in a
+  // task of its own: on a busy machine the next frame, where the focus moves,
+  // can come first (CI, PR #712). The Pane must be there by then.
+  it("open the other Pane before the next frame, so the focus lands in it", async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    let open = () => {};
+    function Panes() {
+      const [count, setCount] = useState(1);
+      open = () => setCount(2);
+      return createElement(
+        "div",
+        null,
+        [0, 1].slice(0, count).map((i) =>
+          createElement("div", {
+            key: i,
+            "data-testid": "pane",
+            "data-pane": i,
+            "data-last-used": String(i === count - 1),
+          }),
+        ),
+      );
+    }
+    flushSync(() => root.render(createElement(Panes)));
+    // The frame before React's task.
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 0;
+    });
+    try {
+      const store = { twoPanesFit: true, view: doc, panes: one, openInOther: () => open(), dispatchPanes: vi.fn() };
+      const list = paneCommands(store, en, false);
+      await new Promise<void>((r) =>
+        setTimeout(() => {
+          list.find((c) => c.id === "pane.open_other")!.run();
+          r();
+        }, 0),
+      );
+      expect(document.activeElement?.closest("[data-testid=pane]")?.getAttribute("data-pane")).toBe("1");
+    } finally {
+      raf.mockRestore();
+      root.unmount();
+      host.remove();
+    }
   });
 
   it("offer Close Pane and Swap Panes only with two open", () => {
