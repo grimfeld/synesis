@@ -22,6 +22,7 @@ import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { PanelTitle } from "@/components/Field";
 import {
+  BarParts,
   certaintyAttrs,
   pointLook,
   rangeFill,
@@ -184,9 +185,10 @@ function MiniMark({
   const cy = mid - (p.overSpan ? 6 : 0);
   const look = pointLook(m.fromCertainty);
   const fadeId = useFadeIds();
-  // A range is hatched over its years (ADR 0036), as on the Timeline.
+  // A range is hatched over its years (ADR 0036), as on the Timeline, and so
+  // is a Span's range end (`BarParts`).
   const bar =
-    p.x2 == null
+    p.x2 == null || p.parts
       ? null
       : p.range
         ? rangeFill(fadeId, color)
@@ -209,7 +211,18 @@ function MiniMark({
           : markTitle(m)}
       </title>
       {bar?.def}
-      {p.x2 != null ? (
+      {p.parts ? (
+        <BarParts
+          parts={p.parts}
+          id={fadeId}
+          color={color}
+          y={mid - 5}
+          h={10}
+          rx={3}
+          from={m.fromCertainty}
+          to={m.toCertainty}
+        />
+      ) : p.x2 != null ? (
         <rect
           x={p.x}
           y={mid - 5}
@@ -258,7 +271,7 @@ function MiniMark({
           y={mid + 3.5}
           // Over a faded start, light text on a light bar would vanish.
           className={`pointer-events-none text-[10px] font-medium ${
-            m.fromCertainty === "exact" ? "fill-background" : "fill-foreground"
+            m.fromCertainty === "exact" && !p.parts?.[0].hatched ? "fill-background" : "fill-foreground"
           }`}
         >
           {p.label}

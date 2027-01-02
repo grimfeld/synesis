@@ -2,8 +2,10 @@
 // over its years in the rows, never thinner than its hatching needs, in both
 // themes; a single Date, approximate or not, looks as it always did. An
 // Event dated by a range shows it as typed on its card and, until #659, lists
-// nobody as alive then.
-import { eventCard, eventsLane, laneOf, ownMark } from "../support/timeline";
+// nobody as alive then. A Span whose start or end is a range (spec #658) shows
+// its sure years solid and its unsure years hatched, the whole bar hatched
+// when no year is sure.
+import { eventCard, eventsLane, laneOf, ownMark, pickByName, pickLane } from "../support/timeline";
 
 /** A colour as the page paints it, in 0–255 sRGB, whatever CSS wrote it in. */
 function rgbOf(color: string): [number, number, number] {
@@ -112,6 +114,102 @@ for (const theme of ["light", "dark"] as const) {
       cy.get("[data-testid=tl-strip-range]").should("have.length.at.least", 1).first().should(($r) => {
         expect($r.attr("fill")).to.match(/^url\(#/);
         expect($r[0].getBoundingClientRect().width).to.be.at.least(5.5);
+      });
+    });
+  });
+}
+
+/** A Span's bar parts (`BarParts`), left to right: each hatched or not, and its box. */
+const partsOf = ($mark: JQuery<HTMLElement>) =>
+  $mark
+    .find("[data-testid=bar-part]")
+    .toArray()
+    .map((r) => ({ hatched: r.getAttribute("data-hatched") === "true", box: r.getBoundingClientRect() }))
+    .sort((a, b) => a.box.left - b.box.left);
+
+for (const theme of ["light", "dark"] as const) {
+  describe(`A Span whose start or end is a range on the Timeline (${theme})`, () => {
+    beforeEach(() => {
+      cy.bridge("set_device_appearance", { mode: theme, textScale: 1 });
+      cy.bridge("set_timeline_folded_sections", { kinds: ["character", "place", "journey"] });
+      // Its start unsure, its end sure: hatched, then solid.
+      cy.bridge("create_document", {
+        docType: "concept",
+        title: "Cy Reign",
+        fields: { start: "1640–1610 BCE", end: "1160 BCE" },
+      });
+      // The ranges overlap: no year is sure.
+      cy.bridge("create_document", {
+        docType: "concept",
+        title: "Cy Dynasty",
+        fields: { start: "3900–3800 BCE", end: "3850–3700 BCE" },
+      });
+      // No range: as ever, the approximate end faded.
+      cy.bridge("create_document", {
+        docType: "concept",
+        title: "Cy Era",
+        fields: { start: "2500 BCE", end: "c. 2100 BCE" },
+      });
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+    });
+    afterEach(() => {
+      cy.bridge("set_timeline_folded_sections", { kinds: [] });
+      cy.bridge("set_device_appearance", { mode: "system", textScale: 1 });
+    });
+
+    it("draws the start's range hatched and the sure years solid after it", () => {
+      cy.get("html").should(theme === "dark" ? "have.class" : "not.have.class", "dark");
+      cy.docByTitle("Cy Reign").then(({ id }) => {
+        cy.get(ownMark(id)).should(($m) => {
+          const parts = partsOf($m);
+          expect(parts.map((p) => p.hatched)).to.deep.equal([true, false]);
+          const [unsure, sure] = parts;
+          expect(unsure.box.width, "the hatching's minimum width").to.be.at.least(9.5);
+          expect(sure.box.left).to.be.closeTo(unsure.box.right, 0.5);
+          expect(sure.box.width, "the sure years, longer than the range").to.be.greaterThan(unsure.box.width);
+          const hatch = $m.find(`[data-testid=bar-part][data-hatched=true]`)[0];
+          const id2 = /url\(["']?#([^"')]+)/.exec(hatch.getAttribute("fill") ?? "")?.[1];
+          const stripe = $m.find(`pattern[id="${id2}"] line`)[0];
+          expect(stripe, "a hatching pattern fills the range").to.exist;
+          const bg = getComputedStyle(document.body).backgroundColor;
+          expect(contrast(getComputedStyle(stripe).stroke, bg), "stripes against the background").to.be.at.least(3);
+          expect($m.find("title").text()).to.contain("1640–1610 BCE – 1160 BCE");
+        });
+      });
+    });
+
+    it("hatches the whole bar when no year is sure", () => {
+      cy.docByTitle("Cy Dynasty").then(({ id }) => {
+        cy.get(ownMark(id)).should(($m) => {
+          const parts = partsOf($m);
+          expect(parts.map((p) => p.hatched)).to.deep.equal([true]);
+          expect(parts[0].box.width).to.be.at.least(9.5);
+        });
+      });
+    });
+
+    it("draws a Span with no range end as before, faded at its approximate end", () => {
+      cy.docByTitle("Cy Era").then(({ id }) => {
+        cy.get(ownMark(id)).should("have.attr", "data-to-certainty", "approximate");
+        cy.get(ownMark(id)).find("[data-testid=bar-part]").should("not.exist");
+        cy.get(ownMark(id)).find("linearGradient").should("exist");
+        cy.get(`${laneOf(id)} pattern`).should("not.exist");
+      });
+    });
+
+    it("draws it the same way on its Lane and on the small timeline of its page", () => {
+      cy.docByTitle("Cy Reign").then(({ id }) => {
+        pickByName(id);
+        cy.get(`${pickLane} [data-testid=tl-pick-mark][data-doc=${id}]`).should(($m) => {
+          expect(partsOf($m).map((p) => p.hatched)).to.deep.equal([true, false]);
+        });
+      });
+      cy.openDoc("Cy Reign", { exact: true });
+      cy.get("[data-testid=hub-minitimeline] [data-testid=mini-mark]").should(($m) => {
+        const parts = partsOf($m);
+        expect(parts.map((p) => p.hatched)).to.deep.equal([true, false]);
+        expect(parts[0].box.width).to.be.at.least(9.5);
       });
     });
   });
