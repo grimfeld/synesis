@@ -844,6 +844,14 @@ export const en = {
   child_count: (n: number) => (n === 1 ? "1 part" : `${n} parts`),
   scroll_left: "Scroll left",
   scroll_right: "Scroll right",
+  /** A Translation's page (spec #685). */
+  translation: {
+    /** The type line of a Translation marked as an original-language text. */
+    original_text: "Original-language text",
+    language: "Language",
+    language_placeholder: "Latin, Hebrew and Aramaic…",
+    original_text_hint: "A text in the languages the Bible was written in, such as the Masoretic Text.",
+  },
   kinds: {
     article: "Article",
     video: "Video",
