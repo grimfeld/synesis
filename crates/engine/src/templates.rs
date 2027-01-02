@@ -73,6 +73,16 @@ pub fn default_fields(doc_type: DocType) -> Vec<(&'static str, Value)> {
             f.push(("characters", Value::Array(vec![])));
             f.push(("aliases", Value::Array(vec![])));
         }
+        // A text of the Bible in one language (CONTEXT.md, ADR 0037): its
+        // Dates, its language in the user's own words, and whether it is an
+        // original-language text. Empty and unmarked until the user says.
+        DocType::Translation => {
+            f.push(("start", Value::String(String::new())));
+            f.push(("end", Value::String(String::new())));
+            f.push(("language", Value::String(String::new())));
+            f.push(("original_text", Value::Bool(false)));
+            f.push(("aliases", Value::Array(vec![])));
+        }
         _ => {}
     }
     f
@@ -248,6 +258,7 @@ mod tests {
             DocType::Concept,
             DocType::Event,
             DocType::Journey,
+            DocType::Translation,
         ] {
             let t = new_document("ID1", ty, &Map::new(), "");
             assert!(t.contains("\naliases: []\n"), "{ty:?}: {t}");
