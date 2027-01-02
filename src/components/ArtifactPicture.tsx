@@ -53,8 +53,8 @@ function useFocusWhen(want: PictureFocus, focus: PictureFocus, setFocus: Props["
 /**
  * The picture, large and full width at the top of the page, with Change,
  * Save a copy (a web picture) and Remove under it; nothing at all without
- * one. A stored picture the Vault does not hold, or a web picture that does
- * not load (gone, blocked, offline), says which in its place.
+ * one. A stored picture the Vault does not hold, or a web picture the engine
+ * cannot fetch (gone, refused, offline), says which in its place.
  *
  * A click, a tap, Enter or Space on the picture shows it full screen
  * (ticket #676); closing that returns the focus to the picture.
@@ -68,14 +68,18 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
   const t = useT();
   const cover = coverOf(doc, fm);
   const resolved = coverKind(cover);
-  const stored = resolved.kind === "attachment" ? resolved.path : null;
-  // Quiet: a picture the Vault does not hold is said in place, not as a fault.
+  // Both read through the engine, as data URLs: the app's policy loads no
+  // picture from the web itself (`img-src 'self' data:`). Quiet: a picture
+  // the Vault does not hold, or one offline, is said in place, not as a fault.
   const read = useQuery<string>({
-    key: [stored ?? ""],
+    key: [cover],
     deps: { none: true },
-    enabled: stored !== null,
+    enabled: resolved.kind !== "generated",
     quiet: true,
-    fetch: () => api.readAttachment(stored!),
+    fetch: () =>
+      resolved.kind === "remote"
+        ? api.loadWebPicture(resolved.url)
+        : api.readAttachment(resolved.kind === "attachment" ? resolved.path : ""),
   });
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [cover]);
@@ -86,8 +90,8 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
   const [full, setFull] = useState(false);
   if (!cover) return null;
 
-  const src = resolved.kind === "remote" ? resolved.url : stored !== null ? read.data : null;
-  const missing = failed || (stored !== null && read.status === "error");
+  const src = read.data;
+  const missing = failed || read.status === "error";
   const saveCopy = async () => {
     if (resolved.kind !== "remote") return;
     setBusy(true);
@@ -143,8 +147,8 @@ export function ArtifactPicture({ doc, fm, onFmChange, focus, setFocus }: Props)
             />
           </>
         ) : (
-          // Reading the stored picture: its place is kept, so the page does
-          // not jump when it arrives.
+          // Reading the picture: its place is kept, so the page does not
+          // jump when it arrives.
           <div className="aspect-[3/2] max-h-[70vh] w-full" />
         )}
       </div>

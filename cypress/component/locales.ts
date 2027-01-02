@@ -197,8 +197,8 @@ describe("Locale layout", () => {
           const url = "https://pictures.example/qumran/cave-one/the-great-isaiah-scroll-column-forty-seven.svg";
           const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#8a6d3b"/></svg>';
           let reachable = true;
-          cy.intercept("GET", /^https:\/\/pictures\.example\/qumran\//, (req) =>
-            reachable ? req.reply({ body: svg, headers: { "content-type": "image/svg+xml" } }) : req.destroy(),
+          cy.answer("load_web_picture", () =>
+            reachable ? `data:image/svg+xml,${encodeURIComponent(svg)}` : Promise.reject("offline"),
           );
           const title = "The Great Isaiah Scroll from the first cave at Qumran";
           cy.bridge("create_document", { docType: "artifact", title, fields: { cover: url } });

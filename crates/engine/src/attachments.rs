@@ -43,6 +43,48 @@ pub fn media_type(path: &str) -> Option<&'static str> {
     TYPES.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
 }
 
+/// A picture's bytes as a `data:` URL, the way the webview is handed every
+/// picture (ADR 0012): it never reads a file, and its policy lets it load no
+/// picture from the web.
+pub fn data_url(media: &str, bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!("data:{media};base64,{b64}")
+}
+
+/// The extension a picture fetched from the web is kept or shown as: by the
+/// `Content-Type` the server sent, else by the address the redirects ended
+/// at. `None` for anything outside `TYPES`, an SVG or a page say.
+pub fn web_picture_type(content_type: Option<&str>, landed: &str) -> Option<&'static str> {
+    let by_type = content_type.and_then(|t| match t.split(';').next()?.trim() {
+        "image/jpeg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/gif" => Some("gif"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    });
+    by_type.or_else(|| {
+        let path = landed.split(['?', '#']).next()?.to_ascii_lowercase();
+        TYPES
+            .iter()
+            .map(|(e, _)| *e)
+            .find(|e| path.ends_with(&format!(".{e}")))
+    })
+}
+
+/// A web picture, fetched by the shell, as a `data:` URL to show: how an
+/// Artifact's picture from a web address reaches the page (spec #668).
+pub fn web_picture_data_url(
+    content_type: Option<&str>,
+    landed: &str,
+    bytes: &[u8],
+) -> Result<String> {
+    let media = web_picture_type(content_type, landed)
+        .and_then(|ext| media_type(&format!("picture.{ext}")))
+        .ok_or_else(|| Error::Invalid(format!("not a picture: {landed}")))?;
+    Ok(data_url(media, bytes))
+}
+
 /// Whether this file is one we are prepared to store and serve.
 pub fn is_supported(path: &str) -> bool {
     media_type(path).is_some()
@@ -562,6 +604,47 @@ mod tests {
         let anim = gif(2000, 100);
         let rel = store_cover(root, DocType::Artifact, "Tel Dan Stele", "gif", &anim).unwrap();
         assert_eq!(std::fs::read(root.join(rel)).unwrap(), anim);
+    }
+
+    #[test]
+    fn a_web_picture_is_named_by_its_type_or_else_its_address() {
+        let png = png(4, 4);
+        assert_eq!(
+            web_picture_type(Some("image/png; charset=binary"), "https://x.example/a"),
+            Some("png")
+        );
+        // A server that says nothing useful: the address where it landed.
+        assert_eq!(
+            web_picture_type(
+                Some("application/octet-stream"),
+                "https://x.example/a.JPEG?w=2"
+            ),
+            Some("jpeg")
+        );
+        assert_eq!(
+            web_picture_type(None, "https://x.example/a.webp#top"),
+            Some("webp")
+        );
+        // Neither a picture type nor a picture address: not shown, not stored.
+        assert_eq!(
+            web_picture_type(Some("image/svg+xml"), "https://x.example/a.svg"),
+            None
+        );
+        assert_eq!(
+            web_picture_type(Some("text/html"), "https://x.example/page"),
+            None
+        );
+        assert_eq!(
+            web_picture_data_url(Some("image/png"), "https://x.example/a", &png).unwrap(),
+            data_url("image/png", &png)
+        );
+        assert!(
+            web_picture_data_url(Some("text/html"), "https://x.example/", b"<html>")
+                .unwrap_err()
+                .to_string()
+                .contains("not a picture")
+        );
+        assert!(data_url("image/png", &png).starts_with("data:image/png;base64,"));
     }
 
     #[test]

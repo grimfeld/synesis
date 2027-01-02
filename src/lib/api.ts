@@ -1798,6 +1798,12 @@ export const api = {
   /** Download a remote Cover, or an Artifact's picture, into `Attachments/`, at the user's request. */
   saveRemoteCover: (title: string, url: string, docType: "source" | "artifact" = "source") =>
     invoke<string>("save_remote_cover", { title, url, docType }),
+  /**
+   * A web picture, fetched by the engine with its checks (public addresses
+   * only, a size limit), as a data URL: the app's policy loads no picture
+   * from the web itself. An Artifact's picture (spec #668).
+   */
+  loadWebPicture: (url: string) => invoke<string>("load_web_picture", { url }),
   /** Read a stored picture back as a data URL. */
   readAttachment: (path: string) => invoke<string>("read_attachment", { path }),
   /**

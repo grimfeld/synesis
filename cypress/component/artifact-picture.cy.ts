@@ -3,7 +3,8 @@
 // web picture saved into the Vault on request. Without one the page starts at
 // its title; a missing or unreachable picture says so in its place. The web
 // test build cannot open a file dialog, save a picture or fetch one, so those
-// commands are answered here. Phone widths are checked in locales.ts.
+// commands are answered here, and so is `load_web_picture`, through which a
+// web picture is shown. Phone widths are checked in locales.ts.
 import { vaultFile } from "../support/vault";
 
 const pic = (part = "") => `[data-testid=hub-artifact-picture${part ? `-${part}` : ""}]`;
@@ -88,7 +89,10 @@ describe("An Artifact's picture", () => {
   });
 
   it("takes a web address and saves a copy into the Vault", () => {
-    cy.intercept("GET", WEB, { body: decodeURIComponent(SCROLL.split(",")[1]), headers: { "content-type": "image/svg+xml" } });
+    cy.answer("load_web_picture", (args) => {
+      expect(args.url).to.eq(WEB);
+      return SCROLL;
+    });
     cy.answer("save_remote_cover", (args) => {
       expect(args).to.include({ title: "Tel Dan Stele", url: WEB, docType: "artifact" });
       return "Attachments/tel dan stele.png";
@@ -98,8 +102,15 @@ describe("An Artifact's picture", () => {
     cy.get(pic("add")).click();
     cy.get(pic("url")).should("have.focus").type(`${WEB}{enter}`);
     writtenMatches("Tel Dan Stele", new RegExp(`^cover: ["']?${WEB.replace(/[.]/g, "\\.")}["']?$`, "m"));
-    cy.get(pic("image")).should("be.visible").and("have.attr", "src", WEB);
+    // Fetched by the engine, shown as a data URL: the app's policy loads no
+    // picture from the web itself.
+    cy.get(pic("image")).should("be.visible").and("have.attr", "src", SCROLL);
     cy.get(pic("change")).should("have.focus");
+    // Full screen shows what the engine fetched, not the address.
+    cy.get(pic("open")).click();
+    cy.get(pic("fullscreen-image")).should("be.visible").and("have.attr", "src", SCROLL);
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get(pic("fullscreen")).should("not.exist");
     cy.get(pic("save-copy")).should("contain", "Save a copy").click();
     writtenMatches("Tel Dan Stele", /^cover: ["']?Attachments\/tel dan stele\.png["']?$/m);
     cy.get(pic("save-copy")).should("not.exist");
@@ -140,7 +151,7 @@ describe("An Artifact's picture", () => {
   });
 
   it("says a web picture could not be loaded, offline or gone, and leaves the page usable", () => {
-    cy.intercept("GET", WEB, { forceNetworkError: true });
+    cy.answer("load_web_picture", () => Promise.reject("error sending request: offline"));
     open("Tel Dan Stele", { cover: WEB });
     cy.get(pic("missing")).should("be.visible").and("contain", WEB).and("contain", "offline");
     cy.get(pic("image")).should("not.exist");

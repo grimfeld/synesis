@@ -9,7 +9,10 @@ const fact = (name: string, part = "") => `[data-testid=hub-artifact-${name}${pa
 const kind = "[data-testid=hub-artifact-kind]";
 const FACTS = ["made", "made_at", "found", "found_at", "kept_at", "holds", "url"] as const;
 const PICTURE = "https://pictures.example/nash-papyrus.svg";
-const PICTURE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="#c9b48a"/></svg>';
+/** What the engine answers for it: the picture as a data URL. */
+const PICTURE_DATA = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="#c9b48a"/></svg>',
+)}`;
 const artifacts = "[data-testid=tl-section][data-kind=artifact]";
 const artifactsTitle = `${artifacts} [data-testid=tl-section-title]`;
 
@@ -125,12 +128,15 @@ describe("Tutorial: Artifacts", () => {
     // 6. Its picture, from a web address: large across the top, full screen
     // on a click, Escape back to the page; Save a copy keeps it in the Vault.
     cy.tutorialStep(5);
-    cy.intercept("GET", PICTURE, { body: PICTURE_SVG, headers: { "content-type": "image/svg+xml" } });
+    cy.answer("load_web_picture", (args) => {
+      expect(args.url).to.eq(PICTURE);
+      return PICTURE_DATA;
+    });
     cy.get("[data-testid=hub-artifact-picture]").should("not.exist");
     cy.get("[data-testid=hub-artifact-picture-add]").click();
     cy.get("[data-testid=hub-artifact-picture-device]").should("be.visible");
     cy.get("[data-testid=hub-artifact-picture-url]").type(`${PICTURE}{enter}`);
-    cy.get("[data-testid=hub-artifact-picture-image]").should("be.visible").and("have.attr", "src", PICTURE);
+    cy.get("[data-testid=hub-artifact-picture-image]").should("be.visible").and("have.attr", "src", PICTURE_DATA);
     writtenMatches("Nash Papyrus", /^cover: ["']?https:\/\/pictures\.example\/nash-papyrus\.svg["']?$/m);
     cy.get("[data-testid=hub-artifact-picture-save-copy]").should("be.visible");
     cy.get("[data-testid=hub-artifact-picture-open]").click();

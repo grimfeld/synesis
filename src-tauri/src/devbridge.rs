@@ -448,6 +448,9 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
             arg(&a, "url")?,
             arg(&a, "docType")?,
         ))?),
+        "load_web_picture" => ok(tauri::async_runtime::block_on(load_web_picture(arg(
+            &a, "url",
+        )?))?),
         "find_source_by_url" => ok(find_source_by_url(state, arg(&a, "url")?)?),
         "detect_passages" => ok(detect_passages(state, arg(&a, "text")?)?),
         "read_date" => ok(read_date(arg(&a, "text")?, arg(&a, "language")?)),
