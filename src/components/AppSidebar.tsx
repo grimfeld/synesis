@@ -174,7 +174,7 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       data-testid={`nav-${kind}`}
                       isActive={s.view.kind === kind}
-                      onClick={s.openViewOnClick({ kind })}
+                      {...s.openViewClicks({ kind })}
                     >
                       <Icon />
                       <span>{t.views[kind]}</span>
@@ -212,7 +212,7 @@ export function AppSidebar() {
             <SidebarMenuButton
               data-testid="nav-settings"
               isActive={s.view.kind === "settings"}
-              onClick={s.openViewOnClick({ kind: "settings" })}
+              {...s.openViewClicks({ kind: "settings" })}
             >
               <SettingsIcon />
               <span>{t.views.settings}</span>
@@ -308,7 +308,7 @@ function DocumentsTab() {
                     size="sm"
                     className="pl-8"
                     isActive={active === d.id}
-                    onClick={s.openDocOnClick(d.id)}
+                    {...s.openDocClicks(d.id)}
                     title={d.path}
                   >
                     <TypeDot type={d.type} className="ml-0.5" />
@@ -455,7 +455,7 @@ function SourceRow({
           size="sm"
           className="min-w-0 flex-1"
           isActive={activeId === node.entry.id}
-          onClick={s.openDocOnClick(node.entry.id)}
+          {...s.openDocClicks(node.entry.id)}
           title={node.entry.title}
         >
           <TypeDot type="source" className="ml-0.5" />
@@ -524,7 +524,7 @@ function TagsTab() {
                           data-testid="tag-doc"
                           size="sm"
                           isActive={active === d.id}
-                          onClick={s.openDocOnClick(d.id)}
+                          {...s.openDocClicks(d.id)}
                           title={d.path}
                         >
                           <TypeDot type={d.type} />
@@ -727,7 +727,7 @@ function ScriptureGroup({
                                   }
                                   size="xs"
                                   className="h-5 min-w-6 px-1 tabular-nums"
-                                  onClick={s.openDocOnClick(v.id)}
+                                  {...s.openDocClicks(v.id)}
                                 >
                                   {v.verse}
                                 </Button>
@@ -852,7 +852,7 @@ function AmbiguousTitles() {
                 data-testid="ambiguous-item"
                 size="sm"
                 className="pl-10"
-                onClick={s.openDocOnClick(dd.id)}
+                {...s.openDocClicks(dd.id)}
                 title={dd.path}
               >
                 <span className="truncate text-muted-foreground">
@@ -892,7 +892,7 @@ function AmbiguousTitles() {
                     key={d.id}
                     type="button"
                     data-testid="place-duplicate-page"
-                    onClick={s.openDocOnClick(d.id)}
+                    {...s.openDocClicks(d.id)}
                     title={d.path}
                     className="block w-full min-w-0 rounded-sm px-2 py-0.5 text-left text-sm hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
                   >

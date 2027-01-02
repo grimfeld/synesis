@@ -35,5 +35,6 @@
   "timeline-filters.cy.ts": 85,
   "timeline-rows.cy.ts": 42,
   "vault-switch.cy.ts": 8,
+  "wheel-click.cy.ts": 9,
   "wheel.cy.ts": 7
 }

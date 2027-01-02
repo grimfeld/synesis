@@ -93,7 +93,7 @@ export function SourcesRow({
                 data-testid="source-chip-open"
                 className={cn("flex min-w-0 items-center gap-1.5 rounded-sm hover:underline underline-offset-2", CHIP_FOCUS)}
                 title={src.title}
-                onClick={s.openDocOnClick(src.id)}
+                {...s.openDocClicks(src.id)}
               >
                 <TypeDot type="source" />
                 <span className="min-w-0 truncate">{src.title}</span>

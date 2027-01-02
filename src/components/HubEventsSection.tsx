@@ -143,7 +143,7 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side?: H
                   <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                     <button
                       type="button"
-                      onClick={s.openDocOnClick(event.id)}
+                      {...s.openDocClicks(event.id)}
                       title={event.path}
                       className="inline-flex max-w-full min-w-0 items-center gap-2 text-left text-sm hover:underline"
                     >
@@ -163,7 +163,7 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side?: H
                           type="button"
                           data-testid="hub-event-row-place"
                           data-id={place.id}
-                          onClick={s.openDocOnClick(place.id)}
+                          {...s.openDocClicks(place.id)}
                           title={place.path}
                           className={CHIP}
                         >
@@ -177,7 +177,7 @@ export function HubEventsSection({ doc, side }: { doc: DocumentPayload; side?: H
                           type="button"
                           data-testid="hub-event-row-character"
                           data-id={c.id}
-                          onClick={s.openDocOnClick(c.id)}
+                          {...s.openDocClicks(c.id)}
                           title={c.path}
                           className={CHIP}
                         >

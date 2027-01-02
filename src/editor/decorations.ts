@@ -1,6 +1,6 @@
 // Live-preview decorations: wikilinks, tags (local, immediate) and Scripture
 // Passages (from the engine, async). Nothing here ever changes the text.
-import { otherPane } from "@/lib/panes";
+import { clickHandlers, otherPane, type OpenIn } from "@/lib/panes";
 import { Decoration, EditorView, ViewPlugin, ViewUpdate, WidgetType, type DecorationSet } from "@codemirror/view";
 import { RangeSetBuilder, StateEffect, StateField, Facet } from "@codemirror/state";
 import type { DetectedRange, PassageInfo } from "@/lib/api";
@@ -15,8 +15,13 @@ export const TAG_RE = /(^|[^\p{L}\p{N}_/#&])#([\p{L}\p{N}_/-]+)/gu;
 
 export interface EditorEnv {
   names: NameIndex;
-  /** `other`: Cmd/Ctrl-click, for the other Pane (spec #35). */
-  onOpenLink: (target: string, other?: boolean) => void;
+  /**
+   * `other`: Cmd/Ctrl-click, for the other Pane (spec #35), or where an
+   * `OpenIn` says: a wheel click opens a new tab behind (spec #643).
+   */
+  onOpenLink: (target: string, other?: boolean | OpenIn) => void;
+  /** Whether a wheel click on a link opens a new tab here; unset, it is left to the browser. */
+  tabs?: () => boolean;
   onOpenPassage: (p: PassageInfo, alt: boolean) => void;
   onPassageHover: (info: { p: PassageInfo[]; x: number; y: number } | null) => void;
   onLinkHover: (info: { target: string; x: number; y: number } | null) => void;
@@ -211,6 +216,20 @@ function clippingBody(body: string): HTMLElement {
 }
 
 /** Clicks and hovers on decorated ranges. */
+/**
+ * A wheel press, release or click `e` on a link, through `clickHandlers`:
+ * `handler` cancels it when it opens a tab, and the click opens it. Whether
+ * it was handled.
+ */
+function wheelOnLink(e: MouseEvent, view: EditorView, handler: "onMouseDown" | "onAuxClick"): boolean {
+  if (e.button !== 1) return false;
+  const target = ((e.target as HTMLElement).closest("[data-link]") as HTMLElement | null)?.dataset.link;
+  if (target === undefined) return false;
+  const env = view.state.facet(envFacet);
+  clickHandlers(env.tabs?.() ?? false, (where) => env.onOpenLink(target, where))[handler](e);
+  return e.defaultPrevented;
+}
+
 export const interactions = EditorView.domEventHandlers({
   click(e, view) {
     const el = (e.target as HTMLElement).closest("[data-link],[data-tag],[data-passage]") as HTMLElement | null;
@@ -239,6 +258,12 @@ export const interactions = EditorView.domEventHandlers({
     }
     return false;
   },
+  // The wheel click on a link: a new tab behind where tabs are available,
+  // with no auto-scroll (cancelled on the press) and no paste (Linux pastes
+  // on the release). Elsewhere, and without tabs, left as it was.
+  mousedown: (e, view) => wheelOnLink(e, view, "onMouseDown"),
+  mouseup: (e, view) => wheelOnLink(e, view, "onMouseDown"),
+  auxclick: (e, view) => wheelOnLink(e, view, "onAuxClick"),
   mouseover(e, view) {
     const el = (e.target as HTMLElement).closest("[data-passage],[data-link]") as HTMLElement | null;
     if (!el) return false;
