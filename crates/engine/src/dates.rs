@@ -139,7 +139,8 @@ impl BibleDate {
 /// One Date, or one century, with no range separator of its own.
 fn parse_single(text: &str) -> Result<Parsed, DateError> {
     let cleaned = clean(text);
-    let mut tokens = join_adar(cleaned.split_whitespace().collect());
+    let as_typed = join_adar(cleaned.split_whitespace().collect());
+    let mut tokens = as_typed.clone();
     let trailing_guess = take_guess_after_era(&mut tokens);
     match era_suffix(&tokens) {
         Some((bce, reckoning, n)) => {
@@ -151,15 +152,15 @@ fn parse_single(text: &str) -> Result<Parsed, DateError> {
                 };
                 return Ok(Parsed::range(side, side, reckoning));
             }
-            read_tokens(before, bce).map(|(mut date, hebrew_month)| {
-                if trailing_guess {
-                    date.certainty = Certainty::Guess;
-                }
-                Parsed {
-                    date,
-                    hebrew_month,
-                    reckoning,
-                }
+            // A single Date's "?" sits on its year, as it always has: after
+            // the era it is only for a century or a range.
+            if trailing_guess {
+                return Err(no_era(&as_typed));
+            }
+            read_tokens(before, bce).map(|(date, hebrew_month)| Parsed {
+                date,
+                hebrew_month,
+                reckoning,
             })
         }
         None => Err(no_era(&tokens)),
@@ -173,6 +174,11 @@ fn parse_range(text: &str) -> Option<Result<Parsed, DateError>> {
     use std::sync::LazyLock;
     static SEPARATOR: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)\s*[-–—]\s*|\s+(?:to|à)\s+").unwrap());
+    // Each separator tried reads the whole text again: past the length of
+    // any range people write, there is none to find.
+    if text.chars().count() > MAX_RANGE_CHARS {
+        return None;
+    }
     let mut of_days = false;
     // Every dash is a candidate: the one in "J.-C." makes no range, the one
     // between the years does.
@@ -186,6 +192,10 @@ fn parse_range(text: &str) -> Option<Result<Parsed, DateError>> {
     }
     of_days.then_some(Err(DateError::RangeOfDays))
 }
+
+/// The longest text read as a range, notes removed: "c. 1513 av. J.-C. ? –
+/// c. 1473 av. J.-C. ?" is 41.
+const MAX_RANGE_CHARS: usize = 64;
 
 /// Why two halves of a text make no range.
 enum Refusal {
@@ -205,10 +215,10 @@ fn range_of(left: &str, right: &str) -> Result<Result<Parsed, DateError>, Refusa
     if let Some((_, _, n)) = left_era {
         left.truncate(left.len() - n);
     }
-    let right_era = era_suffix(&right);
-    if let Some((_, _, n)) = right_era {
-        right.truncate(right.len() - n);
-    }
+    // No era at the end, no range: "Nisan 14-33" lacks its era, whatever
+    // else it lacks.
+    let (bce, reckoning, n) = era_suffix(&right).ok_or(Refusal::NotARange)?;
+    right.truncate(right.len() - n);
     // After the eras: the "av" of "av. n. è." is no month (Av is).
     if [&left, &right]
         .iter()
@@ -216,7 +226,6 @@ fn range_of(left: &str, right: &str) -> Result<Result<Parsed, DateError>, Refusa
     {
         return Err(Refusal::OfDays);
     }
-    let (bce, reckoning, _) = right_era.ok_or(Refusal::NotARange)?;
     let last = side(&right, bce, false).ok_or(Refusal::NotARange)?;
     let last = Side {
         guess: last.guess || right_guess,
@@ -1324,6 +1333,37 @@ mod tests {
         ] {
             assert_eq!(range(s), want, "{s}");
         }
+    }
+
+    #[test]
+    fn a_guess_after_the_era_is_only_for_centuries_and_ranges() {
+        use DateError::*;
+        // As before ranges: a single Date's "?" sits on its year.
+        assert_eq!(read("1513 BCE?"), Err(NoEra));
+        assert_eq!(read("1513 BCE ?"), Err(Unreadable));
+        assert_eq!(read("1513 av. n. è. ?"), Err(Unreadable));
+        assert_eq!(read("14 Nisan 33 CE?"), Err(NoEra));
+        assert_eq!(range("c. 180 – c. 100 BCE?"), (-179, -99, Certainty::Guess));
+        assert_eq!(range("3rd century BCE?"), (-299, -200, Certainty::Guess));
+    }
+
+    #[test]
+    fn a_day_with_a_dash_and_no_era_has_no_era() {
+        use DateError::*;
+        assert_eq!(read("Nisan 14-33"), Err(NoEra));
+        assert_eq!(read("April 1–30"), Err(NoEra));
+    }
+
+    #[test]
+    fn a_long_run_of_dashes_is_refused_quickly() {
+        let text = format!("{} BCE", "-".repeat(100_000));
+        let start = std::time::Instant::now();
+        assert!(read(&text).is_err());
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "took {:?}",
+            start.elapsed()
+        );
     }
 
     #[test]
