@@ -187,6 +187,37 @@ describe("Locale layout", () => {
         });
       }
 
+      // An Artifact's picture (spec #668): full width on top with Change,
+      // Save a copy and Remove under it, then the word that a long web
+      // address could not be loaded, and the editor with its long labels,
+      // at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps an Artifact's picture inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const url = "https://pictures.example/qumran/cave-one/the-great-isaiah-scroll-column-forty-seven.svg";
+          const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#8a6d3b"/></svg>';
+          let reachable = true;
+          cy.intercept("GET", /^https:\/\/pictures\.example\/qumran\//, (req) =>
+            reachable ? req.reply({ body: svg, headers: { "content-type": "image/svg+xml" } }) : req.destroy(),
+          );
+          const title = "The Great Isaiah Scroll from the first cave at Qumran";
+          cy.bridge("create_document", { docType: "artifact", title, fields: { cover: url } });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=hub-artifact-picture-image]").should("be.visible");
+          fillsWidth("[data-testid=hub-artifact-picture]", "[data-testid=hub-header]");
+          cy.get("[data-testid=hub-artifact-picture-save-copy]").should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=hub-artifact-picture-change]").click();
+          cy.get("[data-testid=hub-artifact-picture-device]").should("be.visible");
+          expectNoOverflow();
+          cy.then(() => (reachable = false));
+          cy.get("[data-testid=hub-artifact-picture-url]").clear().type(`${url}?again{enter}`);
+          cy.get("[data-testid=hub-artifact-picture-missing]").should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // A Translation's Descent (spec #686): a long Translation it was made
       // from, a long link to no page, a link to itself left out with its
       // reason, a long Translation made from it, then the words for both
