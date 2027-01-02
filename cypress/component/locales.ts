@@ -133,7 +133,7 @@ describe("Locale layout", () => {
           cy.bridge<{ summary: { id: string } }>("create_document", {
             docType: "note",
             title: page,
-            fields: { date: "AD 58", place: "[[Caesarea]]" },
+            fields: { date: "AD 58", place: "[[Caesarea]]", characters: ["[[Paul]]", `[[Paul|${page}]]`, `[[${page}]]`] },
             body: "King Agrippa, I count myself fortunate to make my defence before you today (Acts 26:2).\n",
           }).then(({ summary: shown }) =>
             cy

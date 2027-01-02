@@ -2,7 +2,7 @@
 // `choices.page`, so a rename keeps it. It shows what the page's own view
 // shows of it, its Cover for a Source, its Properties (Dates among them) and
 // its text in the app's editor, locked, and none of a Hub's lists. Its title
-// and the links in its text open their pages. Showing a page is not a
+// and the links in its text and its Properties open their pages. Showing a page is not a
 // Mention: nothing here is written into any document or indexed. A page
 // deleted since leaves the card, which names it by the title it had when it
 // was chosen (`choices.title`).
@@ -79,7 +79,7 @@ export function DocumentCardHeading({ card, name }: { card: DashboardCard; name:
         type="button"
         data-testid="card-title"
         className={cn(className, "rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50")}
-        onClick={s.openDocOnClick(page.id)}
+        {...s.openDocClicks(page.id)}
       >
         {name}
       </button>

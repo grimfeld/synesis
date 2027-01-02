@@ -6,6 +6,7 @@
 import { en } from "../../src/i18n/en";
 import { expectConsoleErrors } from "../support/consoleErrors";
 import { VAULT } from "../support/engine";
+import { cdp, realClick } from "../support/realInput";
 import { until } from "../support/until";
 
 const vaultFile = (rel: string) => `${VAULT}/${rel}`;
@@ -545,6 +546,45 @@ describe("Document card", () => {
       }),
     );
   });
+
+  /** An Event in a card, at a Place and with two Characters. */
+  const openEventCard = () =>
+    makePage("event", "The arrest in the garden", { place: "[[Gethsemane]]", characters: ["[[Jesus]]", "[[Peter|Simon Peter]]"] }, "").then((event) =>
+      openWithCards("Arrest study", (page) => ({
+        page,
+        cards: [card("c1", 0, 0, { h: 4, choices: { page: event.id, title: "The arrest in the garden" } })],
+      })),
+    );
+
+  it("opens a link in its Properties with the mouse, its Properties still locked", () => {
+    openEventCard();
+    cardEl("c1").find("[data-testid=properties]").should("match", ":disabled");
+    cardEl("c1").find("[data-testid=property-place] input").should("have.value", "[[Gethsemane]]").and("be.disabled");
+    // A real press: Cypress sends no click to anything inside a disabled
+    // fieldset, a link included, though the browser does.
+    cardEl("c1").find("[data-testid=property-place-open]").should("be.visible").then(($a) => realClick($a[0]));
+    cy.get("[data-testid=doc-title]").should("have.value", "Gethsemane");
+    cy.get(`[aria-label="${en.back}"]`).click();
+    // Several links in one Property: each opens its own page, by its name.
+    cardEl("c1").find("[data-testid=property-characters-open]").should("have.length", 2).eq(0).should("have.text", "Jesus");
+    cardEl("c1").contains("[data-testid=property-characters-open]", "Simon Peter").should("be.visible").then(($a) => realClick($a[0]));
+    cy.get("[data-testid=doc-title]").should("have.value", "Peter");
+  });
+
+  it("opens a link in its Properties from the keyboard", () => {
+    openEventCard();
+    cardEl("c1").find("[data-testid=card-title]").focus();
+    // Past the locked fields, straight to the links, in the order shown.
+    for (const name of ["Open Gethsemane", "Jesus"]) {
+      cy.press(Cypress.Keyboard.Keys.TAB);
+      cy.focused().should(($a) => expect($a.attr("aria-label") ?? $a.text()).to.equal(name));
+    }
+    // A real Enter, as a keyboard sends it: a synthetic one clicks nothing.
+    for (const type of ["keyDown", "keyUp"])
+      cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+    cy.get("[data-testid=doc-title]").should("have.value", "Jesus");
+  });
+
   it("on a phone, leaves a swipe on a long text to the page, and shows a Source's Cover", () => {
     cy.viewport(390, 844);
     makePage("source", "The Gospel of Mark", { kind: "book" }, Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1}.`).join("\n\n")).then((src) => {

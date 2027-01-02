@@ -1,10 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink, LayoutDashboard, Link2, Trash2, X } from "lucide-react";
+import { ChevronRight, LayoutDashboard, Link2, Trash2, X } from "lucide-react";
 import { cn } from "cn";
 import {
   api,
   fmString,
-  linkTarget,
+  propertyLinks,
   type Backlink,
   type BacklinkKind,
   type Candidate,
@@ -49,6 +49,7 @@ import { useQuery } from "@/lib/useQuery";
 import { useStore } from "@/lib/store";
 import { placeOnBoard } from "@/lib/activeBoard";
 import { IconButton } from "@/components/IconButton";
+import { OpenLink } from "@/components/OpenLink";
 import { propertyLabel, useFormat, useLang, useT } from "@/i18n";
 import { pickedPlace, placeRow } from "@/lib/map";
 import { toast } from "sonner";
@@ -662,7 +663,6 @@ function PropertyRow({
   /** A line under the row, indented past the label. */
   hint?: string;
 }) {
-  const s = useStore();
   const t = useT();
   const layout = usePropertyLayout();
   const sourcePlace = sourcePropertyPlace(docType, name);
@@ -677,10 +677,7 @@ function PropertyRow({
   const tracksTyped = propType === "date" || propType === "calendar";
   const [typed, setTyped] = useState(shown);
   useEffect(() => setTyped(shown), [shown]);
-  const link =
-    propType === "link" || /^\[\[.*\]\]$/.test(shown.trim())
-      ? linkTarget(shown)
-      : null;
+  const links = propertyLinks(value, propType === "link");
   /** A picker's pick: the field shows it and it is written at once. */
   const pickText = (text: string) => {
     setTyped(text);
@@ -806,19 +803,18 @@ function PropertyRow({
             onPick={pickText}
           />
         )}
-        {link && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="shrink-0 text-link"
-            {...s.openLinkClicks(link)}
-            title={link}
-            aria-label={t.open}
-          >
-            <ExternalLink />
-          </Button>
-        )}
+        {links.length === 1 && <OpenLink target={links[0].target} testId={`property-${name}-open`} />}
       </div>
+      {links.length > 1 && (
+        // Several pages: each by its name, on lines of their own.
+        <div className={cn(layout.pastLabel, "flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs")}>
+          {links.map((l) => (
+            <OpenLink key={l.target} target={l.target} testId={`property-${name}-open`}>
+              {l.shown}
+            </OpenLink>
+          ))}
+        </div>
+      )}
       {propType === "date" && (
         // Indented past the label (w-24 + gap-2), under the value it reads;
         // not indented where the label is above the value.

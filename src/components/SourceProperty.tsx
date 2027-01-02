@@ -6,8 +6,7 @@
 // Remove. Which documents get it, what a value reads as, and what can be
 // removed are pure (`sourcePropertyPlace`, `readSourceProperty`,
 // `propertyRemovable`).
-import { useMemo, useRef, type MouseEvent, type ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { cn } from "cn";
 import type { DocSummary, PropertyType } from "@/lib/api";
 import { sourceLink } from "@/lib/docPicker";
@@ -17,6 +16,7 @@ import { useStore } from "@/lib/store";
 import { useNames } from "@/lib/useNames";
 import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { OpenLink } from "./OpenLink";
 import { SourcePicker, createSource, type SourcePickerHandle } from "./SourcePicker";
 import { usePropertyLayout } from "./propertyLayout";
 
@@ -109,26 +109,7 @@ function SourceProperty({
     const docs = s.docs.some((x) => x.id === d.id) ? s.docs : [...s.docs, d];
     onFmChange(setField(fm, name, sourceLink(d, docs)));
   };
-  const clicks = s.openLinkClicks(target ?? "");
-  const open = target && (
-    // A link, not a <button>: Reading mode disables every control of the
-    // Properties fieldset, and the Source must still open.
-    <a
-      href="#"
-      role="button"
-      data-testid={`property-${name}-open`}
-      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-link hover:bg-accent [&_svg]:size-3.5"
-      {...clicks}
-      onClick={(e: MouseEvent<HTMLAnchorElement>) => {
-        e.preventDefault();
-        clicks.onClick(e);
-      }}
-      title={target}
-      aria-label={t.open}
-    >
-      <ExternalLink />
-    </a>
-  );
+  const open = target && <OpenLink target={target} testId={`property-${name}-open`} />;
   return (
     <div className="min-w-0 space-y-1">
       <div className={cn(layout.row, "min-w-0 text-sm")}>
