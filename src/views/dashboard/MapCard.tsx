@@ -590,17 +590,31 @@ function ChosenLine({ filters: f }: { filters: DashboardMapFilters }) {
     ...f.journeys.map((id) => ({ key: `journey:${id}`, text: title(id) })),
     ...f.characters.map((id) => ({ key: `character:${id}`, text: title(id) })),
   ];
+  const list = useRef<HTMLUListElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const measure = () => setScrolls(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [chips.length]);
   return (
     <ul
+      ref={list}
       data-testid="map-card-chosen"
       aria-label={t.dashboard.map_chosen}
-      className="flex min-w-0 shrink-0 flex-wrap gap-1 border-b px-2 py-1.5"
+      tabIndex={scrolls ? 0 : undefined}
+      className="flex max-h-[3.75rem] min-w-0 shrink-0 flex-wrap gap-1 overflow-y-auto border-b px-2 py-1.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
     >
       {chips.map((c) => (
         <li
           key={c.key}
           data-testid="map-card-chip"
           data-key={c.key}
+          title={c.text}
           className="max-w-full min-w-0 truncate rounded-full border px-2 py-0.5 text-[11px] leading-4 text-muted-foreground"
         >
           {c.text}
@@ -709,6 +723,7 @@ export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
           values={choices.tags}
           selected={draft.tags}
           onChange={(tags) => set({ tags })}
+          wrap
         />
       )}
       {choices.books.length > 0 && (
@@ -719,6 +734,7 @@ export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
           selected={draft.books.map(String)}
           onChange={(v) => set({ books: v.map(Number) })}
           name={(v) => bookName(Number(v))}
+          wrap
         />
       )}
       <div className="flex min-w-0">
@@ -730,10 +746,13 @@ export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
           onChange={(mentionedOnly) => set({ mentionedOnly })}
         />
       </div>
-      <Part label={t.types_plural.journey} testid="map-card-journeys">
-        {choices.journeys.length === 0 ? (
+      {/* The chips say their own name: the part's only for the message that there is none. */}
+      {choices.journeys.length === 0 ? (
+        <Part label={t.types_plural.journey} testid="map-card-journeys">
           <p className="min-w-0 text-xs text-muted-foreground">{t.dashboard.map_journeys_none}</p>
-        ) : (
+        </Part>
+      ) : (
+        <div data-testid="map-card-journeys" className="flex min-w-0 flex-col">
           <Chips
             testid="map-card-journey-list"
             label={t.types_plural.journey}
@@ -741,9 +760,10 @@ export function MapCardSetup({ card, onChoose, onCancel }: CardSetupProps) {
             selected={draft.journeys}
             onChange={(journeys) => set({ journeys })}
             name={(id) => choices.journeys.find((j) => j.doc.id === id)?.doc.title ?? id}
+            wrap
           />
-        )}
-      </Part>
+        </div>
+      )}
       <Part label={t.types_plural.character} testid="map-card-characters">
         <DocChoiceList
           docs={characterDocs}

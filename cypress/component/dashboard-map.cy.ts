@@ -101,6 +101,12 @@ describe("Map card", () => {
         // Set up takes the focus to its first field; nothing chosen, nothing to save.
         cardEl("c1").find("[data-testid=map-card-setup] input").first().should("have.focus");
         cardEl("c1").find("[data-testid=map-card-save]").should("be.disabled");
+        // The Journeys are named once, by their chips.
+        cardEl("c1").find("[data-testid=map-card-journey-list]").should("exist");
+        cardEl("c1")
+          .find("[data-testid=map-card-setup] *")
+          .filter((_, el) => el.childElementCount === 0 && el.textContent?.trim() === en.types_plural.journey)
+          .should("have.length", 1);
         cardEl("c1").find("[data-testid=map-card-characters-search]").type("Jesus");
         cardEl("c1").find(`[data-testid=map-card-character-option][data-id="${id.Jesus}"]`).click().should("have.attr", "aria-pressed", "true");
         cardEl("c1").find("[data-testid=map-card-save]").should("be.enabled").click();
