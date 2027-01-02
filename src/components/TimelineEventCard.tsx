@@ -2,7 +2,7 @@
 // pinned header under the Events Lane (and the picked Subject's Lane, when one
 // is open), or in the bottom sheet on a phone: its title and Date, the Places
 // and Characters it names, and the Characters alive at its moment with their
-// ages then. A row with nothing in it is left out; who was alive always has
+// ages then, "perhaps" when a range leaves it unsure (#659). A row with nothing in it is left out; who was alive always has
 // its row, a line saying so when no one was. A long list is cut, with a
 // button to see it all. The view finds what to show (`pickedEventMark`,
 // `eventDetails`, `aliveAt`) and passes its actions in; this only draws it.
@@ -30,6 +30,17 @@ function Row({ testid, label, children }: { testid: string; label: string; child
 }
 
 const titles = (docs: DocSummary[]) => docs.map((d) => d.title).join(", ");
+
+/**
+ * An age as the card words it: one age ("about" when unsure), else the span
+ * a range leaves ("up to 20" from newborn, "10 to 40"), "perhaps" before it
+ * when the ranges leave them perhaps not alive (#659).
+ */
+function ageText(a: AliveThen, t: ReturnType<typeof useT>, n: (x: number) => string): string {
+  const age =
+    a.age === a.oldest ? t.tl_event_age(n(a.age), a.about) : t.tl_event_age_range(a.age === 0 ? null : n(a.age), n(a.oldest));
+  return a.perhaps ? t.tl_event_perhaps(age) : age;
+}
 
 export function TimelineEventCard({
   mark,
@@ -123,11 +134,12 @@ export function TimelineEventCard({
                     data-doc={a.doc.id}
                     data-age={a.age}
                     data-about={a.about ? "true" : undefined}
+                    data-perhaps={a.perhaps ? "true" : undefined}
                     className="min-w-0 break-words outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {a.doc.title}{" "}
                     <span className="tabular-nums text-muted-foreground">
-                      ({t.tl_event_age(fmt.number(a.age), a.about)})
+                      ({ageText(a, t, fmt.number)})
                     </span>
                   </li>
                 ))}

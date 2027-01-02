@@ -10,7 +10,7 @@ import {
 } from "react";
 import { CalendarClock } from "lucide-react";
 import { api, type Certainty, type DateWords, type Lang } from "@/lib/api";
-import { useQuery } from "@/lib/useQuery";
+import { useDateWords } from "@/lib/useDateWords";
 import { cn } from "cn";
 import { useLang, useT } from "@/i18n";
 import {
@@ -40,21 +40,6 @@ import {
 
 /** The Select value for an empty month or day segment (Radix forbids ""). */
 const NONE = "none";
-
-/**
- * The words the segments are labelled with, from the engine for `lang`
- * (`date_words`): the same tables a pick writes from and the parser reads.
- * Null until the engine answers. Each picker asks for itself: the answer is a
- * table lookup in the engine, and a failure is reported like any other read.
- */
-function useDateWords(lang: Lang): DateWords | null {
-  const { data } = useQuery<DateWords>({
-    key: [lang],
-    deps: { none: true },
-    fetch: () => api.dateWords(lang),
-  });
-  return data ?? null;
-}
 
 /**
  * The picker's state (`datePick`) wired to the engine and the field: it reads
@@ -128,7 +113,14 @@ function useDatePick(text: string, lang: Lang, onPick: (text: string) => void) {
     setOpen(next);
   };
 
-  return { segments: state.segments, reckoning: state.reckoning, dispatch, open, onOpenChange };
+  return {
+    segments: state.segments,
+    reckoning: state.reckoning,
+    range: state.range,
+    dispatch,
+    open,
+    onOpenChange,
+  };
 }
 
 /** One choice in a segment's Select or toggle. */
@@ -300,6 +292,7 @@ function YearRow({
   eraWords,
   disabled,
   dispatch,
+  rangeNoteId,
 }: {
   id: string;
   testId: string;
@@ -307,10 +300,13 @@ function YearRow({
   eraWords: { bce: string; ce: string } | undefined;
   disabled?: boolean;
   dispatch: Dispatch<PickAction>;
+  /** The note on a range, when the Date is one: it describes the year input too. */
+  rangeNoteId?: string;
 }) {
   const t = useT();
   const { year } = segments;
   const invalid = year !== "" && yearOf(year) == null;
+  const describedBy = [rangeNoteId, invalid && `${id}-year-hint`].filter(Boolean).join(" ");
   return (
     <>
       <div className="flex min-w-0 flex-wrap items-end gap-3">
@@ -328,7 +324,7 @@ function YearRow({
             value={year}
             disabled={disabled}
             aria-invalid={invalid || undefined}
-            aria-describedby={invalid ? `${id}-year-hint` : undefined}
+            aria-describedby={describedBy || undefined}
             onChange={(e) => dispatch({ type: "typeYear", year: e.target.value })}
             onBlur={() => dispatch({ type: "commitYear" })}
             onKeyDown={(e) => {
@@ -370,6 +366,10 @@ function YearRow({
  * whole Date part back through the engine (`write_date`), keeping the text's
  * Reckoning and notes. Opening and closing it writes nothing.
  *
+ * Opened on a range, which it cannot show (ADR 0036), it says so and its
+ * segments are empty but for the era; nothing is written until a year is
+ * entered, which replaces the range.
+ *
  * Segments: certainty (Exact, Approximate or Guess), day, month, year, era. The month is civil or Hebrew
  * by a switch; the picker opens on the Hebrew calendar when the text names a
  * Hebrew month. The day waits for a month and offers only the days it has
@@ -393,7 +393,7 @@ export function DatePicker({
   /**
    * The shell's test id; segments are `${testId}-certainty`
    * (`-certainty-exact`, `-certainty-approximate`, `-certainty-guess`), `-day`, `-month`,
-   * `-year` (its hint `-year-hint`), `-era`, `-calendar` (`-calendar-civil`,
+   * `-year` (its hint `-year-hint`), `-era`, `-range` (the note on a range), `-calendar` (`-calendar-civil`,
    * `-calendar-hebrew`), and the Select items
    * `-month-<1–12|nisan…adar_ii|none>`, `-day-<n|none>`.
    */
@@ -403,8 +403,9 @@ export function DatePicker({
   const t = useT();
   const lang = useLang();
   const id = useId();
+  const rangeNoteId = `${id}-range`;
   const words = useDateWords(lang);
-  const { segments, reckoning, dispatch, open, onOpenChange } = useDatePick(
+  const { segments, reckoning, range, dispatch, open, onOpenChange } = useDatePick(
     text,
     lang,
     onPick,
@@ -419,6 +420,15 @@ export function DatePicker({
       disabled={disabled}
     >
       <div className="grid min-w-0 gap-3" data-testid={`${testId}-segments`}>
+        {range && (
+          <p
+            id={rangeNoteId}
+            data-testid={`${testId}-range`}
+            className="min-w-0 text-xs leading-snug text-muted-foreground"
+          >
+            {t.date_picker.range}
+          </p>
+        )}
         <SegmentToggle<Certainty>
           label={t.date_picker.certainty}
           testId={`${testId}-certainty`}
@@ -482,6 +492,7 @@ export function DatePicker({
           eraWords={words?.eras[reckoning]}
           disabled={disabled}
           dispatch={dispatch}
+          rangeNoteId={range ? rangeNoteId : undefined}
         />
       </div>
     </PickerShell>

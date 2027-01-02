@@ -28,7 +28,7 @@ export function SectionEntries<E extends SectionEntry>({
             type="button"
             data-testid="section-entry"
             className="min-w-0 flex-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent"
-            onClick={s.openDocOnClick(docId, e.section)}
+            {...s.openDocClicks(docId, e.section)}
           >
             <SectionLabel path={e.section} />
             {e.excerpt && (

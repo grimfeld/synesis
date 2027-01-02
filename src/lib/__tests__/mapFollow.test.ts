@@ -188,7 +188,7 @@ const date = (d: DocSummary, name: string, year: number, month: number | null = 
   doc: d,
   name,
   text: `${year} CE`,
-  date: { year, month, day: null, certainty: "exact" },
+  date: { year, month, day: null, certainty: "exact", last_year: null },
   precision: month ? "month" : "year",
 });
 
@@ -273,6 +273,7 @@ describe("characterSteps", () => {
     month,
     day: null,
     certainty,
+    last_year: null,
   });
   const event = (id: string, title: string, start: string | null = null) => ({ ...doc(id, "event", title), start });
   const tie = (

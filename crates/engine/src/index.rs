@@ -634,7 +634,7 @@ CREATE TABLE IF NOT EXISTS mentions(doc_id TEXT NOT NULL, verse_id INTEGER NOT N
 CREATE INDEX IF NOT EXISTS mentions_verse ON mentions(verse_id);
 CREATE INDEX IF NOT EXISTS mentions_bc ON mentions(book, chapter);
 CREATE INDEX IF NOT EXISTS mentions_doc ON mentions(doc_id);
-CREATE TABLE IF NOT EXISTS dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, year INTEGER, month INTEGER, day INTEGER, certainty TEXT, sort_key REAL);
+CREATE TABLE IF NOT EXISTS dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, year INTEGER, month INTEGER, day INTEGER, certainty TEXT, sort_key REAL, last_year INTEGER);
 CREATE INDEX IF NOT EXISTS dates_doc ON dates(doc_id);
 CREATE INDEX IF NOT EXISTS dates_sort ON dates(sort_key);
 -- Containment (ADR 0023): each region's Border as last read from its
@@ -700,6 +700,14 @@ fn migrate(conn: &Connection) -> Result<()> {
              UPDATE dates SET certainty = CASE approx WHEN 1 THEN 'approximate' ELSE 'exact' END
                WHERE year IS NOT NULL",
         )?;
+    }
+    // `last_year` holds a range's last year (ADR 0036). Empty in an older
+    // index, whose ranges were stored unread until the parser version's re-read.
+    let has_last_year = conn
+        .prepare("SELECT 1 FROM pragma_table_info('dates') WHERE name = 'last_year'")?
+        .exists([])?;
+    if !has_last_year {
+        conn.execute_batch("ALTER TABLE dates ADD COLUMN last_year INTEGER")?;
     }
     let has_fts_rowid = conn
         .prepare("SELECT 1 FROM pragma_table_info('documents') WHERE name = 'fts_rowid'")?
@@ -1011,7 +1019,8 @@ pub(crate) fn number_field(fm: &serde_json::Map<String, Value>, key: &str) -> Op
 /// 3 — a front-matter key may hold spaces and non-ASCII letters (ADR 0026).
 /// 4 — six chapters of Matthew and Mark gain their last verse.
 /// 5 — "Isa" and "Is" are Isaiah, not 1 Samuel, and "És" is not Esther.
-pub const PARSER_VERSION: i64 = 5;
+/// 6 — a Date may be a range or a century (ADR 0036).
+pub const PARSER_VERSION: i64 = 6;
 
 impl Index {
     pub fn open(path: &Path) -> Result<Index> {
@@ -1172,7 +1181,7 @@ impl Index {
             }
             let parsed = BibleDate::parse(&raw);
             tx.execute(
-                "INSERT INTO dates(doc_id, name, text, year, month, day, certainty, sort_key) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO dates(doc_id, name, text, year, month, day, certainty, sort_key, last_year) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     id,
                     name,
@@ -1182,6 +1191,7 @@ impl Index {
                     parsed.and_then(|d| d.day).map(|d| d as i64),
                     parsed.map(|d| d.certainty.as_str()),
                     parsed.map(|d| d.sort_key()),
+                    parsed.and_then(|d| d.last_year).map(i64::from),
                 ],
             )?;
         }
@@ -1983,6 +1993,11 @@ impl Index {
                     .ok()
                     .flatten()
                     .map_or(Certainty::Exact, |c| Certainty::from_str_or_exact(&c)),
+                last_year: r
+                    .get::<_, Option<i64>>("last_year")
+                    .ok()
+                    .flatten()
+                    .map(|y| y as i32),
             });
             Ok(DatedProperty {
                 doc,
@@ -1998,7 +2013,7 @@ impl Index {
     /// Every Date-typed Property on one document, parsed or not, in frontmatter order.
     pub fn dates_of(&self, id: &str) -> Result<Vec<DatedProperty>> {
         self.dated_rows(
-            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.doc_id = ?1 ORDER BY x.rowid"),
+            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty, x.last_year FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.doc_id = ?1 ORDER BY x.rowid"),
             &[&id],
         )
     }
@@ -2006,7 +2021,7 @@ impl Index {
     /// Every parsed Date on every Subject, earliest first: the Timeline's data.
     pub fn timeline(&self) -> Result<Vec<DatedProperty>> {
         self.dated_rows(
-            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.year IS NOT NULL ORDER BY x.sort_key, d.title, x.rowid"),
+            &format!("SELECT {SUMMARY_COLS}, x.name, x.text, x.year, x.month, x.day, x.certainty, x.last_year FROM dates x JOIN documents d ON d.id = x.doc_id WHERE x.year IS NOT NULL ORDER BY x.sort_key, d.title, x.rowid"),
             &[],
         )
     }
@@ -5501,6 +5516,82 @@ tags: [judgment]
         let tl = idx.timeline().unwrap();
         assert_eq!(tl[0].name, "born");
         assert_eq!(tl[0].date.unwrap().certainty, Certainty::Guess);
+    }
+
+    #[test]
+    fn a_range_reads_back_with_its_last_year_and_sorts_from_its_first() {
+        let idx = idx_with(&[
+            (
+                "coin",
+                "Events/coin.md",
+                "---\ntype: event\nstart: 180–100 BCE\n---\n",
+            ),
+            (
+                "war",
+                "Events/war.md",
+                "---\ntype: event\nstart: 150 BCE\n---\n",
+            ),
+            (
+                "jar",
+                "Events/jar.md",
+                "---\ntype: event\nstart: 3rd century BCE\n---\n",
+            ),
+        ]);
+        let d = idx.dates_of("coin").unwrap();
+        let start = d[0].date.unwrap();
+        assert_eq!((start.year, start.last_year), (-179, Some(-99)));
+        assert_eq!(d[0].text, "180–100 BCE");
+        assert_eq!(d[0].precision, Some(Precision::Year));
+        // A single Date has no last year.
+        assert_eq!(
+            idx.dates_of("war").unwrap()[0].date.unwrap().last_year,
+            None
+        );
+        // Earliest first, a range at its first year.
+        let order: Vec<(String, Option<i32>)> = idx
+            .timeline()
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.doc.id, r.date.unwrap().last_year))
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                ("jar".into(), Some(-200)),
+                ("coin".into(), Some(-99)),
+                ("war".into(), None)
+            ]
+        );
+    }
+
+    /// An index written before a Date could be a range has no `last_year`:
+    /// opening it adds the column, and its rows read as single Dates until
+    /// the re-read the parser version asks for.
+    #[test]
+    fn an_index_predating_ranges_opens_and_migrates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE dates(doc_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
+                   year INTEGER, month INTEGER, day INTEGER, certainty TEXT, sort_key REAL);
+                 INSERT INTO dates VALUES('d', 'born', '1107 BCE', -1106, NULL, NULL, 'exact', -1106.0);",
+            )
+            .unwrap();
+        }
+        let idx = Index::open(&path).unwrap();
+        let last: Vec<Option<i64>> = idx
+            .conn
+            .prepare("SELECT last_year FROM dates")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(last, vec![None]);
+        drop(idx);
+        assert!(Index::open(&path).is_ok());
     }
 
     /// An index written before a Date could be a guess has `approx` and no

@@ -110,15 +110,73 @@ export function docView(id: string, section?: SectionPath): View {
   return section?.length ? { kind: "doc", id, section } : { kind: "doc", id };
 }
 
-/** A click's modifier keys, as React and the DOM both give them. */
+/** A click's modifier keys and button, as React and the DOM both give them. */
 export interface ModifierClick {
   metaKey: boolean;
   ctrlKey: boolean;
+  /** 0 the main button (also a click from the keyboard), 1 the wheel. */
+  button?: number;
 }
 
 /** Whether a click asks for the other Pane: Cmd-click on macOS, Ctrl-click elsewhere (spec #35). */
 export function otherPane(e: ModifierClick): boolean {
   return e.metaKey || e.ctrlKey;
+}
+
+/**
+ * Where a click opens what it leads to: here, in the other Pane, or in a new
+ * tab behind.
+ */
+export type OpenIn = "here" | "other" | "newTab";
+
+/**
+ * Where click `e` opens what it leads to (spec #643): a plain click here,
+ * Cmd/Ctrl-click the other Pane (spec #35), a wheel click a new tab behind
+ * where `tabs` are available. `null`: this click opens nothing, as a wheel
+ * click never did without tabs, nor the right button.
+ */
+export function clickTarget(e: ModifierClick, tabs: boolean): OpenIn | null {
+  const button = e.button ?? 0;
+  if (button === 0) return otherPane(e) ? "other" : "here";
+  if (button === 1 && tabs) return "newTab";
+  return null;
+}
+
+/** A click as the handlers of `clickHandlers` read it: a React or DOM mouse event. */
+export interface OpeningClick extends ModifierClick {
+  preventDefault(): void;
+}
+
+/** The handlers to spread on something a click opens (a link, a sidebar item, a view button). */
+export interface ClickHandlers {
+  onClick: (e: OpeningClick) => void;
+  /** The wheel click, which fires no `click`. */
+  onAuxClick: (e: OpeningClick) => void;
+  /** Keeps a wheel click from starting auto-scroll. */
+  onMouseDown: (e: OpeningClick) => void;
+}
+
+/**
+ * Handlers calling `open` with where each click asks for (`clickTarget`). A
+ * wheel click that opens a tab has its default prevented: no auto-scroll, no
+ * paste; any other wheel click keeps its default.
+ */
+export function clickHandlers(tabs: boolean, open: (where: OpenIn) => void): ClickHandlers {
+  const wheel = (e: OpeningClick) => clickTarget(e, tabs) === "newTab";
+  return {
+    onClick: (e) => {
+      const where = clickTarget(e, tabs);
+      if (where && where !== "newTab") open(where);
+    },
+    onAuxClick: (e) => {
+      if (!wheel(e)) return;
+      e.preventDefault();
+      open("newTab");
+    },
+    onMouseDown: (e) => {
+      if (wheel(e)) e.preventDefault();
+    },
+  };
 }
 
 /** How many views Back can return through, per Pane. */
@@ -221,8 +279,12 @@ export interface TabsState {
 
 export type TabAction =
   | PaneAction
-  /** Open a tab on Home at the end of the row, and show it. */
-  | { type: "newTab" }
+  /**
+   * Open a tab at the end of the row on `view` (Home by default), showing the
+   * face `docTab` of a Composition, and show it, unless `behind` (Open in new
+   * tab, spec #643).
+   */
+  | { type: "newTab"; view?: View; docTab?: DocTab; behind?: boolean }
   /** Show the tab at `index`. */
   | { type: "showTab"; index: number }
   /**
@@ -237,8 +299,8 @@ export type TabAction =
 
 let nextTabKey = 0;
 
-function newTab(): Tab {
-  return { ...initialPanes(), key: ++nextTabKey };
+function newTab(view: View = HOME, docTab: DocTab = "talk"): Tab {
+  return { panes: [{ ...newPane(view), docTab }], lastUsed: 0, ratio: DEFAULT_RATIO, key: ++nextTabKey };
 }
 
 export function initialTabs(): TabsState {
@@ -258,7 +320,7 @@ export function tabAfter(shown: number, count: number, step: 1 | -1): number {
 export function tabsReducer(s: TabsState, a: TabAction): TabsState {
   switch (a.type) {
     case "newTab":
-      return { tabs: [...s.tabs, newTab()], shown: s.tabs.length };
+      return { tabs: [...s.tabs, newTab(a.view, a.docTab)], shown: a.behind ? s.shown : s.tabs.length };
     case "showTab":
       return a.index === s.shown || !s.tabs[a.index]
         ? s

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { DASHBOARD_USED, loadUsed, orderDashboards } from "@/lib/dashboards";
-import { otherPane, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
 import type { DocSummary } from "@/lib/api";
 import { useT } from "@/i18n";
 import { TypeDot } from "@/components/DocLink";
@@ -37,10 +37,12 @@ export function DashboardsView() {
     s.setDialog({ kind: "new", type: "dashboard", returnFocus: e.currentTarget });
   // Opened in this Pane, the row goes with the list: the focus goes to the
   // opened page's title rather than to `<body>`.
-  const open = (d: DocSummary) => (e: MouseEvent<HTMLButtonElement>) => {
-    s.openDocOnClick(d.id)(e);
-    if (!otherPane(e)) focusOpenedTitle(d.title, "[data-testid=dashboard-page]");
-  };
+  // A wheel click opens it in a new tab behind (spec #643): the focus stays.
+  const open = (d: DocSummary) =>
+    s.clicks((where) => {
+      s.openDoc(d.id, where);
+      if (where === "here") focusOpenedTitle(d.title, "[data-testid=dashboard-page]");
+    });
   const newButton = (
     <Button
       size="sm"
@@ -71,7 +73,7 @@ export function DashboardsView() {
                     type="button"
                     data-testid="dashboards-row"
                     data-id={d.id}
-                    onClick={open(d)}
+                    {...open(d)}
                     className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   >
                     <TypeDot type="dashboard" className="shrink-0" />
