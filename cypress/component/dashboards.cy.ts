@@ -2,6 +2,7 @@
 // opens every Dashboard, the last used on this Device first, with New
 // Dashboard; with none, it says so and offers New Dashboard.
 
+import { drawnIds, mapSettledAt } from "../support/map";
 import { cdp } from "../support/realInput";
 
 const SAMPLE = "The night in Gethsemane";
@@ -28,10 +29,21 @@ describe("Dashboards list", () => {
     cy.get("[data-testid=dashboard-page]").should("be.visible");
     // The row went with the list: the focus lands on the opened page's title.
     cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", SAMPLE).and("have.focus");
-    // Its one card is a Document card showing the Note the introduction starts from.
-    cy.get("[data-testid=dashboard-card]").should("have.length", 1);
-    cy.get("[data-testid=dashboard-card] [data-testid=card-title]").should("have.text", "Gethsemane and prayer");
-    cy.get("[data-testid=dashboard-card] [data-testid=document-card] .cm-content").should("contain", "Gethsemane");
+    // A Document card showing the Note the introduction starts from, and a
+    // Map card set up on the night's Places, drawn as a picture until clicked.
+    cy.get("[data-testid=dashboard-card]").should("have.length", 2);
+    cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=card-title]").should("have.text", "Gethsemane and prayer");
+    cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=document-card] .cm-content").should("contain", "Gethsemane");
+    cy.docByTitle<Doc>("Gethsemane").then((garden) =>
+      cy.docByTitle<Doc>("Jerusalem").then((city) => {
+        const map = "[data-testid=dashboard-card][data-kind=map]";
+        cy.get(map).find("[data-testid=map-card-chip]").should("have.length", 2).and("contain", "Gethsemane").and("contain", "Jerusalem");
+        cy.get(map).find("[data-testid=map-card-wake]").click();
+        cy.get(map).find("[data-testid=map-card-map]").should("have.attr", "data-phase", "live");
+        mapSettledAt(`${map} [data-testid=map]`);
+        drawnIds(`${map} [data-testid=map]`).should("deep.equal", [garden.id, city.id].sort());
+      }),
+    );
   });
 
   it("puts the last used on this Device first, then the others by title", () => {

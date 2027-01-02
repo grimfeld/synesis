@@ -2,7 +2,9 @@
 // step, doing what each step says, so a change to Dashboards that outdates the
 // Tutorial fails here (PLAN §25.13). It is also the spec's one e2e case
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
-// and, since spec #615, give it a Document card and arrange it.
+// and, since spec #615, give it a Document card and arrange it; since spec
+// #627, a Map card set up on a Place.
+import { drawnSelector, mapSettledAt } from "../../support/map";
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -25,11 +27,13 @@ function cardsSaved(path: string, what: string, ok: (f: CardsFile) => boolean) {
 }
 
 const card = () => cy.get("[data-testid=dashboard-card]");
+const docCard = () => cy.get("[data-testid=dashboard-card][data-kind=document]");
+const mapCard = () => cy.get("[data-testid=dashboard-card][data-kind=map]");
 
 describe("Tutorial: Dashboards", () => {
   beforeEach(() => cy.openApp());
 
-  it("can be followed to the end: a Dashboard made, given a Document card, arranged, and found again from the sidebar", () => {
+  it("can be followed to the end: a Dashboard made, given a Document card and a Map card, arranged, and found again from the sidebar", () => {
     // The Dashboards list lists this Tutorial.
     cy.get("[data-testid=nav-dashboards]").click();
     cy.get("[data-testid=dashboards]").should("be.visible");
@@ -74,37 +78,68 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", "The life of Moses");
     cy.tutorialNext();
 
-    // 4. Arrange it in Edit: on a computer the grip and the corner take the
-    // arrow keys (a drag does the same); removed, Undo puts it back whole.
+    // 4. Add card, Map, Set up: a Place chosen and saved; the card shows it,
+    // a picture until clicked, then a live map with its pin; Enlarge and back.
     cy.tutorialStep(3);
+    cy.docByTitle("Gethsemane").then((garden) => {
+      cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "true");
+      cy.get("[data-testid=dashboard-add-card]").click();
+      cy.get("[data-testid=dashboard-add-kind-map]").click();
+      card().should("have.length", 2);
+      mapCard().find("[data-testid=card-not-set-up] [data-testid=card-setup]").click();
+      mapCard().find("[data-testid=map-card-save]").should("be.disabled");
+      mapCard().find("[data-testid=map-card-places-search]").type("Gethsemane");
+      mapCard().find(`[data-testid=map-card-place-option][data-id="${garden.id}"]`).click();
+      mapCard().find("[data-testid=map-card-save]").should("be.enabled").click();
+      mapCard().find("[data-testid=map-card-chip]").should("have.length", 1).and("contain", "Gethsemane");
+      cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
+      mapCard().find("[data-testid=map-card-wake]").click();
+      mapCard().find("[data-testid=map-card-map]").should("have.attr", "data-phase", "live");
+      mapSettledAt("[data-testid=dashboard-card][data-kind=map] [data-testid=map]");
+      cy.get(drawnSelector(garden.id, "[data-testid=dashboard-card][data-kind=map] [data-testid=map]")).should("exist");
+      mapCard().find("[data-testid=map-card-enlarge]").click();
+      cy.get("[data-testid=map-card-enlarged]").should("be.visible").find("[data-testid=map-card-enlarged-close]").click();
+      cy.get("[data-testid=map-card-enlarged]").should("not.exist");
+      mapCard().find("[data-testid=map-card-enlarge]").should("have.focus");
+      cy.docByTitle("The life of Moses").then((d) =>
+        cardsSaved(d.path, "the Map card set up", (f) => f.cards.some((c) => c.kind === "map" && (c.choices.places as string[] | undefined)?.[0] === garden.id)),
+      );
+    });
+    cy.tutorialNext();
+
+    // 5. Arrange it in Edit: on a computer the grip and the corner take the
+    // arrow keys (a drag does the same); removed, Undo puts it back whole.
+    cy.tutorialStep(4);
     cy.get("[data-testid=dashboard-edit]").click();
     cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
-    card().find("[data-testid=card-move]").focus();
+    docCard().find("[data-testid=card-move]").focus();
     cy.focused().type("{rightarrow}");
-    card().find("[data-testid=card-resize]").focus();
+    docCard().find("[data-testid=card-resize]").focus();
     cy.focused().type("{downarrow}");
     cy.docByTitle("The life of Moses").then((d) => {
-      cardsSaved(d.path, "the card moved and made taller", (f) => f.cards[0]?.x === 1 && f.cards[0].h === 3);
-      card().find("[data-testid=card-remove]").click();
-      card().should("not.exist");
+      const doc = (f: CardsFile) => f.cards.find((c) => c.kind === "document");
+      cardsSaved(d.path, "the card moved and made taller", (f) => doc(f)?.x === 1 && doc(f)?.h === 3);
+      docCard().find("[data-testid=card-remove]").click();
+      docCard().should("not.exist");
       cy.get("[data-sonner-toast] [data-action]").click();
-      card().should("have.length", 1).find("[data-testid=document-card]").should("contain", "prayed three times");
-      cardsSaved(d.path, "the card back where it was", (f) => f.cards.length === 1 && f.cards[0].x === 1 && f.cards[0].h === 3);
+      docCard().should("have.length", 1).find("[data-testid=document-card]").should("contain", "prayed three times");
+      cardsSaved(d.path, "the card back where it was", (f) => f.cards.length === 2 && doc(f)?.x === 1 && doc(f)?.h === 3);
     });
     cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
     cy.get("[data-testid=card-move]").should("not.exist");
     cy.tutorialNext();
 
-    // 5. Try it once: leave the page, open the list again from the sidebar,
-    // and find it at the top, since it was used last, with its card.
-    cy.tutorialStep(4);
+    // 6. Try it once: leave the page, open the list again from the sidebar,
+    // and find it at the top, since it was used last, with its cards.
+    cy.tutorialStep(5);
     cy.tutorialCommand("nav.home");
     cy.get("[data-testid=dashboard-page]").should("not.exist");
     cy.get("[data-testid=nav-dashboards]").click();
     cy.get("[data-testid=dashboards-row]").first().should("have.text", "The life of Moses").click();
     cy.get("[data-testid=doc-title]").should("have.value", "The life of Moses");
     cy.get("[data-testid=dashboard-intro]").should("contain", "From Egypt to Mount Nebo");
-    card().find("[data-testid=card-title]").should("contain", "Gethsemane and prayer");
+    docCard().find("[data-testid=card-title]").should("contain", "Gethsemane and prayer");
+    mapCard().find("[data-testid=map-card-chip]").should("contain", "Gethsemane");
     cy.docByTitle("The life of Moses").then((d) => {
       expect(d.path).to.match(/^Dashboards\/.+\.md$/);
       until(
@@ -113,10 +148,12 @@ describe("Tutorial: Dashboards", () => {
         (got) => !!got?.includes("From Egypt to Mount Nebo"),
       );
       cy.docByTitle("Gethsemane and prayer").then((note) =>
-        cardsSaved(d.path, "one Document card", (f) => f.cards.length === 1).then((f) => {
+        cardsSaved(d.path, "a Document card and a Map card", (f) => f.cards.length === 2).then((f) => {
           expect(f.page).to.equal(d.id);
-          expect(f.cards[0]).to.include({ kind: "document", x: 1, y: 0, w: 2, h: 3 });
-          expect(f.cards[0].choices).to.include({ page: note.id });
+          const doc = f.cards.find((c) => c.kind === "document");
+          expect(doc).to.include({ x: 1, y: 0, w: 2, h: 3 });
+          expect(doc?.choices).to.include({ page: note.id });
+          expect(f.cards.filter((c) => c.kind === "map")).to.have.length(1);
         }),
       );
     });
