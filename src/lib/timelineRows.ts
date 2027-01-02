@@ -520,7 +520,8 @@ export const ROW_BAR_H = [14, 8, 4] as const;
  * - A point of the Subject's own Dates at a lasting Event's start or end is
  *   left out when the Event's bar is too short to show beside it
  *   (`CLUSTER_PX`): the lasting Event is what shows. Its own first mark (`bar`)
- *   always stays, so the keyboard can reach the Subject.
+ *   always stays, so the keyboard can reach the Subject, and so does a range,
+ *   drawn as a bar.
  * - The bars are drawn the own bar first, then the Events' longest first; a
  *   bar over an earlier one is thinner (`ROW_BAR_H`), so the own bar shows
  *   under every Event and the shorter of two overlapping Events over the
@@ -543,6 +544,8 @@ export function placeRow(
     (m) =>
       m === bar ||
       isBar(m) ||
+      // A range is drawn as a bar too (`rangeBar`): it never gives way.
+      m.rangeEnd != null ||
       m.type === "event" ||
       !shortEvents.some((e) => m.from === e.from || m.from === e.to),
   );

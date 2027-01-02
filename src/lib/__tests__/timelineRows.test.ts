@@ -794,6 +794,18 @@ describe("placeRow (how a Character's row draws its marks)", () => {
     ]);
   });
 
+  it("keeps a range of the Character's own that starts in a short lasting Event's year: it is drawn as a bar", () => {
+    const reign = m("reign", 300, 310, true);
+    const ruled = { ...m("jehu:ruled", 300), rangeEnd: 330 };
+    expect(placeRow([own, reign, ruled], own, x, right).placed.map((p) => p.key)).to.deep.equal([
+      "jehu:born-died",
+      "jehu:ruled",
+      "reign",
+    ]);
+    const after = { ...m("jehu:after", 310), rangeEnd: 330 };
+    expect(placeRow([own, reign, after], own, x, right).placed.map((p) => p.key)).to.include("jehu:after");
+  });
+
   it("keeps an Event's point at a short lasting Event's end: only the Character's own Dates give way", () => {
     const reign = m("reign", 300, 310, true);
     const call = m("call", 310, null, true);

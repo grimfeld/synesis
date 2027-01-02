@@ -278,6 +278,8 @@ export function layoutPickedLane(
   const extent = new Map<Placed, [number, number]>(
     placed.map((p) => [p, [labelX(p, plot), labelX(p, plot)]]),
   );
+  // A lone range has its hatched bar's ends (`placeMarks`): it is a bar here,
+  // as in the rows, never merged into a Cluster once placed.
   const isPoint = (p: Placed) => p.x2 == null;
   let cur = placed;
   let barsFirst = true;
