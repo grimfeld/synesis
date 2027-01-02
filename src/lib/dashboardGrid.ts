@@ -168,17 +168,6 @@ export function resizeInOrder<C extends GridBox>(cards: readonly C[], id: string
 }
 
 /**
- * The cards once `id` went one step up (`-1`) or down (`1`) in the reading
- * order: the two cards trade places, and no other card changes its place in
- * that order (`layInOrder`). Nothing changes at either end.
- */
-export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, step: -1 | 1, cols: number = GRID_COLUMNS): C[] {
-  const order = readingOrder(cards);
-  const i = order.findIndex((c) => c.id === id);
-  return i < 0 ? [...cards] : swapInOrder(cards, id, order[i + step]?.id ?? null, cols);
-}
-
-/**
  * The cards once `a` and `b` traded places in the reading order, the cards
  * between them and around them keeping theirs (`layInOrder`). Nothing changes
  * when either is missing.
