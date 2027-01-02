@@ -163,3 +163,60 @@ describe("An Artifact's picture", () => {
     cy.get("[role=dialog]").should("contain", "Couverture").and("not.contain", "Image");
   });
 });
+
+// Ticket #676: a click or tap on the picture shows it full screen; closing it
+// returns the keyboard focus to the picture.
+describe("An Artifact's picture, full screen", () => {
+  beforeEach(() => {
+    cy.viewport(1280, 800);
+    cy.answer("read_attachment", () => SCROLL);
+    open("Great Isaiah Scroll", { cover: "Attachments/great isaiah scroll.png" });
+  });
+
+  /** The full-screen picture fills the window and shows the same picture. */
+  const shownFullScreen = () => {
+    cy.get(pic("fullscreen")).should("be.visible");
+    cy.get(pic("fullscreen-image"))
+      .should("be.visible")
+      .and("have.attr", "src", SCROLL)
+      .and("have.attr", "alt", "Great Isaiah Scroll")
+      .then(($img) => {
+        const box = $img[0].getBoundingClientRect();
+        // 800×400 at 1280×800: as wide as the window allows, past the page's picture.
+        expect(box.width).to.be.greaterThan(1100);
+      });
+  };
+
+  it("opens on a click and closes on its close button, the focus back on the picture", () => {
+    cy.get(pic("open")).click();
+    shownFullScreen();
+    cy.get(pic("fullscreen-close")).should("have.focus").click();
+    cy.get(pic("fullscreen")).should("not.exist");
+    cy.get(pic("open")).should("have.focus");
+  });
+
+  it("opens from the keyboard and closes on Escape, the focus back on the picture", () => {
+    // A real key press (`cy.press`): a synthetic `type` on a button clicks nothing.
+    cy.get(pic("open")).focus().should("have.focus");
+    cy.press(Cypress.Keyboard.Keys.SPACE);
+    shownFullScreen();
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get(pic("fullscreen")).should("not.exist");
+    cy.get(pic("open")).should("have.focus");
+  });
+
+  it("closes on a click on the picture itself, the focus back on the picture", () => {
+    cy.get(pic("open")).click();
+    cy.get(pic("fullscreen-image")).click();
+    cy.get(pic("fullscreen")).should("not.exist");
+    cy.get(pic("open")).should("have.focus");
+  });
+
+  it("says in French what the buttons do", () => {
+    cy.bridge("set_language", { lang: "fr" });
+    cy.openApp();
+    cy.openDoc("Great Isaiah Scroll");
+    cy.get(pic("open")).should("have.attr", "aria-label", "Voir l’image en plein écran").click();
+    cy.get(pic("fullscreen-close")).should("have.attr", "aria-label", "Fermer");
+  });
+});
