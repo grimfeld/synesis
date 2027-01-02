@@ -493,6 +493,7 @@ export const fr: Dict = {
     lat: "Latitude",
     locator: "Repère",
     lon: "Longitude",
+    made_from: "Fait à partir de",
     modern_name: "Nom moderne",
     mother: "Mère",
     occasion: "Occasion",

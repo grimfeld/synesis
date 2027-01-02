@@ -571,6 +571,7 @@ export const en = {
     lat: "Latitude",
     locator: "Locator",
     lon: "Longitude",
+    made_from: "Made from",
     modern_name: "Modern name",
     mother: "Mother",
     occasion: "Occasion",
