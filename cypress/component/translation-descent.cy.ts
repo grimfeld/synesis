@@ -14,10 +14,11 @@ const row = `${section} [data-testid=descent-made-from-row]`;
 const remove = `${section} [data-testid=descent-made-from-remove]`;
 const add = `${section} [data-testid=descent-made-from-add]`;
 const empty = `${section} [data-testid=descent-made-from-empty]`;
-const leftOut = `${section} [data-testid=descent-left-out]`;
+const leftOut = `${section} [data-testid=descent-made-from-left-out]`;
 const fromIt = "[data-testid=descent-made-from-it]";
 const fromItRow = `${fromIt} [data-testid=descent-made-from-it-row]`;
 const fromItEmpty = `${fromIt} [data-testid=descent-made-from-it-empty]`;
+const fromItAdd = `${fromIt} [data-testid=descent-made-from-it-add]`;
 const picker = "[data-testid=descent-picker-input]";
 
 const make = (title: string, made_from?: string[]) =>
@@ -40,6 +41,7 @@ describe("A Translation's Descent", () => {
     cy.get(add).should("be.visible");
     cy.get(fromItEmpty).should("be.visible");
     cy.get(fromItRow).should("not.exist");
+    cy.get(fromItAdd).should("be.visible");
     // Its own section holds it: Properties does not offer it again.
     cy.get("[data-testid=hub-properties] [data-testid=property-made_from]").should("not.exist");
   });
@@ -69,9 +71,22 @@ describe("A Translation's Descent", () => {
     cy.get(picker).clear().type("Vulg");
     cy.get("[data-testid=picker-option]").contains("Vulgate").click();
     cy.get(row).should("have.length", 2).eq(1).should("contain", "Vulgate");
+    // The focus goes to the Translation added.
+    cy.get(row).eq(1).find("button").first().should("have.focus");
     writtenMatches("Old Latin", /made_from:[\s\S]*Septuagint[\s\S]*\[\[Vulgate\]\]/);
     cy.openDoc("Vulgate");
     cy.get(fromItRow).should("contain", "Old Latin");
+  });
+
+  it("creates a Translation from the picker and adds it, the focus on it", () => {
+    make("Old Latin");
+    open("Old Latin");
+    cy.get(add).click();
+    cy.get(picker).type("Hexapla");
+    cy.get("[data-testid=picker-create]").click();
+    cy.get(row).should("have.length", 1).and("contain", "Hexapla").and("not.have.attr", "data-problem");
+    cy.get(row).find("button").first().should("have.focus");
+    writtenMatches("Old Latin", /\[\[Hexapla\]\]/);
   });
 
   it("removes a Translation, moving the focus to the next one, else to Add", () => {
@@ -88,6 +103,44 @@ describe("A Translation's Descent", () => {
     writtenMatches("Old Latin", /Masoretic/, { not: true });
   });
 
+  it("moves the focus on when the first of two identical entries is removed", () => {
+    make("Old Latin", ["[[Septuagint]]", "[[Septuagint]]"]);
+    open("Old Latin");
+    cy.get(row).should("have.length", 2);
+    cy.get(remove).first().click();
+    cy.get(row).should("have.length", 1);
+    cy.get(remove).first().should("have.focus");
+  });
+
+  it("adds a Translation made from it, writing this page into that one's Made from", () => {
+    make("Old Latin");
+    open("Septuagint");
+    cy.get(fromItAdd).click();
+    cy.get(picker).should("have.focus").type("Septua");
+    // Not the page itself, nor one already made from it.
+    cy.get("[data-testid=picker-option]").should("not.exist");
+    cy.get(picker).clear().type("Vulg");
+    cy.get("[data-testid=picker-option]").should("not.exist");
+    cy.get(picker).clear().type("Old Lat");
+    cy.get("[data-testid=picker-option]").contains("Old Latin").click();
+    cy.get(`${fromItRow}[data-id]`).contains("Old Latin").should("exist");
+    cy.docByTitle("Old Latin").then((d) => cy.get(`${fromItRow}[data-id="${d.id}"]`).should("have.focus"));
+    // Stored once, on the later Translation.
+    writtenMatches("Old Latin", /made_from:[\s\S]*\[\[Septuagint\]\]/);
+    writtenMatches("Septuagint", /Old Latin/, { not: true });
+    cy.openDoc("Old Latin");
+    cy.get(row).should("have.length", 1).and("contain", "Septuagint");
+  });
+
+  it("creates a Translation made from it from the picker, the focus on it", () => {
+    open("Septuagint");
+    cy.get(fromItAdd).click();
+    cy.get(picker).type("Old Latin");
+    cy.get("[data-testid=picker-create]").click();
+    cy.docByTitle("Old Latin").then((d) => cy.get(`${fromItRow}[data-id="${d.id}"]`).should("have.focus"));
+    writtenMatches("Old Latin", /made_from:[\s\S]*\[\[Septuagint\]\]/);
+  });
+
   it("leaves out a link to itself and one to a page that is not a Translation, saying why", () => {
     cy.bridge("create_document", { docType: "character", title: "Jerome of Stridon", fields: {} });
     make("Old Latin", ["[[Old Latin]]", "[[Jerome of Stridon]]", "[[Septuagint]]"]);
@@ -97,9 +150,9 @@ describe("A Translation's Descent", () => {
     cy.get(`${leftOut}[data-kind=self_link]`).should("contain", "Old Latin");
     cy.get(`${leftOut}[data-kind=not_a_translation]`).should("contain", "Jerome of Stridon");
     // What was left out can be removed from the file here, the focus going on.
-    cy.get(`${leftOut}[data-kind=self_link] [data-testid=descent-left-out-remove]`).click();
+    cy.get(`${leftOut}[data-kind=self_link] [data-testid=descent-made-from-left-out-remove]`).click();
     cy.get(`${leftOut}[data-kind=self_link]`).should("not.exist");
-    cy.get("[data-testid=descent-left-out-remove]").should("have.focus");
+    cy.get("[data-testid=descent-made-from-left-out-remove]").should("have.focus");
     writtenMatches("Old Latin", /\[\[Old Latin\]\]/, { not: true });
   });
 

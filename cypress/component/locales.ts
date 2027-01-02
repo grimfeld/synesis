@@ -179,7 +179,8 @@ describe("Locale layout", () => {
           cy.openApp();
           cy.openDoc(title);
           cy.get("[data-testid=descent-made-from-row]").should("have.length", 2);
-          cy.get("[data-testid=descent-left-out]").should("have.attr", "data-kind", "self_link");
+          cy.get("[data-testid=descent-made-from-left-out]").should("have.attr", "data-kind", "self_link");
+          cy.get("[data-testid=descent-made-from-it-add]").scrollIntoView().should("be.visible");
           cy.get("[data-testid=descent-made-from-it-row]").scrollIntoView().should("contain", child);
           // One column: the Translations made from it stand under Made from.
           cy.get("[data-testid=descent-made-from]").then(($a) =>

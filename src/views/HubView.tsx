@@ -209,7 +209,8 @@ export function HubView({ id }: { id: string }) {
     fetch: () => api.boardsReferencing(id),
   });
   // A Translation's Descent sections list the pages on either side of it:
-  // they are not listed again among its backlinks (spec #686).
+  // they are not listed again among its backlinks (spec #686). Asked once,
+  // here, for both.
   const isTranslation = doc?.summary.type === "translation";
   const { data: descent } = useDescent(id, mtime ?? 0, isTranslation);
   const backlinks = useMemo(
@@ -524,6 +525,7 @@ export function HubView({ id }: { id: string }) {
               added={added}
               status={d.status}
               eventCharacters={eventCharacters}
+              descent={(isTranslation && descent) || undefined}
             />
             {boards.length > 0 && (
               <Section
@@ -1383,10 +1385,10 @@ const HUB_SECTIONS: Record<
       <TranslationSection doc={doc} fm={fm} onFmChange={onFmChange} />
     ),
     // Its Descent (spec #686), one list under the other at every width.
-    after: ({ doc, fm }) => (
+    after: ({ doc, fm, descent }) => (
       <>
         <MadeFromSection doc={doc} fm={fm} />
-        <MadeFromItSection doc={doc} />
+        <MadeFromItSection doc={doc} descent={descent} />
       </>
     ),
   },

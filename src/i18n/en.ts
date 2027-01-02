@@ -889,11 +889,15 @@ export const en = {
   },
   /** A Translation's Descent on its page (spec #686): Made from, and the Translations made from it. */
   descent: {
-    made_from: "Made from",
     made_from_empty: "Not made from another Translation yet.",
     made_from_it: "Translations made from it",
     made_from_it_empty: "Nothing made from it yet.",
     add: "Add Translation",
+    /** Under Translations made from it: picking one writes this page into its Made from. */
+    add_made_from_it: "Add a Translation made from it",
+    /** Why adding a Translation made from it wrote nothing: that Translation's Made from is left as it is. */
+    made_from_unreadable: (translation: string) =>
+      `${translation}'s Made from is written in a form the app cannot change without risk. Edit it on ${translation}'s page.`,
     search: "Search Translations…",
     create: (name: string) => `Create Translation “${name}”`,
     /** A Made from link to the page itself, left out of the list; the file keeps it. */

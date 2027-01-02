@@ -1,44 +1,30 @@
-// A Translation's Descent on its page (CONTEXT.md, Descent; spec #686): its
-// written Made from entries split into those listed and those left out, as
-// the engine reads them (`crates/engine/src/descent.rs`), and the backlinks
-// its Descent sections already list. Pure, so it is tested without a Vault.
+// A Translation's Descent on its page (CONTEXT.md, Descent; spec #686): the
+// written Made from entries left out of its list, as the engine leaves them
+// out (`crates/engine/src/descent.rs`), and the backlinks its Descent
+// sections already list. Pure, so it is tested without a Vault.
 import type { Backlink, Descent, DocSummary } from "./api";
-import type { NameIndex } from "./names";
-import { tieRows, type TieRow } from "./tieList";
-
-/** The Property a Translation names what it was made from in. */
-export const MADE_FROM = "made_from";
+import type { TieRow } from "./tieList";
 
 /** A written Made from entry left out of the list, and why (the file keeps it). */
 export interface LeftOutRow {
-  entry: string;
-  index: number;
-  doc: DocSummary;
+  row: TieRow & { doc: DocSummary };
   why: "self_link" | "not_a_translation";
 }
 
 /**
- * The entries of a Translation's `made_from`, as written: `listed` are the
- * Translations it names, and the links naming no page (shown as a missing
- * page, as a tie section shows one) or written as no link; `leftOut` the
- * link to the page itself and the links to a page of another type, each with
- * its reason, as the engine leaves them out.
+ * Which of a Translation's `made_from` entries (`tieRows`, of type
+ * `translation`) are left out of its list, each with its reason, as the
+ * engine leaves them out: the link to the page itself, and the links to a
+ * page of another type. Every other entry is listed, a link to no page as a
+ * missing page.
  */
-export function madeFromRows(
-  entries: string[],
-  self: string,
-  docs: DocSummary[],
-  names?: NameIndex,
-): { listed: TieRow[]; leftOut: LeftOutRow[] } {
-  const listed: TieRow[] = [];
-  const leftOut: LeftOutRow[] = [];
-  for (const r of tieRows(entries, "translation", docs, names)) {
-    if (r.doc && r.doc.id === self) leftOut.push({ entry: r.entry, index: r.index, doc: r.doc, why: "self_link" });
-    else if (r.doc && r.problem === "wrong_type")
-      leftOut.push({ entry: r.entry, index: r.index, doc: r.doc, why: "not_a_translation" });
-    else listed.push(r);
-  }
-  return { listed, leftOut };
+export function madeFromLeftOut(rows: TieRow[], self: string): LeftOutRow[] {
+  return rows.flatMap((r): LeftOutRow[] => {
+    if (!r.doc) return [];
+    if (r.doc.id === self) return [{ row: { ...r, doc: r.doc }, why: "self_link" }];
+    if (r.problem === "wrong_type") return [{ row: { ...r, doc: r.doc }, why: "not_a_translation" }];
+    return [];
+  });
 }
 
 /**
@@ -54,10 +40,4 @@ export function withoutDescent(backlinks: Backlink[], descent: Descent | null | 
   ]);
   if (listed.size === 0) return backlinks;
   return backlinks.filter((b) => !listed.has(b.doc.id));
-}
-
-/** The item after `removed` in `keys`, where the focus goes once it is removed; null when none. */
-export function nextFocus(keys: string[], removed: string): string | null {
-  const at = keys.indexOf(removed);
-  return at >= 0 && at + 1 < keys.length ? keys[at + 1] : null;
 }

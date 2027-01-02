@@ -106,6 +106,8 @@ describe("Tutorial: Translations", () => {
     cy.hubTitle("Masoretic Text");
     // Beside the demo vault's own Septuagint and Vulgate.
     cy.get(fromItRow).should("contain", "Peshitta").and("contain", "Septuagint").and("contain", "Vulgate");
+    // From the other side too: Add a Translation made from it.
+    cy.get("[data-testid=descent-made-from-it] [data-testid=descent-made-from-it-add]").should("be.visible");
     cy.tutorialNext();
 
     // 5. The sidebar's group, the Timeline's section below the others, folded
