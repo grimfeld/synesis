@@ -91,20 +91,37 @@ export function readingOrder<C extends GridBox>(cards: readonly C[]): C[] {
 
 /**
  * The cards once `id` went one step up (`-1`) or down (`1`) in the reading
- * order: of the two cards that trade, the one going up takes the other's
- * place, and the grid settles under it. Nothing changes at either end.
+ * order: the two cards trade places, and no other card changes its place in
+ * that order. Going down the new order, each card keeps its place unless it
+ * would read before the card ahead of it or cover a card already placed;
+ * then it goes down until neither. Nothing changes at either end.
  */
 export function moveInOrder<C extends GridBox>(cards: readonly C[], id: string, step: -1 | 1, cols: number = GRID_COLUMNS): C[] {
   const order = readingOrder(cards);
   const i = order.findIndex((c) => c.id === id);
   const j = i + step;
   if (i < 0 || j < 0 || j >= order.length) return [...cards];
-  const [up, down] = step < 0 ? [order[i], order[j]] : [order[j], order[i]];
-  return settle(
-    cards.map((c) => (c === up ? clampToGrid({ ...c, x: down.x, y: down.y }, cols) : c)),
-    up.id,
-    cols,
-  );
+  const target = [...order];
+  [target[i], target[j]] = [order[j], order[i]];
+  const spot = new Map<C, { x: number; y: number }>([
+    [order[i], { x: order[j].x, y: order[j].y }],
+    [order[j], { x: order[i].x, y: order[i].y }],
+  ]);
+  const placed: GridBox[] = [];
+  const moved = new Map<C, C>();
+  for (const c of target) {
+    let cur = clampToGrid({ ...c, ...spot.get(c) }, cols);
+    const prev = placed[placed.length - 1];
+    if (prev && (cur.y < prev.y || (cur.y === prev.y && cur.x <= prev.x))) cur = { ...cur, y: cur.x > prev.x ? prev.y : prev.y + 1 };
+    for (let hit = placed.filter((p) => overlaps(p, cur)); hit.length; hit = placed.filter((p) => overlaps(p, cur)))
+      cur = { ...cur, y: Math.max(...hit.map((p) => p.y + p.h)) };
+    placed.push(cur);
+    moved.set(c, cur);
+  }
+  return cards.map((c) => {
+    const m = moved.get(c)!;
+    return m.x === c.x && m.y === c.y && m.w === c.w && m.h === c.h ? c : m;
+  });
 }
 
 /** Below this width, in pixels, the grid's four columns are too narrow: one column. */

@@ -477,10 +477,9 @@ describe("Dashboard cards on a phone, in a narrow Pane and from the keyboard", (
       cardEl("c").find("[data-testid=card-move-up]").click();
       shownOrder().should("deep.equal", ["c", "a", "b"]);
       cardEl("c").find("[data-testid=card-move-down]").should("have.focus");
-      cardsSaved(d, "the new order saved", (f) => {
-        const at = (id: string) => f.cards.find((c) => c.id === id)!;
-        return at("c").y < at("a").y && at("a").y <= at("b").y;
-      });
+      cardsSaved(d, "the new order saved", (f) =>
+        [...f.cards].sort((p, q) => p.y - q.y || p.x - q.x).map((c) => c.id).join() === "c,a,b",
+      );
       cy.focused().click();
       shownOrder().should("deep.equal", ["a", "c", "b"]);
       cardEl("c").find("[data-testid=card-move-down]").should("have.focus");

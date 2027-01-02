@@ -107,11 +107,11 @@ describe("readingOrder", () => {
 describe("moveInOrder", () => {
   const order = (cards: Box[]) => readingOrder(cards).map((c) => c.id);
 
-  it("moves a card up before the one it followed, taking its place", () => {
+  it("moves a card up before the one it followed: the two trade places", () => {
     const cards = [box("a", 0, 0, 2, 2), box("b", 2, 0, 2, 2), box("c", 0, 2, 2, 2)];
     const out = moveInOrder(cards, "c", -1, 4);
     expect(order(out)).toEqual(["a", "c", "b"]);
-    expect(places(out)).toEqual(["a@0,0 2x2", "b@2,2 2x2", "c@2,0 2x2"]);
+    expect(places(out)).toEqual(["a@0,0 2x2", "b@0,2 2x2", "c@2,0 2x2"]);
   });
 
   it("moves a card down after the one that followed it", () => {
@@ -125,11 +125,60 @@ describe("moveInOrder", () => {
     expect(order(moveInOrder(cards, "a", 1, 4))).toEqual(["b", "a"]);
   });
 
-  it("keeps a wide card going up inside the columns", () => {
+  it("keeps a wide card going up inside the columns, and only one step up", () => {
     const cards = [box("a", 0, 0), box("b", 2, 0), box("c", 0, 1, 4, 1)];
     const out = moveInOrder(cards, "c", -1, 4);
-    expect(places(out)).toEqual(["a@0,1 1x1", "b@2,1 1x1", "c@0,0 4x1"]);
-    expect(order(out)).toEqual(["c", "a", "b"]);
+    expect(places(out)).toEqual(["a@0,0 1x1", "b@0,2 1x1", "c@0,1 4x1"]);
+    expect(order(out)).toEqual(["a", "c", "b"]);
+  });
+
+  it("moving a card down trades it with the next card only (four 2x2 cards)", () => {
+    const cards = [box("a", 0, 0, 2, 2), box("b", 2, 0, 2, 2), box("c", 0, 2, 2, 2), box("d", 2, 2, 2, 2)];
+    expect(order(moveInOrder(cards, "a", 1, 4))).toEqual(["b", "a", "c", "d"]);
+  });
+
+  it("moving a card down trades it with the next card only (a row of four)", () => {
+    const cards = [box("a", 0, 0), box("b", 1, 0), box("c", 2, 0), box("d", 3, 0)];
+    expect(order(moveInOrder(cards, "b", 1, 4))).toEqual(["a", "c", "b", "d"]);
+  });
+
+  it("swaps exactly the card and its neighbour in the reading order, on any layout (seeded)", () => {
+    // mulberry32: the same layouts every run, so a failure can be replayed.
+    let seed = 0x615;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
+    const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (let run = 0; run < 500; run++) {
+      const cols = rand() < 0.8 ? 4 : int(1, 6);
+      let cards: Box[] = [];
+      for (let n = int(2, 9), k = 0; k < n; k++) {
+        const w = int(1, Math.min(cols, 4));
+        const h = int(1, 3);
+        const id = `k${k}`;
+        if (rand() < 0.5) cards = [...cards, { id, ...placeNew(cards, w, h, cols), w, h }];
+        else cards = settle([...cards, box(id, int(0, cols - w), int(0, 6), w, h)], id, cols);
+      }
+      const before = order(cards);
+      for (let i = 0; i < before.length; i++)
+        for (const step of [-1, 1] as const) {
+          const j = i + step;
+          const out = moveInOrder(cards, before[i], step, cols);
+          const want = [...before];
+          if (j >= 0 && j < want.length) [want[i], want[j]] = [want[j], want[i]];
+          const label = JSON.stringify({ run, cols, id: before[i], step, cards: places(cards) });
+          expect(order(out), label).toEqual(want);
+          expect(out.map((c) => `${c.id} ${c.w}x${c.h}`), label).toEqual(cards.map((c) => `${c.id} ${c.w}x${c.h}`));
+          for (const a of out) {
+            expect(a.x >= 0 && a.y >= 0 && a.x + a.w <= cols, label).toBe(true);
+            for (const b of out) if (a !== b) expect(overlap(a, b), label).toBe(false);
+          }
+        }
+    }
   });
 
   it("leaves the first card's way up and the last card's way down as they are", () => {
