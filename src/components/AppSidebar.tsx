@@ -79,6 +79,7 @@ const ORDER: DocType[] = [
   "character",
   "place",
   "event",
+  "translation",
 ];
 
 const SettingsIcon = VIEW_REGISTRY.settings.icon;
