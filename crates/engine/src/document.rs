@@ -23,12 +23,13 @@ pub enum DocType {
     Concept,
     Event,
     Journey,
+    Translation,
     Dashboard,
     Other,
 }
 
 impl DocType {
-    pub const ALL: [DocType; 13] = [
+    pub const ALL: [DocType; 14] = [
         DocType::Note,
         DocType::Clipping,
         DocType::Composition,
@@ -41,6 +42,7 @@ impl DocType {
         DocType::Concept,
         DocType::Event,
         DocType::Journey,
+        DocType::Translation,
         DocType::Dashboard,
     ];
 
@@ -58,6 +60,7 @@ impl DocType {
             DocType::Concept => "concept",
             DocType::Event => "event",
             DocType::Journey => "journey",
+            DocType::Translation => "translation",
             DocType::Dashboard => "dashboard",
             DocType::Other => "other",
         }
@@ -77,6 +80,7 @@ impl DocType {
             "concept" => DocType::Concept,
             "event" => DocType::Event,
             "journey" => DocType::Journey,
+            "translation" => DocType::Translation,
             "dashboard" => DocType::Dashboard,
             _ => return None,
         })
@@ -95,6 +99,7 @@ impl DocType {
             DocType::Concept => "Concepts",
             DocType::Event => "Events",
             DocType::Journey => "Journeys",
+            DocType::Translation => "Translations",
             DocType::Dashboard => "Dashboards",
             DocType::Other => "",
         }
@@ -111,6 +116,7 @@ impl DocType {
             "Concepts" => DocType::Concept,
             "Events" => DocType::Event,
             "Journeys" => DocType::Journey,
+            "Translations" => DocType::Translation,
             "Dashboards" => DocType::Dashboard,
             _ => return None,
         })
@@ -129,6 +135,7 @@ impl DocType {
                     | DocType::Concept
                     | DocType::Event
                     | DocType::Journey
+                    | DocType::Translation
             )
     }
 
@@ -1507,6 +1514,7 @@ mod doctype_tests {
             DocType::Concept,
             DocType::Event,
             DocType::Journey,
+            DocType::Translation,
         ] {
             assert!(t.is_hub(), "{t:?} should be a Hub");
         }
@@ -1520,9 +1528,9 @@ mod doctype_tests {
         for t in [DocType::Book, DocType::Chapter, DocType::Verse] {
             assert!(!t.is_creatable(), "{t:?} must not be creatable");
         }
-        // The ten the New dialog offers.
+        // The eleven the New dialog offers.
         let creatable: Vec<_> = DocType::ALL.iter().filter(|t| t.is_creatable()).collect();
-        assert_eq!(creatable.len(), 10);
+        assert_eq!(creatable.len(), 11);
     }
 
     #[test]

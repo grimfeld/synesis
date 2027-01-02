@@ -18,6 +18,7 @@ export type DocType =
   | "concept"
   | "event"
   | "journey"
+  | "translation"
   | "dashboard"
   | "other";
 

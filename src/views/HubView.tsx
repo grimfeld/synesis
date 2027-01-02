@@ -1238,6 +1238,7 @@ const HUB_SECTIONS: Record<
     // The Events naming it, read-only: no Add on a Journey's Hub (spec #363).
     after: ({ doc }) => <HubEventsSection doc={doc} />,
   },
+  translation: null,
   event: {
     after: (p) => (
       <>

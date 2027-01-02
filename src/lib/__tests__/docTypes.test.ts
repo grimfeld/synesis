@@ -230,6 +230,10 @@ describe("FRONTMATTER", () => {
       start: "47 CE",
       end: "48 CE",
     });
+    // A Translation's start and end, each of which may be a range.
+    expect(FRONTMATTER.translation!({ start: "382–405 CE", end: "" })).toEqual({
+      start: "382–405 CE",
+    });
     // Half a Span is the common case: the demo vault has Characters with a
     // death and no birth.
     expect(FRONTMATTER.character!({ died: "1037 BCE" })).toEqual({
@@ -259,6 +263,7 @@ describe("SPAN", () => {
     expect(SPAN.character).toEqual(["born", "died"]);
     expect(SPAN.event).toEqual(["start", "end"]);
     expect(SPAN.journey).toEqual(["start", "end"]);
+    expect(SPAN.translation).toEqual(["start", "end"]);
     // When a city or a kingdom existed (CONTEXT.md, Place).
     expect(SPAN.place).toEqual(["start", "end"]);
   });
@@ -304,8 +309,8 @@ describe("dateAdds", () => {
     ]);
   });
 
-  it("offers an Event, a Journey and a Place a Span", () => {
-    for (const t of ["event", "journey", "place"] as DocType[]) {
+  it("offers an Event, a Journey, a Translation and a Place a Span", () => {
+    for (const t of ["event", "journey", "translation", "place"] as DocType[]) {
       expect(dateAdds(t, [])[0]).toEqual({
         kind: "pair",
         names: ["start", "end"],
