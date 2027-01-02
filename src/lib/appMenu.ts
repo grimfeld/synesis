@@ -2,14 +2,16 @@
 // menu takes its shortcuts before the page does, so its Close, on Cmd+W, no
 // longer closes the Window itself: it tells the Window in front, which closes
 // its tab shown when it has one to close, else itself, as Close Window did.
+// Each Window listens for it on itself only: a listener on every target would
+// hear the Close sent to another Window too.
 //
 // A Command the menu holds (`inAppMenu`) runs from the menu there, and the
 // window's keydown leaves its key alone, so one Cmd+W never closes twice.
 // Elsewhere (Windows, Linux, the web build) there is no such menu and the
 // keydown runs it as any other shortcut.
-import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useEffect, useRef, type RefObject } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { IS_MAC } from "@/lib/keys";
 import { windowsOffered } from "@/lib/windows";
 import type { Command } from "@/lib/commands";
@@ -35,18 +37,23 @@ export function menuClose(commands: Command[], closeWindow: () => void): void {
 }
 
 /**
- * Run the menu's Commands when the menu asks, in the desktop app on macOS.
+ * Listen to the menu's Close, in the desktop app on macOS, from the moment the
+ * Window starts: before a Vault is open too, when Close closes the Window.
+ * The returned ref holds the Commands it runs, filled once a Vault is open
+ * (`Shortcuts` in `App.tsx`) and empty until then or during a Delivery.
  * Closing the Window goes the way the window's close button does: the main
  * Window hides or quits in the shell, a secondary one saves first (`windows.ts`).
  */
-export function useAppMenuCommands(commands: Command[]): void {
-  const latest = useRef(commands);
-  latest.current = commands;
+export function useAppMenu(): RefObject<Command[]> {
+  const commands = useRef<Command[]>([]);
   useEffect(() => {
     if (!appMenuHoldsKeys()) return;
-    const unlisten = listen(MENU_CLOSE_EVENT, () =>
-      menuClose(latest.current, () => void getCurrentWindow().close().catch(console.error)),
+    // The shell sends it to the Window in front by label (`emit_to`): heard
+    // here only when listening on this Window, not on every target.
+    const unlisten = getCurrentWebviewWindow().listen(MENU_CLOSE_EVENT, () =>
+      menuClose(commands.current, () => void getCurrentWindow().close().catch(console.error)),
     );
     return () => void unlisten.then((f) => f()).catch(console.error);
   }, []);
+  return commands;
 }

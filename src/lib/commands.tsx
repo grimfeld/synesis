@@ -87,7 +87,7 @@ export interface Command {
   /**
    * The app menu holds this shortcut on macOS in the desktop app
    * (`src-tauri/src/menu.rs`) and runs the Command from there
-   * (`useAppMenuCommands`), so the window's own keydown leaves the key to it.
+   * (`useAppMenu`), so the window's own keydown leaves the key to it.
    */
   inAppMenu?: boolean;
   keywords?: string;
@@ -215,7 +215,7 @@ export function tabCommands(
     ...going,
   ];
   // Closing: only with a tab to close. With one left, Cmd+W on macOS closes
-  // the Window (the app menu, `useAppMenuCommands`) and Ctrl+W elsewhere does nothing.
+  // the Window (the app menu, `useAppMenu`) and Ctrl+W elsewhere does nothing.
   if (s.tabs.tabs.length > 1)
     list.push({
       id: "tab.close",

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type RefObject } from "react";
 import { LangContext } from "./i18n";
 import { StoreProvider, useStore } from "./lib/store";
 import { AppearanceProvider } from "./lib/appearance";
@@ -33,17 +33,24 @@ import { DemoBanner } from "./components/DemoBanner";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { Panes } from "./components/Panes";
 import { TabRow } from "./components/Tabs";
-import { keyedInWindow, useAppMenuCommands } from "@/lib/appMenu";
+import { keyedInWindow, useAppMenu } from "@/lib/appMenu";
+import type { Command } from "./lib/commands";
 
-/** Global keyboard shortcuts come from the Command registry. */
-function Shortcuts() {
+/**
+ * Global keyboard shortcuts come from the Command registry; `menu` holds the
+ * ones the app menu runs on macOS (`useAppMenu`), none once the Vault closes.
+ */
+function Shortcuts({ menu }: { menu: RefObject<Command[]> }) {
   const commands = useCommands();
   const s = useStore();
   // The Delivery view owns the keyboard: nothing under it may be opened,
   // navigated or edited mid-talk (PLAN §23.8).
   const delivering = s.delivery !== null;
   // The menu's Close closes the Window mid-talk, as before tabs.
-  useAppMenuCommands(delivering ? [] : commands);
+  useEffect(() => {
+    menu.current = delivering ? [] : commands;
+    return () => void (menu.current = []);
+  }, [menu, commands, delivering]);
   useEffect(() => {
     if (delivering) return;
     const onKey = (e: KeyboardEvent) => {
@@ -121,6 +128,9 @@ function PaneView() {
 
 function Shell() {
   const s = useStore();
+  // Listening from the start: with no Vault open (Welcome, a Window still
+  // opening its Vault) the menu's Close closes the Window.
+  const menu = useAppMenu();
 
   useEffect(() => {
     let unPair: (() => void) | undefined;
@@ -172,7 +182,7 @@ function Shell() {
         </div>
       </SidebarInset>
       <Dialogs />
-      <Shortcuts />
+      <Shortcuts menu={menu} />
       {s.delivery && (
         <DeliveryView key={s.delivery.id} id={s.delivery.id} />
       )}
