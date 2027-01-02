@@ -1,5 +1,8 @@
 import type { DistanceUnit, StopStatus } from "@/lib/api";
 
+/** `s` ending a sentence: its full stop, unless it ends in one already ("av. n. è."). */
+const stop = (s: string) => (s.endsWith(".") ? s : `${s}.`);
+
 export const en = {
   app: "Synesis",
   demo_banner: "Demo: a sample vault in your browser. Nothing you write is kept.",
@@ -591,6 +594,8 @@ export const en = {
     guess: "Guess (?)",
     year: "Year",
     year_invalid: "Year must be 1 or more",
+    /** Opened on a range, which the picker cannot show (ADR 0036). */
+    range: "This Date is a range. Picking a year replaces it.",
     era: "Era",
     month: "Month",
     day: "Day",
@@ -627,6 +632,19 @@ export const en = {
   },
   date_precision: { year: "year", month: "month", day: "day" },
   /** Why a Date field's value is not a Date, under the field as you type. */
+  /**
+   * The line under a Date field when the Date is a range: one moment within
+   * its years, not a Span (ADR 0036). `from` and `to` are the years, the era
+   * after the first only when the range crosses eras.
+   */
+  date_range: {
+    exact: (from: string, to: string) =>
+      `One moment between ${from} and ${stop(to)} For a start and an end, use two Dates.`,
+    approximate: (from: string, to: string) =>
+      `Approximate: one moment between ${from} and ${stop(to)} For a start and an end, use two Dates.`,
+    guess: (from: string, to: string) =>
+      `A guess: one moment between ${from} and ${stop(to)} For a start and an end, use two Dates.`,
+  },
   date_errors: {
     no_era: "Not a Date: no era. Add BCE or CE, as in “c. 1513 BCE”.",
     unknown_month: "Not a Date: unknown month. Write it like “14 Nisan 33 CE”.",
