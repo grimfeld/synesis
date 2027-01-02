@@ -198,8 +198,25 @@ describe("Tutorial: Hubs & Backlinks", () => {
     cy.hubTitle("Jesus");
     cy.tutorialNext();
 
-    // 9. Do it once: write an About on a Hub whose About is empty.
+    // 9. A Dashboard about a Source, from the Command its Dashboards line's
+    // button is: named after it, one List card; Back, and the line lists it.
     cy.tutorialStep(8);
+    const source = "Jesus, the Way";
+    cy.openDoc(source);
+    cy.hubTitle(source);
+    cy.get("[data-testid=hub-dashboard]").should("not.exist");
+    cy.get("[data-testid=hub-dashboard-new]").should("be.visible");
+    cy.tutorialCommand("doc.new_dashboard");
+    cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", source);
+    cy.get("[data-testid=dashboard-card]").should("have.length", 1).and("have.attr", "data-kind", "list");
+    cy.get("[data-testid=list-card-item]").should("have.length.greaterThan", 0);
+    cy.tutorialCommand("nav.back");
+    cy.hubTitle(source);
+    cy.get("[data-testid=hub-dashboard]").should("have.length", 1).and("contain", source);
+    cy.tutorialNext();
+
+    // 10. Do it once: write an About on a Hub whose About is empty.
+    cy.tutorialStep(9);
     cy.openDoc("Timothy");
     cy.hubTitle("Timothy");
     cy.get("[data-testid=hub-about] button").contains("Add a note about Timothy").click();

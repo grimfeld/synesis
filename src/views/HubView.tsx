@@ -59,6 +59,8 @@ import type { EventForm } from "@/lib/hubEvents";
 import { live } from "@/lib/live";
 import { checkNewProperty, nameProblem } from "@/lib/propertyName";
 import { useQuery } from "@/lib/useQuery";
+import { listsDashboards, offersNewDashboard } from "@/lib/newDashboard";
+import { DashboardsLine } from "./dashboard/DashboardsLine";
 import { placesOfScripture } from "@/lib/placesOf";
 import { onAllTimelinesLeftOut } from "@/lib/eventShows";
 import { HUB_TIES, tieEntry, tiesLeftOut } from "@/lib/tieList";
@@ -508,6 +510,7 @@ export function HubView({ id }: { id: string }) {
             onFmChange={d.onFmChange}
             library={library}
           />
+          {listsDashboards(type) && <DashboardsLine page={id} offersNew={offersNewDashboard(type)} />}
           <div className="mt-8 space-y-8">
             <TypeSection
               doc={doc}

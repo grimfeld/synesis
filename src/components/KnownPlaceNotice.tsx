@@ -49,12 +49,14 @@ export function KnownPlaceNotice({ known, onOpen }: { known: KnownPlaces; onOpen
  * page once the page shows it, rather than back to `<body>`. Gives up after
  * about two seconds (a page that never opens keeps the focus where it was).
  * `page` is what holds the title: a Hub's header unless said otherwise.
+ * With `title` null, the title in `page` whatever it says, for a `page`
+ * that names the one page by its id.
  */
-export function focusOpenedTitle(title: string, page = "[data-testid=hub-header]") {
+export function focusOpenedTitle(title: string | null, page = "[data-testid=hub-header]") {
   let frames = 120;
   const find = () =>
     [...document.querySelectorAll<HTMLTextAreaElement>(`${page} [data-testid=doc-title]`)].find(
-      (el) => el.value === title,
+      (el) => title === null || el.value === title,
     );
   const tick = () => {
     const el = find();
