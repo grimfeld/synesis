@@ -268,12 +268,6 @@ function NoteText({
   useEffect(() => {
     if (loaded) onLoaded();
   }, [loaded, onLoaded]);
-  useEffect(
-    () => () => {
-      if (view.current) editors.delete(view.current);
-    },
-    [editors],
-  );
   if (!data) return null;
   const { body } = splitFrontmatter(data.text);
   return (
