@@ -778,7 +778,8 @@ export const en = {
     /** The Dashboards line on a Source's or a Subject's page (spec #634). */
     about_title: "Dashboards",
     about_label: "Dashboards about this page",
-    about_none: "None yet.",
+    /** The Command that starts one from a Source's or a Subject's page (#638); the line's button reads `new_type.dashboard`. */
+    new_about: "New Dashboard about this page",
     edit: "Edit",
     intro: "Introduction",
     intro_placeholder: "Write an introduction: what this study is about and what it gathers.",

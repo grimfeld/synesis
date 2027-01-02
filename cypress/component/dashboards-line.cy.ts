@@ -1,10 +1,26 @@
 // The Dashboards line on a Source's and a Subject's page (spec #634, ticket
 // #637): every Dashboard with a card about the page, each opening it. With
-// none, the line still stands, saying so (New Dashboard joins it, #638); with
-// many, it scrolls in place rather than push the page's own content down.
+// none, the line still stands and offers New Dashboard alone; with many, it
+// scrolls in place rather than push the page's own content down. New
+// Dashboard (#638), from the line or the Commands, makes one named after the
+// page with a single List card of its Notes and Clippings, and opens it.
+import { VAULT } from "../support/engine";
 import { dashboardAbout, dashboardWith } from "../support/dashboards";
 
 type Doc = { id: string; path: string; title: string; type: string };
+type Card = { kind: string; choices: Record<string, unknown> };
+
+const dashboardsTitled = (title: string) =>
+  cy.query<Doc[]>({ kind: "list", docType: "dashboard" }).then((docs) => docs.filter((d) => d.title === title));
+const cardsOf = (d: Doc) =>
+  cy
+    .task<string>("file:read", `${VAULT}/${d.path.replace(/\.md$/, ".dashboard.json")}`)
+    .then((t) => (JSON.parse(t) as { page: string; cards: Card[] }));
+/** The new Dashboard is open, its title focused. */
+const openedDashboard = (title: string) => {
+  cy.get("[data-testid=dashboard-page]").should("be.visible");
+  cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", title).and("have.focus");
+};
 
 const SOURCE = "Jesus, the Way";
 const SUBJECT = "Endurance";
@@ -18,13 +34,79 @@ const titles = (expected: string[]) =>
 describe("Dashboards line", () => {
   beforeEach(() => cy.openApp());
 
-  it("says there is none yet on a Source's and a Subject's page", () => {
+  it("offers New Dashboard alone on a Source's and a Subject's page with none", () => {
     for (const page of [SOURCE, SUBJECT]) {
       cy.openDoc(page);
       line().should("be.visible");
-      cy.get("[data-testid=hub-dashboards-none]").should("be.visible");
+      cy.get("[data-testid=hub-dashboard-new]").should("be.visible").and("contain", "New Dashboard");
       cy.get("[data-testid=hub-dashboard]").should("not.exist");
     }
+  });
+
+  it("New Dashboard from a Source's page makes one named after it, with one List card of it, opens it, then lists it", () => {
+    // Looked up before: the new Dashboard has the Source's title.
+    cy.docByTitle<Doc>(SOURCE).as("source");
+    cy.openDoc(SOURCE);
+    cy.get("[data-testid=hub-dashboard-new]").click();
+    openedDashboard(SOURCE);
+    cy.get("[data-testid=dashboard-card]").should("have.length", 1);
+    cy.get("[data-testid=list-card-item]").should("have.length.greaterThan", 0);
+    cy.get<Doc>("@source").then((source) =>
+      dashboardsTitled(SOURCE).then((found) => {
+        expect(found, "Dashboards named after the Source").to.have.length(1);
+        cardsOf(found[0]).then((f) => {
+          expect(f.cards, "one card, nothing else").to.have.length(1);
+          expect(f.cards[0].kind).to.equal("list");
+          expect(f.cards[0].choices).to.include({ source: source.id, sourceTitle: SOURCE });
+          expect(f.cards[0].choices.kinds).to.deep.equal(["note", "clipping"]);
+          expect(f.cards[0].choices).not.to.have.property("subject");
+        });
+      }),
+    );
+    cy.runCommand("Back");
+    cy.hubTitle(SOURCE);
+    titles([SOURCE]);
+    cy.get("[data-testid=hub-dashboard-new]").should("be.visible");
+  });
+
+  it("New Dashboard about this page is a Command on a Subject's page, set to that Subject", () => {
+    cy.docByTitle<Doc>(SUBJECT).as("subject");
+    cy.openDoc(SUBJECT);
+    cy.runCommand("New Dashboard about this page");
+    openedDashboard(SUBJECT);
+    cy.get<Doc>("@subject").then((subject) =>
+      dashboardsTitled(SUBJECT).then((found) => {
+        expect(found).to.have.length(1);
+        cardsOf(found[0]).then((f) => {
+          expect(f.cards).to.have.length(1);
+          expect(f.cards[0].kind).to.equal("list");
+          expect(f.cards[0].choices).to.include({ subject: subject.id, subjectTitle: SUBJECT });
+          expect(f.cards[0].choices.kinds).to.deep.equal(["note", "clipping"]);
+        });
+      }),
+    );
+  });
+
+  it("is not a Command on a Note's page", () => {
+    cy.openDoc("Gethsemane and prayer");
+    cy.palette(">New Dashboard");
+    cy.get("[data-testid=palette]").should("contain", "New Dashboard").and("not.contain", "New Dashboard about this page");
+  });
+
+  it("makes a second Dashboard with the same name in a file of its own", () => {
+    cy.openDoc(SUBJECT);
+    cy.get("[data-testid=hub-dashboard-new]").click();
+    openedDashboard(SUBJECT);
+    cy.runCommand("Back");
+    cy.hubTitle(SUBJECT);
+    cy.get("[data-testid=hub-dashboard-new]").click();
+    openedDashboard(SUBJECT);
+    dashboardsTitled(SUBJECT).then((found) => {
+      expect(found).to.have.length(2);
+      expect(found[0].path).not.to.equal(found[1].path);
+    });
+    cy.runCommand("Back");
+    titles([SUBJECT, SUBJECT]);
   });
 
   it("lists every Dashboard with a card about the page, by title, and opens one", () => {
