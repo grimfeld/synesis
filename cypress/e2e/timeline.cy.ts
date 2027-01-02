@@ -180,11 +180,13 @@ describe("Timeline", () => {
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
         ).to.be.lessThan(span / 2);
       });
+      // Fit all shows every Date: wider than the opening view, which stops
+      // at about 100 CE (#680).
       cy.get("[data-testid=tl-fit]").click();
       cy.get("[data-testid=timeline] > svg").should(($z) => {
         expect(
           Number($z.attr("data-to")) - Number($z.attr("data-from")),
-        ).to.equal(span);
+        ).to.be.greaterThan(span);
       });
     });
     // Narrow first: at fit zoom this Event sits inside a Cluster.

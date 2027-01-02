@@ -104,20 +104,24 @@ describe("Tutorial: Timeline", () => {
     cy.tutorialStep(1);
     cy.get("[data-testid=tl-lane][data-lane=events] [data-testid=tl-cluster]").should("exist");
     cy.get(plot).then(($svg) => {
-      const all = view($svg);
+      const opening = view($svg);
       cy.get(plot).trigger("wheel", { deltaY: 200, clientX: 600, clientY: 200 });
-      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(opening));
       cy.get("[data-testid=tl-head]").should("have.attr", "data-pinned", "events");
       cy.get(plot).trigger("wheel", { deltaY: -100, ctrlKey: true, clientX: 600, clientY: 200 });
-      cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(all.span));
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(opening.span));
+      // Fit all shows every Date, wider than the opening view (#680).
       cy.get("[data-testid=tl-fit]").click();
-      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
-      cy.get("[data-testid=tl-zoom-in]").click();
-      cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(all.span));
-      cy.get("[data-testid=timeline]").focus().type("-");
-      cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span, 2));
-      cy.get("[data-testid=timeline]").type("+0");
-      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      cy.get(plot).should(($z) => expect(view($z).span).to.be.greaterThan(opening.span));
+      cy.get(plot).then(($f) => {
+        const all = view($f);
+        cy.get("[data-testid=tl-zoom-in]").click();
+        cy.get(plot).should(($z) => expect(view($z).span).to.be.lessThan(all.span));
+        cy.get("[data-testid=timeline]").focus().type("-");
+        cy.get(plot).should(($z) => expect(view($z).span).to.be.closeTo(all.span, 2));
+        cy.get("[data-testid=timeline]").type("+0");
+        cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      });
     });
     cy.tutorialNext();
 
@@ -200,32 +204,32 @@ describe("Tutorial: Timeline", () => {
         expect(view($z).to).to.be.lessThan(all.to);
       });
       cy.get(plot).then(($o) => {
-      const opening = view($o);
-      cy.get("[data-testid=tl-zoom-in]").click();
-      cy.get(plot).then(($z) => {
-        const zoomed = view($z);
-        cy.get("[data-testid=tl-strip-window]").then(($w) => {
-          const w = $w[0].getBoundingClientRect();
-          dragStrip(w.left + w.width / 2, 60);
+        const opening = view($o);
+        cy.get("[data-testid=tl-zoom-in]").click();
+        cy.get(plot).then(($z) => {
+          const zoomed = view($z);
+          cy.get("[data-testid=tl-strip-window]").then(($w) => {
+            const w = $w[0].getBoundingClientRect();
+            dragStrip(w.left + w.width / 2, 60);
+          });
+          cy.get(plot).should(($m) => {
+            expect(view($m).from).to.be.greaterThan(zoomed.from);
+            expect(view($m).span).to.be.closeTo(zoomed.span, 2);
+          });
+          cy.get("[data-testid=tl-undo]").click();
+          cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
+          cy.get("[data-testid=tl-undo]").click();
+          cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(opening));
+          cy.get("[data-testid=tl-undo]").should("be.disabled");
+          cy.get("h1").should("contain", "Timeline");
+          // Back, the straight arrow in the header as the step's Command link,
+          // leaves for the page before; Forward comes back.
+          cy.get("[data-testid=view-back]").should("not.be.disabled");
+          cy.tutorialCommand("nav.back");
+          cy.get("h1").should("contain", "Coverage");
+          cy.get("[data-testid=view-forward]").click();
+          cy.get("h1").should("contain", "Timeline");
         });
-        cy.get(plot).should(($m) => {
-          expect(view($m).from).to.be.greaterThan(zoomed.from);
-          expect(view($m).span).to.be.closeTo(zoomed.span, 2);
-        });
-        cy.get("[data-testid=tl-undo]").click();
-        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
-        cy.get("[data-testid=tl-undo]").click();
-        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(opening));
-        cy.get("[data-testid=tl-undo]").should("be.disabled");
-        cy.get("h1").should("contain", "Timeline");
-        // Back, the straight arrow in the header as the step's Command link,
-        // leaves for the page before; Forward comes back.
-        cy.get("[data-testid=view-back]").should("not.be.disabled");
-        cy.tutorialCommand("nav.back");
-        cy.get("h1").should("contain", "Coverage");
-        cy.get("[data-testid=view-forward]").click();
-        cy.get("h1").should("contain", "Timeline");
-      });
       });
     });
     cy.tutorialNext();
