@@ -12,6 +12,11 @@ const language = "[data-testid=hub-translation-language-input]";
 const mark = "[data-testid=hub-translation-original]";
 const section = "[data-testid=tl-section][data-kind=translation]";
 const sectionTitle = `${section} [data-testid=tl-section-title]`;
+const madeFrom = "[data-testid=descent-made-from]";
+const madeFromRow = `${madeFrom} [data-testid=descent-made-from-row]`;
+const madeFromAdd = `${madeFrom} [data-testid=descent-made-from-add]`;
+const madeFromRemove = `${madeFrom} [data-testid=descent-made-from-remove]`;
+const fromItRow = "[data-testid=descent-made-from-it] [data-testid=descent-made-from-it-row]";
 // The other kinds folded, so the Translations' rows are in sight.
 const OTHERS = ["character", "place", "journey", "concept"];
 
@@ -96,9 +101,31 @@ describe("Tutorial: Translations", () => {
     writtenMatches("Peshitta", /^original_text: false$/m);
     cy.tutorialNext();
 
-    // 4. The sidebar's group, the Timeline's section below the others, folded
-    // and hidden under Kinds, and the Graph's own colour.
+    // 4. Made from: Add with the picker, the × removes one, and the Translation
+    // picked lists it under Translations made from it.
     cy.tutorialStep(3);
+    cy.get("[data-testid=descent-made-from-empty]").should("be.visible");
+    cy.get(madeFromAdd).click();
+    cy.get("[data-testid=descent-picker-input]").should("have.focus").type("Masor");
+    cy.get("[data-testid=picker-option]").contains("Masoretic Text").click();
+    cy.get(madeFromRow).should("have.length", 1).and("contain", "Masoretic Text");
+    cy.get(madeFromAdd).click();
+    cy.get("[data-testid=descent-picker-input]").type("Septua");
+    cy.get("[data-testid=picker-option]").contains("Septuagint").click();
+    cy.get(madeFromRow).should("have.length", 2).eq(1).should("contain", "Septuagint");
+    cy.get(madeFromRemove).eq(1).click();
+    cy.get(madeFromRow).should("have.length", 1).and("contain", "Masoretic Text");
+    cy.get(madeFromAdd).should("have.focus");
+    writtenMatches("Peshitta", /^made_from:[\s\S]*\[\[Masoretic Text\]\]/m);
+    cy.openDoc("Masoretic Text");
+    cy.hubTitle("Masoretic Text");
+    // Beside the demo vault's own Septuagint and Vulgate.
+    cy.get(fromItRow).should("contain", "Peshitta").and("contain", "Septuagint").and("contain", "Vulgate");
+    cy.tutorialNext();
+
+    // 5. The sidebar's group, the Timeline's section below the others, folded
+    // and hidden under Kinds, and the Graph's own colour.
+    cy.tutorialStep(4);
     cy.get("[data-testid=group-translation]").should("contain", "Translations").and("contain", "4");
     cy.tutorialCommand("nav.timeline");
     cy.get(section).should("exist");
@@ -120,8 +147,9 @@ describe("Tutorial: Translations", () => {
     cy.get("[data-testid=graph-type-translation]").should("contain", "Translations").and("have.attr", "data-state", "on");
     cy.tutorialNext();
 
-    // 5. Try it once: the new Translation is in the Timeline's section.
-    cy.tutorialStep(4);
+    // 6. Try it once: the new Translation, made from the Masoretic Text, is in
+    // the Timeline's section.
+    cy.tutorialStep(5);
     cy.tutorialCommand("nav.timeline");
     cy.docByTitle<Doc>("Peshitta").then((peshitta) => {
       cy.docByTitle<Doc>("Vulgate").then((vulgate) => {
