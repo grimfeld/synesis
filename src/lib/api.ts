@@ -1788,12 +1788,22 @@ export const api = {
     invoke<void>("export_board", { path, data, base64 }),
   /** Every Source with what a Library card needs, in one call (ADR 0012). */
   library: () => query<LibraryEntry[]>({ kind: "library" }),
-  /** Copy a picture into `Attachments/`; returns its vault-relative path. */
-  attachImage: (title: string, path: string) =>
-    invoke<string>("attach_image", { title, path }),
-  /** Download a remote Cover into `Attachments/`, at the user's request. */
-  saveRemoteCover: (title: string, url: string) =>
-    invoke<string>("save_remote_cover", { title, url }),
+  /**
+   * Copy a picture into `Attachments/` for a page's `cover`; returns its
+   * vault-relative path. A Source's Cover by default; an Artifact's picture
+   * is kept larger (spec #668).
+   */
+  attachImage: (title: string, path: string, docType: "source" | "artifact" = "source") =>
+    invoke<string>("attach_image", { title, path, docType }),
+  /** Download a remote Cover, or an Artifact's picture, into `Attachments/`, at the user's request. */
+  saveRemoteCover: (title: string, url: string, docType: "source" | "artifact" = "source") =>
+    invoke<string>("save_remote_cover", { title, url, docType }),
+  /**
+   * A web picture, fetched by the engine with its checks (public addresses
+   * only, a size limit), as a data URL: the app's policy loads no picture
+   * from the web itself. An Artifact's picture (spec #668).
+   */
+  loadWebPicture: (url: string) => invoke<string>("load_web_picture", { url }),
   /** Read a stored picture back as a data URL. */
   readAttachment: (path: string) => invoke<string>("read_attachment", { path }),
   /**

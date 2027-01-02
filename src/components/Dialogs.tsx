@@ -9,6 +9,7 @@ import {
 } from "react";
 import { FolderPicker } from "@/components/FolderPicker";
 import { leaf } from "@/lib/folders";
+import { PICTURE_EXTENSIONS } from "@/lib/library";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   BookOpenText,
@@ -1143,7 +1144,7 @@ function CoverField({
     const picked = await openDialog({
       multiple: false,
       filters: [
-        { name: "Image", extensions: ["jpg", "jpeg", "png", "gif", "webp"] },
+        { name: "Image", extensions: PICTURE_EXTENSIONS },
       ],
     });
     if (typeof picked !== "string") return;
