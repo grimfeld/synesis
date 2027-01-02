@@ -708,7 +708,13 @@ function CardBox({
             className="shrink-0 text-muted-foreground"
             data-testid="card-setup"
             aria-pressed={settingUp}
-            onClick={() => setSettingUp((v) => !v)}
+            onClick={() => {
+              // Folded, the card opens to show its setup rather than hide it.
+              if (folded) {
+                onFold(false);
+                setSettingUp(true);
+              } else setSettingUp((v) => !v);
+            }}
           >
             <Settings2 />
           </IconButton>

@@ -1552,6 +1552,25 @@ describe("Pinned card", () => {
     });
   });
 
+  it("opens the folded pinned card when its Set up is pressed, so the setup shows", () => {
+    cy.bridge<{ summary: Doc }>("create_document", { docType: "note", title: "Pinned page", fields: {}, body: "Watch.\n" }).then(({ summary: note }) => {
+      cy.viewport(390, 844);
+      openWithCards("Set up pin", (page) => ({
+        page,
+        pinned: "p",
+        cards: [card("p", 0, 0, { h: 4, choices: { page: note.id, title: "Pinned page" } }), card("a", 0, 4)],
+      }));
+      cy.get("[data-testid=dashboard-edit]").click();
+      fold().click();
+      cardEl("p").should("have.attr", "data-folded", "true");
+      cardEl("p").find("header [data-testid=card-setup]").click();
+      cardEl("p").should("have.attr", "data-folded", "false");
+      fold().should("have.attr", "aria-expanded", "true");
+      cardEl("p").find("[data-testid=document-card-picker]").should("be.visible");
+      cardEl("p").find("header [data-testid=card-setup]").should("have.attr", "aria-pressed", "true");
+    });
+  });
+
   it("stays folded after the typing when the person had folded it", () => {
     phonePinned("Hand folded pin");
     cy.get("[data-testid=dashboard-edit]").click();
