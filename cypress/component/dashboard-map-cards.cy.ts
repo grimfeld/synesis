@@ -5,6 +5,7 @@
 // screen with the same map, closed by its button, Escape or Back.
 import { en } from "../../src/i18n/en";
 import { VAULT } from "../support/engine";
+import { dashboardScroller, touchScreen } from "../support/dashboards";
 import { liveWebGL2AtMost, mapSettledAt, openClusterList, trackWebGL2 } from "../support/map";
 import { until } from "../support/until";
 
@@ -76,37 +77,6 @@ function zoomedIn(selector: string, from: number) {
   cy.get(`${selector} .maplibregl-ctrl-zoom-in`).click();
   cy.get(selector).should(($m) => expect(Number($m.attr("data-zoom")), "zoomed in").to.be.greaterThan(from + 0.3));
   mapSettledAt(selector);
-}
-
-/** The element that scrolls the Dashboard's page. */
-function scroller(): Cypress.Chainable<JQuery<HTMLElement>> {
-  return cy.get("[data-testid=dashboard-grid]").then(($g) => {
-    for (let el: HTMLElement | null = $g[0]; el; el = el.parentElement) {
-      const o = el.ownerDocument.defaultView!.getComputedStyle(el).overflowY;
-      if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight) return Cypress.$(el);
-    }
-    throw new Error("the Dashboard's page does not scroll");
-  });
-}
-
-/** The page's pointer is a finger, as on a phone or a tablet: `(pointer: coarse)` matches. */
-function touchScreen() {
-  cy.window().then((win) => {
-    const real = win.matchMedia.bind(win);
-    win.matchMedia = (query: string) =>
-      query.replace(/\s/g, "") === "(pointer:coarse)"
-        ? ({
-            matches: true,
-            media: query,
-            onchange: null,
-            addEventListener() {},
-            removeEventListener() {},
-            addListener() {},
-            removeListener() {},
-            dispatchEvent: () => false,
-          } as MediaQueryList)
-        : real(query);
-  });
 }
 
 /** Whether a wheel turned over (x, y) of the card's map, in fractions of its box, is taken by the map. */
@@ -320,7 +290,7 @@ describe("Map cards on a page", () => {
         wideCard("c3", 6, { places: [id.Rome] }),
       ]);
       cardEl("c3").scrollIntoView();
-      scroller().then(($s) => {
+      dashboardScroller().then(($s) => {
         const el = $s[0];
         const top = el.scrollTop;
         expect(top, "the page scrolled").to.be.greaterThan(0);
@@ -331,7 +301,7 @@ describe("Map cards on a page", () => {
           cy.wrap(null).should(() => expect(el.scrollTop, "the page where it was").to.equal(top));
         };
         // Its button.
-        cardEl("c3").find("[data-testid=map-card-enlarge]").should("have.attr", "aria-label", en.dashboard.map_enlarge).click();
+        cardEl("c3").find("[data-testid=map-card-enlarge]").should("have.attr", "aria-label", en.dashboard.enlarge).click();
         cy.get(enlarged).should(($o) => {
           const r = $o[0].getBoundingClientRect();
           const win = $o[0].ownerDocument.defaultView!;
@@ -462,7 +432,7 @@ describe("Map cards on a page", () => {
       });
       cardEl("c1").find("[data-testid=map-card-map]").scrollIntoView();
       wheelTaken("c1", 0.25, 0.5).should("equal", false);
-      scroller().then(($s) => {
+      dashboardScroller().then(($s) => {
         const el = $s[0];
         el.scrollTop = 200;
         expect(el.scrollTop).to.equal(200);

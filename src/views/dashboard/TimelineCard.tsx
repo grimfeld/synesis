@@ -7,13 +7,18 @@
 // in card mode, drawing the card's match from `useTimelineCardMatch` and the
 // Dashboard's one read, `timelineCardData`). The card shows its chosen
 // filters on a line of small chips above the Timeline, which fills the rest.
+// On the page (ticket #633): on a touch screen it rests until tapped, so the
+// page scrolls over it, and Enlarge fills the screen with it (`EnlargedCard`,
+// shared with the Map card).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Hand } from "lucide-react";
 import { anyTimelineChosen, dashboardTimelineFiltersOf, type DashboardTimelineFilters } from "@/lib/dashboardTimeline";
 import type { DocType } from "@/lib/api";
 import { formatPeriod, ordered } from "@/lib/period";
 import { propertyNames } from "@/lib/timeline";
 import { TIMELINE_TYPES } from "@/lib/timelineFilters";
 import { useStore } from "@/lib/store";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { propertyLabel, useT } from "@/i18n";
 import { TimelineView } from "@/views/TimelineView";
 import { Chips } from "@/components/FilterChips";
@@ -22,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
 import { ChosenLine, type Chip } from "./ChosenLine";
+import { EnlargeButton, EnlargedCard, useEnlarge } from "./EnlargedCard";
 import { Part, useDraftPeriod } from "./MapCard";
 import { useTimelineCardData } from "./timelineCardData";
 import { useTimelineCardMatch } from "./useTimelineCardMatch";
@@ -40,24 +46,106 @@ export const timelineCardIsSetUp = (choices: Record<string, unknown> | undefined
 
 /**
  * A Timeline card that is set up: its chosen filters, then the Timeline,
- * which fills the rest of the card. The box the Timeline fills is where a
- * button over it goes (Enlarge, as on a Map card).
+ * which fills the rest of the card. Without Edit it is scrolled, zoomed and
+ * opened from as the main Timeline is. On a touch screen it rests until
+ * tapped, so a finger over it scrolls the page (`TimelineCardWake`). Enlarge
+ * fills the screen with the same filters.
  */
 export function TimelineCardView({ card }: CardViewProps) {
+  const t = useT();
   const filters = useCardFilters(card.choices);
   const data = useTimelineCardData();
   const match = useTimelineCardMatch(filters, data);
   const timeline = useMemo(() => ({ data, match }), [data, match]);
+  const { enlarged, button: enlarge, open, close } = useEnlarge();
+  const box = useRef<HTMLDivElement>(null);
+  // Something drawn to move: not while it waits, nor when nothing matches.
+  const movable = !!data && !!match && match.rows.length > 0;
+  const resting = useRest(box, movable);
   return (
     <div data-testid="timeline-card" className="-m-3 flex h-[calc(100%+1.5rem)] min-w-0 flex-col">
       <TimelineChosenLine filters={filters} />
       {/* A usable height whatever the chips above it take; the card's box, drawn or not. */}
-      <div className="relative isolate min-h-24 min-w-0 flex-1">
-        <div className="absolute inset-0">
+      <div ref={box} className="relative isolate min-h-24 min-w-0 flex-1">
+        <div className="absolute inset-0" inert={resting.on}>
           <TimelineView card={timeline} />
         </div>
+        {resting.on && <TimelineCardWake ref={resting.wakeButton} onWake={resting.wake} />}
+        {/* Gone while enlarged: its tooltip, left open, would take the Escape meant for a pick. */}
+        {!enlarged && <EnlargeButton ref={enlarge} testid="timeline-card-enlarge" onClick={open} />}
       </div>
+      {enlarged && (
+        <EnlargedCard testid="timeline-card" title={card.title || t.dashboard.kinds.timeline} busy={timelineBusy} onClose={close}>
+          <TimelineView card={timeline} />
+        </EnlargedCard>
+      )}
     </div>
+  );
+}
+
+/**
+ * Escape is the Timeline's own while a pick, an Event's card or a Cluster's
+ * card is open and the focus is in it: that closes first.
+ */
+const timelineBusy = (body: HTMLElement) =>
+  body.contains(document.activeElement) &&
+  !!body.querySelector("[data-testid=tl-pick], [data-testid=tl-event-card], [data-testid=tl-cluster-card]");
+
+/**
+ * Whether a card's Timeline rests: on a touch screen, until it is tapped, and
+ * again after a tap anywhere else. Woken, the focus goes to the Timeline; put
+ * back to rest while it held the focus, to the button that wakes it.
+ */
+function useRest(box: React.RefObject<HTMLDivElement | null>, movable: boolean) {
+  const touch = useCoarsePointer();
+  const [awake, setAwake] = useState(false);
+  const on = touch && movable && !awake;
+  const wakeButton = useRef<HTMLButtonElement>(null);
+  const focusTimeline = useRef(false);
+  useEffect(() => {
+    if (!awake) return;
+    if (focusTimeline.current) {
+      focusTimeline.current = false;
+      box.current?.querySelector<HTMLElement>("[data-testid=timeline]")?.focus({ preventScroll: true });
+    }
+    const elsewhere = (e: PointerEvent) => {
+      const node = box.current;
+      if (!node || node.contains(e.target as Node)) return;
+      const hadFocus = node.contains(document.activeElement);
+      setAwake(false);
+      // What the tap lands on takes the focus first; left on nothing, it goes to the wake button.
+      if (hadFocus)
+        setTimeout(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body || node.contains(active)) wakeButton.current?.focus({ preventScroll: true });
+        });
+    };
+    document.addEventListener("pointerdown", elsewhere, true);
+    return () => document.removeEventListener("pointerdown", elsewhere, true);
+  }, [awake, box]);
+  const wake = () => {
+    focusTimeline.current = true;
+    setAwake(true);
+  };
+  return { on, wake, wakeButton };
+}
+
+/** Over a resting Timeline: the whole box is the button that wakes it, and says so. */
+function TimelineCardWake({ onWake, ref }: { onWake: () => void; ref: React.Ref<HTMLButtonElement> }) {
+  const t = useT();
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-testid="timeline-card-wake"
+      className="absolute inset-0 z-[1000] flex min-w-0 cursor-pointer items-end justify-center p-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+      onClick={onWake}
+    >
+      <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full border bg-background/90 px-3 py-1 text-xs text-foreground shadow-sm">
+        <Hand className="size-3.5 shrink-0" />
+        <span className="min-w-0">{t.dashboard.timeline_tap_to_move}</span>
+      </span>
+    </button>
   );
 }
 

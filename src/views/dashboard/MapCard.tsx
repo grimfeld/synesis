@@ -10,8 +10,7 @@
 // rest, and says over the map when nothing matches or a Person has no Place
 // that can be drawn, whether the map is live or its still picture.
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
-import { Crosshair, Expand, Hand, Maximize2, MessageSquareQuote, X } from "lucide-react";
+import { Crosshair, Hand, Maximize2, MessageSquareQuote } from "lucide-react";
 import { api, type DocSummary, type DocTag, type EventLink, type Journey, type PlaceFact, type PlaceTie } from "@/lib/api";
 import {
   anyChosen,
@@ -25,8 +24,6 @@ import { canDrawMap, type MlMap } from "@/lib/maplibre";
 import { mapCardSlots } from "@/lib/mapCardSlots";
 import { stillPictureOf } from "@/lib/mapStill";
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
-import { useBackToClose } from "@/hooks/useBackToClose";
-import { IconButton } from "@/components/IconButton";
 import { mapTagChoices } from "@/lib/mapPeriod";
 import { fieldToYear, formatPeriod, ordered, yearToField, type Period } from "@/lib/period";
 import type { PeriodFields, YearText } from "@/lib/usePeriodFields";
@@ -41,6 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
 import { ChosenLine, type Chip } from "./ChosenLine";
+import { EnlargeButton, EnlargedCard, useEnlarge } from "./EnlargedCard";
 import { useMapCardData, type MapCardData } from "./mapCardData";
 import { useMapCardMatch, type MapCardMatch } from "./useMapCardMatch";
 
@@ -83,20 +81,10 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
   const matched: MapCardMatch = useMapCardMatch(filters, data);
   const id = useId();
   const [live, setLive] = useState<MlMap | null>(null);
-  const [enlarged, setEnlarged] = useState(false);
-  const enlarge = useRef<HTMLButtonElement>(null);
+  // Closing the enlarged Map, however it closes, gives the focus back to Enlarge.
+  const { enlarged, button: enlarge, open, close } = useEnlarge();
   const keepButton = useRef<HTMLButtonElement>(null);
   const mapBox = useRef<HTMLDivElement>(null);
-  const layer = useBackToClose(enlarged, setEnlarged);
-  // Closing the enlarged Map, however it closes, gives the focus back to Enlarge.
-  const wasEnlarged = useRef(false);
-  useEffect(() => {
-    if (enlarged) wasEnlarged.current = true;
-    else if (wasEnlarged.current) {
-      wasEnlarged.current = false;
-      enlarge.current?.focus({ preventScroll: true });
-    }
-  }, [enlarged]);
   // A Place's card or a Cluster's list open on the map: Enlarge, drawn above the
   // map's own layers, would lie over it (its close button on a phone's sheet), so
   // it goes meanwhile. Holding the focus, it hands it to what opened.
@@ -168,18 +156,8 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
       <div ref={mapBox} className="relative isolate min-h-24 min-w-0 flex-1">
         <MapCardMap id={id} filters={filters} view={view} data={data} matched={matched} paused={enlarged} onLive={setLive} onLayer={onLayer} />
         <MapCardNotes match={matched.match} />
-        {!layerOpen && (
-          <IconButton
-            ref={enlarge}
-            label={t.dashboard.map_enlarge}
-            variant="outline"
-            className="absolute top-2 right-2 z-[1001] bg-background/90 shadow-sm"
-            data-testid="map-card-enlarge"
-            onClick={layer.open}
-          >
-            <Expand />
-          </IconButton>
-        )}
+        {/* Gone while enlarged too: its tooltip, left open, would take the Escape meant for a Place's card. */}
+        {!layerOpen && !enlarged && <EnlargeButton ref={enlarge} testid="map-card-enlarge" onClick={open} />}
       </div>
       {enlarged && (
         <EnlargedMap
@@ -188,7 +166,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
           view={view}
           data={data}
           match={matched.match}
-          onClose={layer.close}
+          onClose={close}
         />
       )}
     </div>
@@ -554,8 +532,8 @@ function whenDrawn(m: MlMap, taken: (html: string) => void, failed: () => void):
 
 /**
  * The card's Map over the whole screen, with the same filters and from the
- * same view, closed with its button, Escape or Back (`useBackToClose`). The
- * page under it stays where it was.
+ * same view (`EnlargedCard`). Escape closes a Place's card or a list open on
+ * the Map before the Map itself.
  */
 function EnlargedMap({
   title,
@@ -572,70 +550,15 @@ function EnlargedMap({
   match: DashboardMapMatch | null;
   onClose: () => void;
 }) {
-  const t = useT();
-  const root = useRef<HTMLDivElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
-  const onCloseNow = useRef(onClose);
-  onCloseNow.current = onClose;
-  // Modal: the rest of the page can be neither reached nor read meanwhile.
-  useEffect(() => {
-    const layer = root.current;
-    if (!layer) return;
-    const others = [...document.body.children].filter((el) => el !== layer && !el.hasAttribute("inert"));
-    for (const el of others) el.setAttribute("inert", "");
-    close.current?.focus();
-    return () => {
-      for (const el of others) el.removeAttribute("inert");
-    };
-  }, []);
-  // Escape closes it, unless the Map wants it to close a Place's card or a
-  // list. Heard first, so a layer left open under it (the Enlarge tooltip)
-  // never takes it.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (root.current?.querySelector("[data-testid=map-pin-card], [data-testid=map-cluster-list]")) return;
-      e.preventDefault();
-      e.stopPropagation();
-      onCloseNow.current();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
-  return createPortal(
-    <div
-      ref={root}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="map-card-enlarged-title"
-      data-testid="map-card-enlarged"
-      className="fixed inset-0 z-50 flex min-w-0 flex-col bg-background pt-[var(--safe-top)] pr-[var(--safe-right)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] text-foreground"
-    >
-      <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-3 py-1">
-        <h2 id="map-card-enlarged-title" className="min-w-0 flex-1 truncate text-sm font-medium">
-          {title}
-        </h2>
-        <Button
-          ref={close}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-auto min-h-8 shrink-0 whitespace-normal"
-          data-testid="map-card-enlarged-close"
-          onClick={() => onCloseNow.current()}
-        >
-          <X />
-          {t.dashboard.map_enlarged_close}
-        </Button>
-      </header>
-      <div className="relative min-h-0 min-w-0 flex-1">
-        <MapView card={{ filters, view, data, match }} />
-        <MapCardNotes match={match} />
-      </div>
-    </div>,
-    document.body,
+  return (
+    <EnlargedCard testid="map-card" title={title} busy={mapBusy} onClose={onClose}>
+      <MapView card={{ filters, view, data, match }} />
+      <MapCardNotes match={match} />
+    </EnlargedCard>
   );
 }
+
+const mapBusy = (body: HTMLElement) => !!body.querySelector("[data-testid=map-pin-card], [data-testid=map-cluster-list]");
 
 /** The chosen filters, in the order the setup offers them (`ChosenLine`). */
 function MapChosenLine({ filters: f }: { filters: DashboardMapFilters }) {

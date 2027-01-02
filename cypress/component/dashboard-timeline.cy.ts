@@ -5,6 +5,7 @@
 // card's, nor the reverse; what is hidden by hand on the main Timeline never
 // reaches it.
 import { en } from "../../src/i18n/en";
+import { dashboardScroller, touchScreen } from "../support/dashboards";
 import { VAULT } from "../support/engine";
 import { hideFromLane, laneOf } from "../support/timeline";
 import { until } from "../support/until";
@@ -35,18 +36,42 @@ const timelineCard = (id: string, x: number, y: number, choices: Record<string, 
   choices,
 });
 
-/** A Dashboard whose cards file holds `cards`, opened. */
-function openWithCards(title: string, cards: Card[]) {
+/** A Dashboard whose cards file holds `cards`, opened; `before` runs on the fresh page first. */
+function openWithCards(title: string, cards: Card[], before?: () => void) {
   return cy.bridge<{ summary: Doc }>("create_document", { docType: "dashboard", title, fields: {} }).then(({ summary: d }) => {
     cy.task("file:write", { path: cardsFile(d), text: JSON.stringify({ page: d.id, cards }) });
     cy.openApp();
+    before?.();
     cy.openDoc(title);
     cy.get("[data-testid=dashboard-page]").should("be.visible");
     return cy.wrap(d);
   });
 }
 
-const cardEl = (id: string) => cy.get(`[data-testid=dashboard-card][data-card-id="${id}"]`);
+const cardSel = (id: string) => `[data-testid=dashboard-card][data-card-id="${id}"]`;
+const cardEl = (id: string) => cy.get(cardSel(id));
+
+const span = ($p: JQuery<HTMLElement>) => `${$p.attr("data-from")}..${$p.attr("data-to")}`;
+/** The years a Timeline shows, as its plot says them. */
+const yearsOf = (selector: string) => cy.get(`${selector} [data-testid=tl-body-plot]`).should("exist").then(span);
+/** The Timeline in `selector` shows other years than `before`, or (`same`) the same. */
+const yearsMoved = (selector: string, before: string, same = false) =>
+  cy.get(`${selector} [data-testid=tl-body-plot]`).should(($p) => (same ? expect(span($p)).to.equal(before) : expect(span($p)).not.to.equal(before)));
+
+/**
+ * Whether a zoom (Ctrl + wheel) over the middle of the Timeline in `selector`
+ * (zooming out) is taken by it: whatever is under the pointer there gets it.
+ */
+function zoomTaken(selector: string) {
+  return cy.get(`${selector} [data-testid=timeline]`).then(($t) => {
+    const r = $t[0].getBoundingClientRect();
+    const doc = $t[0].ownerDocument;
+    const [x, y] = [r.left + r.width / 2, r.top + r.height * 0.6];
+    const el = doc.elementFromPoint(x, y)!;
+    const win = doc.defaultView as Window & typeof globalThis;
+    return !el.dispatchEvent(new win.WheelEvent("wheel", { deltaY: 120, clientX: x, clientY: y, ctrlKey: true, bubbles: true, cancelable: true }));
+  });
+}
 
 /**
  * What a card's Timeline draws, once drawn: the Subjects with a row, and
@@ -222,6 +247,131 @@ describe("Timeline card", () => {
           expect(after.width, "the same width").to.equal(before.width);
         });
       });
+    });
+  });
+
+  it("is zoomed, moved and opened from without Edit", () => {
+    cy.viewport(1280, 900);
+    idsOf("David").then((id) => {
+      openWithCards("David, read", [{ ...timelineCard("c1", 0, 0, { characters: [id.David] }), w: 4 }]);
+      cy.get("[data-testid=dashboard-edit]").should("have.attr", "aria-pressed", "false");
+      cardEl("c1").find("[data-testid=timeline-card-wake]").should("not.exist");
+      yearsOf(cardSel("c1")).then((before) => {
+        zoomTaken(cardSel("c1")).should("equal", true);
+        yearsMoved(cardSel("c1"), before);
+      });
+      yearsOf(cardSel("c1")).then((before) => {
+        cardEl("c1").find("[data-testid=timeline]").focus();
+        cy.press(Cypress.Keyboard.Keys.RIGHT);
+        yearsMoved(cardSel("c1"), before);
+      });
+      cardEl("c1").find(`${laneOf(id.David)} [data-testid=tl-subject-name]`).click();
+      cardEl("c1").find("[data-testid=tl-pick-hub]").click();
+      cy.get("[data-testid=dashboard-page]").should("not.exist");
+      cy.get("[data-testid=doc-title]").should("have.value", "David");
+    });
+  });
+
+  it("lets the page scroll over it on a phone; it moves only after a tap, says a tap makes it move, and rests again after a tap elsewhere", () => {
+    cy.viewport(390, 844);
+    idsOf("David").then((id) => {
+      openWithCards(
+        "David on a phone",
+        [0, 1, 2].map((i) => ({ ...timelineCard(`c${i + 1}`, 0, i * 3, { characters: [id.David] }), w: 4 })),
+        touchScreen,
+      );
+      cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
+      cardEl("c1").find("[data-testid=tl-body-plot]").should("exist");
+      cardEl("c1").find("[data-testid=timeline-card-wake]").should("be.visible").and("contain", en.dashboard.timeline_tap_to_move);
+      // At rest, what is under the finger is the card's button: the Timeline, out of reach, holds nothing.
+      cardEl("c1").find("[data-testid=timeline]").then(($t) => {
+        const r = $t[0].getBoundingClientRect();
+        const el = $t[0].ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height * 0.6)!;
+        expect(el.closest("[data-testid=timeline-card-wake]"), "the card's button is under the finger").to.not.equal(null);
+        expect($t[0].closest("[inert]"), "the Timeline out of reach").to.not.equal(null);
+      });
+      yearsOf(cardSel("c1")).then((before) => {
+        zoomTaken(cardSel("c1")).should("equal", false);
+        yearsMoved(cardSel("c1"), before, true);
+      });
+      dashboardScroller().then(($s) => {
+        const el = $s[0];
+        el.scrollTop = 200;
+        expect(el.scrollTop).to.equal(200);
+        el.scrollTop = 0;
+      });
+      // Tapped, it moves; the focus goes from the button that went to the Timeline.
+      cardEl("c1").find("[data-testid=timeline-card-wake]").click();
+      cardEl("c1").find("[data-testid=timeline-card-wake]").should("not.exist");
+      cardEl("c1").find("[data-testid=timeline]").should("have.focus");
+      cardEl("c1").find("[data-testid=timeline]").should(($t) => expect($t[0].closest("[inert]")).to.equal(null));
+      yearsOf(cardSel("c1")).then((before) => {
+        zoomTaken(cardSel("c1")).should("equal", true);
+        yearsMoved(cardSel("c1"), before);
+      });
+      // A tap elsewhere on the page: it rests again, where it was moved to.
+      yearsOf(cardSel("c1")).then((moved) => {
+        cardEl("c2").find("[data-testid=timeline-card-chosen]").click();
+        cardEl("c1").find("[data-testid=timeline-card-wake]").should("be.visible");
+        yearsMoved(cardSel("c1"), moved, true);
+      });
+    });
+  });
+
+  it("enlarges to fill the screen with the same filters; its button, Escape or Back close it, the page and the card where they were and the focus on Enlarge", () => {
+    cy.viewport(1280, 900);
+    idsOf("David", "Solomon").then((id) => {
+      openWithCards("Enlarged Timelines", [
+        { ...timelineCard("c1", 0, 0, { characters: [id.Solomon] }), w: 4 },
+        { ...timelineCard("c2", 0, 3, { characters: [id.Solomon] }), w: 4 },
+        { ...timelineCard("c3", 0, 6, { characters: [id.David] }), w: 4, title: "The life of David" },
+      ]);
+      cardEl("c3").scrollIntoView();
+      shownIn("c3").its("subjects").should("deep.equal", [id.David]);
+      // Moved on the card first: it is there again once the enlarged Timeline closes.
+      cardEl("c3").find("[data-testid=timeline]").focus();
+      cy.press(Cypress.Keyboard.Keys.RIGHT);
+      yearsOf(cardSel("c3")).then((spot) =>
+        dashboardScroller().then(($s) => {
+          const el = $s[0];
+          const top = el.scrollTop;
+          expect(top, "the page scrolled").to.be.greaterThan(0);
+          const enlarged = "[data-testid=timeline-card-enlarged]";
+          const closedAgain = () => {
+            cy.get(enlarged).should("not.exist");
+            cardEl("c3").find("[data-testid=timeline-card-enlarge]").should("have.focus");
+            cy.wrap(null).should(() => expect(el.scrollTop, "the page where it was").to.equal(top));
+            yearsMoved(cardSel("c3"), spot, true);
+          };
+          // Its button.
+          cardEl("c3").find("[data-testid=timeline-card-enlarge]").should("have.attr", "aria-label", en.dashboard.enlarge).click();
+          cy.get(enlarged).should(($o) => {
+            const r = $o[0].getBoundingClientRect();
+            const win = $o[0].ownerDocument.defaultView!;
+            expect(r.width).to.equal(win.innerWidth);
+            expect(r.height).to.equal(win.innerHeight);
+          });
+          cy.get(enlarged).should("contain", "The life of David");
+          cy.get(`${enlarged} [data-testid=tl-subject]`).should("have.length", 1).and("have.attr", "data-subject", id.David);
+          cy.get("[data-testid=timeline-card-enlarged-close]").should("have.focus").click();
+          closedAgain();
+          // Escape: a pick open on it closes first, then the enlarged Timeline.
+          cardEl("c3").find("[data-testid=timeline-card-enlarge]").click();
+          cy.get(`${enlarged} ${laneOf(id.David)} [data-testid=tl-subject-name]`).click();
+          cy.get(`${enlarged} [data-testid=tl-pick]`).should("exist");
+          cy.focused().type("{esc}");
+          cy.get(`${enlarged} [data-testid=tl-pick]`).should("not.exist");
+          cy.get(enlarged).should("be.visible");
+          cy.focused().type("{esc}");
+          closedAgain();
+          // Back, the phone's or the browser's.
+          cardEl("c3").find("[data-testid=timeline-card-enlarge]").click();
+          cy.get(enlarged).should("be.visible");
+          cy.window().then((win) => win.history.back());
+          closedAgain();
+          cy.window().then((win) => expect((win.history.state ?? {}).synesisLayer).to.equal(undefined));
+        }),
+      );
     });
   });
 });

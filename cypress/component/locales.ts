@@ -13,7 +13,7 @@ import { en } from "../../src/i18n/en";
 import { VIEW_KINDS } from "../../src/lib/views";
 import { fr } from "../../src/i18n/fr";
 import { VAULT } from "../support/engine";
-import { dashboardAbout } from "../support/dashboards";
+import { dashboardAbout, touchScreen } from "../support/dashboards";
 
 const named = /^locales\.(en|fr)\.cy\.ts$/.exec(Cypress.spec.name)?.[1] as "en" | "fr" | undefined;
 if (!named) throw new Error(`no language in the spec's name: ${Cypress.spec.name}`);
@@ -472,11 +472,13 @@ describe("Locale layout", () => {
         });
       }
 
-      // Timeline cards on a page (spec #628, ticket #632): a card on several
-      // Persons, a Period, Kinds and a title, its chips on two lines at most
-      // and its Timeline a usable height; a card where nothing matches; a
-      // card moved away from all it shows, with Show everything; and Set up,
-      // the longest words, in Edit; at 390px and 320px.
+      // Timeline cards on a page (spec #628, tickets #632, #633): on a touch
+      // screen, a card on several Persons, a Period, Kinds and a title, its
+      // chips on two lines at most, its Timeline a usable height, and the
+      // line that says a tap moves it; a card where nothing matches; a card
+      // tapped and moved away from all it shows, with Show everything; the
+      // enlarged Timeline with a long title; and Set up, the longest words,
+      // in Edit; at 390px and 320px.
       for (const width of [390, 320]) {
         it(`keeps Timeline cards inside the screen at ${width}px`, () => {
           cy.viewport(width, 844);
@@ -505,8 +507,10 @@ describe("Locale layout", () => {
             ),
           );
           cy.openApp();
+          touchScreen();
           cy.openDoc(title);
           cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=tl-body-plot]").should("exist");
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=timeline-card-wake]").should("be.visible");
           cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=timeline-card-chosen]").should(($ul) =>
             expect($ul[0].getBoundingClientRect().height).to.be.at.most(62),
           );
@@ -519,10 +523,16 @@ describe("Locale layout", () => {
           expectNoOverflow();
           cy.get("[data-testid=dashboard-card][data-card-id=c]").scrollIntoView();
           cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=tl-body-plot]").should("exist");
-          cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=timeline]").focus();
+          cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=timeline-card-wake]").click();
+          cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=timeline]").should("have.focus");
           for (let i = 0; i < 30; i++) cy.press(Cypress.Keyboard.Keys.LEFT);
           cy.get("[data-testid=dashboard-card][data-card-id=c] [data-testid=timeline-card-fit-all]").should("be.visible");
           expectNoOverflow();
+          cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=timeline-card-enlarge]").scrollIntoView().click();
+          cy.get("[data-testid=timeline-card-enlarged] [data-testid=tl-body-plot]").should("exist");
+          expectNoOverflow();
+          cy.get("[data-testid=timeline-card-enlarged-close]").click();
+          cy.get("[data-testid=timeline-card-enlarged]").should("not.exist");
           cy.get("[data-testid=dashboard-edit]").click();
           cy.get("[data-testid=dashboard-card][data-card-id=a] [data-testid=card-setup]").scrollIntoView().click();
           cy.get("[data-testid=timeline-card-setup]").should("be.visible");

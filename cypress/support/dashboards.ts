@@ -26,3 +26,34 @@ export function dashboardAbout(dashboard: string, page: string) {
     dashboardWith(dashboard, "list", p.type === "source" ? { source: p.id } : { subject: p.id }),
   );
 }
+
+/** The element that scrolls the Dashboard's page. */
+export function dashboardScroller(): Cypress.Chainable<JQuery<HTMLElement>> {
+  return cy.get("[data-testid=dashboard-grid]").then(($g) => {
+    for (let el: HTMLElement | null = $g[0]; el; el = el.parentElement) {
+      const o = el.ownerDocument.defaultView!.getComputedStyle(el).overflowY;
+      if ((o === "auto" || o === "scroll") && el.scrollHeight > el.clientHeight) return Cypress.$(el);
+    }
+    throw new Error("the Dashboard's page does not scroll");
+  });
+}
+
+/** The page's pointer is a finger, as on a phone or a tablet: `(pointer: coarse)` matches. */
+export function touchScreen() {
+  cy.window().then((win) => {
+    const real = win.matchMedia.bind(win);
+    win.matchMedia = (query: string) =>
+      query.replace(/\s/g, "") === "(pointer:coarse)"
+        ? ({
+            matches: true,
+            media: query,
+            onchange: null,
+            addEventListener() {},
+            removeEventListener() {},
+            addListener() {},
+            removeListener() {},
+            dispatchEvent: () => false,
+          } as MediaQueryList)
+        : real(query);
+  });
+}
