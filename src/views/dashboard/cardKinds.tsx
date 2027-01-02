@@ -4,10 +4,11 @@
 // this order; a card whose kind is not here (written by a newer app) still
 // shows its title and can be moved or removed, its choices kept untouched.
 import type { ComponentType } from "react";
-import { FileText, type LucideIcon } from "lucide-react";
+import { FileText, MapPin, type LucideIcon } from "lucide-react";
 import type { DashboardCard, DocSummary } from "@/lib/api";
 import type { Dict } from "@/i18n/en";
 import { DocumentCardHeading, DocumentCardSetup, DocumentCardView, documentCardName, pageOf } from "./DocumentCard";
+import { MapCardSetup, MapCardView, mapCardIsSetUp } from "./MapCard";
 
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
@@ -59,7 +60,20 @@ const documentKind: CardKind = {
   Heading: DocumentCardHeading,
 };
 
+/**
+ * A Map card shows the Places its own filters choose, on a live Map
+ * (`MapCard.tsx`, spec #627); set up once anything is chosen.
+ */
+const mapKind: CardKind = {
+  id: "map",
+  icon: MapPin,
+  label: (t) => t.dashboard.kinds.map,
+  isSetUp: (card) => mapCardIsSetUp(card.choices),
+  View: MapCardView,
+  Setup: MapCardSetup,
+};
+
 /** Every kind, in Add card's order. */
-export const CARD_KINDS: readonly CardKind[] = [documentKind];
+export const CARD_KINDS: readonly CardKind[] = [documentKind, mapKind];
 
 export const cardKind = (id: string): CardKind | undefined => CARD_KINDS.find((k) => k.id === id);

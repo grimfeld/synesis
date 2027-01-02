@@ -787,7 +787,7 @@ export const en = {
     done: "Done",
     add_card: "Add card",
     cards_empty: "No cards yet. A card shows what you choose for this study.",
-    kinds: { document: "Document" },
+    kinds: { document: "Document", map: "Map" },
     card_not_set_up: "This card shows nothing yet.",
     card_setup: "Set up",
     card_title: "Card title",
@@ -813,6 +813,15 @@ export const en = {
     card_position: (n: number, total: number) => `Card ${n} of ${total}`,
     /** Said after a card got shorter or taller, in one column. */
     card_height: (h: number) => `${h} row${h === 1 ? "" : "s"} tall`,
+    /** A Map card's setup: its filters are its own, never the main Map's. */
+    map_setup_hint: "Choose what this Map shows. Nothing chosen shows nothing.",
+    map_characters_search: "Find a Person",
+    map_characters_none: "No Person matches.",
+    map_journeys_none: "No Journey in this Vault yet.",
+    /** The line of a Map card's chosen filters. */
+    map_chosen: "Chosen filters",
+    map_empty: "Nothing matches this card's filters.",
+    map_placeless: (name: string) => `${name} has no Place that can be drawn on the Map.`,
   },
   reading_trail: "Reading trail",
   no_trail: "Nothing cited from this Source yet.",
