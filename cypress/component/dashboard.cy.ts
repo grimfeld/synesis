@@ -1124,7 +1124,10 @@ describe("Dashboard cards on a phone, in a narrow Pane and from the keyboard", (
     openWithCards("Side by side", (page) => ({ page, cards: [card("b", 2, 0), card("a", 0, 0)] })).then(() => {
       cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
       cy.runCommand("Open in other Pane");
-      cy.get("[data-testid=pane] [data-testid=dashboard-grid]").should("have.length", 2).each(($g) => expect($g).to.have.attr("data-layout", "column"));
+      // Retried: a Pane is drawn before its new width is measured.
+      cy.get("[data-testid=pane] [data-testid=dashboard-grid]").should(($g) =>
+        expect([...$g].map((g) => g.getAttribute("data-layout"))).to.deep.equal(["column", "column"]),
+      );
       cy.get("[data-testid=pane]").first().find("[data-testid=dashboard-card]").then(($c) => {
         expect([...$c].map((e) => e.getAttribute("data-card-id"))).to.deep.equal(["a", "b"]);
       });
