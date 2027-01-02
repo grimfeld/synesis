@@ -14,7 +14,8 @@ export type NameCheck =
   | { ok: false; reason: "start"; name: string; char: string }
   | { ok: false; reason: "value"; name: string }
   | { ok: false; reason: "reserved"; name: string }
-  | { ok: false; reason: "taken"; name: string; type: PropertyType };
+  /** `typed`: the user's word, when `name` is the built-in it was read as (`READ_AS`). */
+  | { ok: false; reason: "taken"; name: string; type: PropertyType; typed?: string };
 
 /**
  * Characters YAML reads as syntax anywhere in a plain key, and the invisible
@@ -33,12 +34,21 @@ const VALUE =
   /^(?:true|false|null|~|[-+]?(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d+)?|0x[\da-f_]+|0o[0-7_]+|[-+]?\.inf|\.nan)$/i;
 
 /**
+ * Built-in names the user reads under another word (#593): the app says
+ * People where files say `characters`. Matched as stored names are, by
+ * `fold`, and only when the Vault has no Property of that name itself.
+ */
+const READ_AS: ReadonlyMap<string, string> = new Map([["people", "characters"]]);
+
+/**
  * Read what the user typed as a new Property's name.
  *
  * The name is trimmed and otherwise kept: spaces, accents and case. A name
  * YAML cannot hold as a plain key is refused, with the character to blame. A
  * name the Vault already knows apart from case or accents — a built-in such
  * as `born`, or one in its schema — is that name, spelt as the Vault has it.
+ * "People", the word the app shows for `characters`, is `characters`, unless
+ * the Vault has a `people` Property of its own.
  *
  * `known` is the type the Vault already gives that name, if any. With `fixed`
  * — the type the caller is adding, such as a Date — a name typed otherwise
@@ -58,9 +68,13 @@ export function checkNewProperty(
   if (VALUE.test(typed)) return { ok: false, reason: "value", name: typed };
   const reserved = sameName(typed, RESERVED_PROPERTIES);
   if (reserved) return { ok: false, reason: "reserved", name: reserved };
-  const name = sameName(typed, Object.keys(types)) ?? typed;
+  const own = sameName(typed, Object.keys(types));
+  const readAs = own ? undefined : READ_AS.get(fold(typed));
+  const name = own ?? readAs ?? typed;
   const known = Object.hasOwn(types, name) ? types[name] : undefined;
-  if (fixed && known && known !== fixed) return { ok: false, reason: "taken", name, type: known };
+  if (fixed && known && known !== fixed) {
+    return { ok: false, reason: "taken", name, type: known, ...(readAs && { typed }) };
+  }
   return { ok: true, name, known };
 }
 
@@ -112,7 +126,7 @@ export function nameProblem(check: NameCheck, t: Dict): string | null {
     case "reserved":
       return t.date_name_reserved(check.name);
     case "taken":
-      return t.date_name_taken(check.name, t.property_types[check.type]);
+      return t.date_name_taken(check.typed ?? check.name, t.property_types[check.type]);
   }
 }
 

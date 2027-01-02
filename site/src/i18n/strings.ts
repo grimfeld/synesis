@@ -34,7 +34,7 @@ export const en = {
     hubs: {
       kicker: "Pages for everything",
       title: "Every verse, book and person has a page.",
-      body: "Each Book, Chapter and Verse, and every Place, Character, Concept and Event you write about, gets a page that gathers every note that mentions it, in Bible order. The page for Romans even shows which chapters you study most.",
+      body: "Each Book, Chapter and Verse, and every Place, Person, Concept and Event you write about, gets a page that gathers every note that mentions it, in Bible order. The page for Romans even shows which chapters you study most.",
       alt: "The page for the book of Romans: a strip of its sixteen chapters shaded by how often each is mentioned, and the notes that mention Romans.",
     },
     talks: {

@@ -27,7 +27,7 @@ describe("Timeline search", () => {
     cy.get(subjects()).then(($s) => {
       cy.get(list).should("not.exist");
       cy.get(search).type("PÀUL");
-      cy.get(option).first().should("contain", "Paul").and("contain", "Character").and("contain", "c. 65 CE");
+      cy.get(option).first().should("contain", "Paul").and("contain", "Person").and("contain", "c. 65 CE");
       cy.get(option).then(($o) => {
         const titles = [...$o].map((o) => o.querySelector("[data-testid=tl-search-title]")!.textContent!);
         const starts = titles.map((t) => t.startsWith("Paul"));
@@ -77,6 +77,12 @@ describe("Timeline search", () => {
         expect(view($v).from).to.be.below(34);
         expect(view($v).to).to.be.above(34);
         expect(view($v).span).to.be.below(50);
+      });
+      // With "Only what's on screen", Paul's row stays for the Event on it,
+      // though his only Date, his death about 65 CE, is off screen.
+      cy.docByTitle("Paul").then((paul) => {
+        cy.get(`${laneOf(paul.id)} [data-testid=tl-mark][data-doc="${ev.id}"]`).should("exist");
+        cy.get(`${laneOf(paul.id)} [data-own=true]`).should("exist");
       });
     });
   });
@@ -393,6 +399,45 @@ describe("Timeline filter row", () => {
     cy.showOnlyMatches("david");
     removeByKey(tid("tl-active-title-remove"));
     cy.get(search).should("have.focus");
+  });
+
+  it("shows each Character's reign on its row with the Places filter, nobody picked; a Date filter leaves it out", () => {
+    // The kings of a Place, each known by one Date and a reign recorded as
+    // an Event naming only him: added to the test's own Vault copy.
+    cy.bridge("create_document", { docType: "place", title: "Cy Samaria", fields: {} });
+    cy.bridge("create_document", { docType: "character", title: "Cy Omri", fields: { died: "c. 874 BCE" } });
+    cy.bridge("create_document", { docType: "character", title: "Cy Ahab", fields: { died: "853 BCE" } });
+    const reign = (title: string, king: string, start: string, end: string) =>
+      cy.bridge("create_document", {
+        docType: "event",
+        title,
+        fields: { start, end, place: "[[Cy Samaria]]", characters: [`[[${king}]]`] },
+      });
+    reign("Cy Reign of Omri", "Cy Omri", "885 BCE", "874 BCE");
+    reign("Cy Reign of Ahab", "Cy Ahab", "874 BCE", "853 BCE");
+    open();
+    choosePlace("Cy Samaria");
+    const kings = [
+      ["Cy Omri", "Cy Reign of Omri"],
+      ["Cy Ahab", "Cy Reign of Ahab"],
+    ];
+    for (const [king, title] of kings)
+      cy.docByTitle(king).then((k) =>
+        cy.docByTitle(title).then((r) => {
+          // A bar over its years, beside the point of his death.
+          cy.get(`${laneOf(k.id)} [data-testid=tl-mark][data-doc="${r.id}"] rect`).should("exist");
+          cy.get(`${laneOf(k.id)} [data-own=true]`).should("exist");
+          cy.get(`${eventsLane} [data-testid=tl-mark][data-doc="${r.id}"]`).should("not.exist");
+        }),
+      );
+    cy.get(pickLane).should("not.exist");
+    // The Dates filter on Died: the reigns' Dates are left out, and so are
+    // the reigns on the rows.
+    choose("tl-dates", "[data-value=died]");
+    cy.docByTitle("Cy Omri").then((k) => {
+      cy.get(`${laneOf(k.id)} [data-own=true]`).should("exist");
+      cy.get(`${laneOf(k.id)} [data-testid=tl-mark]`).should("have.length", 1);
+    });
   });
 
   it("counts the undated only while a Period is set", () => {

@@ -1,7 +1,9 @@
 // The Command Palette's query: ">" for Commands, `type:` to narrow the
 // document search (PLAN §10, §12.4).
 import { describe, expect, it } from "vitest";
-import { parsePaletteQuery, toggleTypeFilter } from "../paletteQuery";
+import { en } from "@/i18n/en";
+import { fr as frDict } from "@/i18n/fr";
+import { paletteTypeNames, parsePaletteQuery, toggleTypeFilter } from "../paletteQuery";
 
 const fr = { note: "note", notes: "note", extrait: "clipping", extraits: "clipping", "écriture": "scripture", événements: "event" };
 
@@ -51,6 +53,29 @@ describe("parsePaletteQuery", () => {
 
   it("names a filter once however often it is typed", () => {
     expect(parsePaletteQuery("type:note type:notes", fr).filters).toEqual(["note"]);
+  });
+});
+
+describe("paletteTypeNames", () => {
+  // In English the kind stored as `type: character` reads Person / People
+  // (spec #593); the stored name and its plural still filter, in any language.
+  it.each(["character", "characters", "person", "people", "People"])(
+    "narrows to Person pages on type:%s in English",
+    (name) => {
+      const q = parsePaletteQuery(`type:${name} paul`, paletteTypeNames(en));
+      expect(q.filters).toEqual(["character"]);
+      expect(q.types).toEqual(["character"]);
+      expect(q.text).toBe("paul");
+    },
+  );
+
+  it("keeps the stored names in French, beside Personnage(s)", () => {
+    for (const name of ["character", "characters", "personnage", "personnages"])
+      expect(parsePaletteQuery(`type:${name}`, paletteTypeNames(frDict)).filters).toEqual(["character"]);
+  });
+
+  it("names Scripture in the app language", () => {
+    expect(parsePaletteQuery("type:scripture", paletteTypeNames(en)).filters).toEqual(["scripture"]);
   });
 });
 
