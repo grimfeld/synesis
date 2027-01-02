@@ -1,7 +1,8 @@
 // A Place's card on the Map (PLAN §48): what a click on its pin, or on a
 // region's name, opens. It stands beside its pin and follows it while the Map
 // moves or zooms; on a phone it is a sheet from the bottom, at most half the
-// screen, and the Map moves the pin above it when it would be covered. It
+// screen and never taller than the Map's box (a small Map card's), and the Map
+// moves the pin above it when it would be covered. It
 // opens at once with the name and fills in as the rest arrives.
 //
 // The Map owns it: which Place, closing it (✕, Escape, empty land), the
@@ -67,7 +68,7 @@ export function MapPinCard({ map, at, card, height, marks = 0, sheet, focus, hid
       className={
         "absolute z-[1001] flex min-w-0 flex-col gap-2 bg-popover p-3 text-xs text-popover-foreground outline-none " +
         (sheet
-          ? "thin-scroll inset-x-0 bottom-0 max-h-[50dvh] overflow-auto rounded-t-xl border-t shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
+          ? "thin-scroll inset-x-0 bottom-0 max-h-[min(50dvh,100%)] overflow-auto rounded-t-xl border-t shadow-[0_-4px_12px_rgb(0_0_0/0.08)]"
           : "thin-scroll w-72 max-w-[calc(100%-1rem)] max-h-[calc(100%-1rem)] overflow-auto rounded-md border shadow-md")
       }
     >

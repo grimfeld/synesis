@@ -2,6 +2,8 @@
   "add-property.cy.ts": 9,
   "artifacts-around.cy.ts": 16,
   "artifacts.cy.ts": 12,
+  "dashboard-map-cards.cy.ts": 90,
+  "dashboard-map.cy.ts": 31,
   "dashboard.cy.ts": 20,
   "dashboards.cy.ts": 12,
   "dashboards-line.cy.ts": 10,
