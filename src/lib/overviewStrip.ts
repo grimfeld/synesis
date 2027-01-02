@@ -9,6 +9,7 @@ import {
   inLimits,
   MIN_VIEW_YEARS,
   panView,
+  rangeEndOf,
   TIMELINE_LIMITS,
   type View,
   yearOf,
@@ -141,12 +142,13 @@ export const STRIP_BIN_PX = 3;
  * Where the Dates are on the strip: one mark per `STRIP_BIN_PX` of strip
  * holding any, with how many Dates fell in it, left to right. From the rows
  * before any filter, so the marks never change with them; a Date the app
- * cannot read, or one outside the drawing limits, has no mark.
+ * cannot read, or one outside the drawing limits, has no mark. A range is
+ * drawn over its years instead (`stripRanges`).
  */
 export function stripMarks(rows: DatedProperty[], s: Strip): { x: number; count: number }[] {
   const bins = new Map<number, number>();
   for (const r of rows) {
-    if (r.date == null) continue;
+    if (r.date == null || r.date.last_year != null) continue;
     const y = yearOf(r.date);
     if (!inLimits(y)) continue;
     const px = stripX(y, s);
@@ -157,6 +159,44 @@ export function stripMarks(rows: DatedProperty[], s: Strip): { x: number; count:
   return [...bins]
     .sort(([a], [b]) => a - b)
     .map(([bin, count]) => ({ x: bin * STRIP_BIN_PX, count }));
+}
+
+/** The narrowest a range is drawn on the strip, so its hatching shows. */
+export const STRIP_RANGE_MIN_PX = 6;
+
+/**
+ * Where the Dates that are ranges (ADR 0036) lie on the strip: each from its
+ * first year to the end of its last, cut to the drawing limits and the
+ * strip, never thinner than `STRIP_RANGE_MIN_PX`; ranges that overlap there
+ * are one stretch. Left to right, from the rows before any filter.
+ */
+export function stripRanges(rows: DatedProperty[], s: Strip): { x: number; width: number }[] {
+  const [lo, hi] = TIMELINE_LIMITS;
+  const spans: [number, number][] = [];
+  for (const r of rows) {
+    if (r.date == null) continue;
+    const end = rangeEndOf(r.date);
+    if (end == null) continue;
+    const from = yearOf(r.date);
+    if (from > hi || end < lo) continue;
+    const a = Math.max(stripX(Math.max(from, lo), s), 0);
+    const b = Math.min(stripX(Math.min(end, hi), s), s.width);
+    if (b < 0 || a > s.width) continue;
+    const left = Math.min(a, Math.max(s.width - STRIP_RANGE_MIN_PX, 0));
+    spans.push([left, Math.max(b, left + STRIP_RANGE_MIN_PX)]);
+  }
+  spans.sort((p, q) => p[0] - q[0]);
+  const out: { x: number; width: number }[] = [];
+  let cur: [number, number] | null = null;
+  for (const sp of spans) {
+    if (cur && sp[0] <= cur[1]) cur[1] = Math.max(cur[1], sp[1]);
+    else {
+      if (cur) out.push({ x: cur[0], width: cur[1] - cur[0] });
+      cur = [sp[0], sp[1]];
+    }
+  }
+  if (cur) out.push({ x: cur[0], width: cur[1] - cur[0] });
+  return out;
 }
 
 /** Room one strip label takes: "4000 av. n. è." at 10px. */

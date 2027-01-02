@@ -328,9 +328,38 @@ describe("viewOnEvent", () => {
     expect(viewOnEvent(mark(-20, 0), [-100, 0])).toEqual([-60, 40]);
   });
 
+  it("centres an Event dated by a range on the middle of its bar", () => {
+    expect(viewOnEvent({ from: -20, to: null, rangeEnd: 0 }, [-100, 0])).toEqual([-60, 40]);
+  });
+
   it("widens the view to a Span longer than it, with room either side", () => {
     const [from, to] = viewOnEvent(mark(-40, 40), [0, 10]);
     expect(from).toBeLessThan(-40);
     expect(to).toBeGreaterThan(40);
+  });
+});
+
+describe("aliveAt with Dates that are ranges (until #659)", () => {
+  const range = (year: number, last: number): BibleDate => ({ ...date(year), last_year: last });
+  const jesus = doc("jesus");
+  const herod = doc("herod");
+  const simeon = doc("simeon");
+  const rows: DatedProperty[] = [
+    row(jesus, "born", date(-1)),
+    row(jesus, "died", date(33)),
+    // Born some time in 75–70 BCE: left out for now.
+    row(herod, "born", range(-74, -69)),
+    row(herod, "died", date(-3)),
+    // Died some time in 10–20 CE: left out for now.
+    row(simeon, "born", date(-60)),
+    row(simeon, "died", range(10, 20)),
+  ];
+
+  it("leaves out a Character whose Born or Died is a range", () => {
+    expect(aliveAt(rows, date(5)).map((a) => a.doc.id)).to.deep.equal(["jesus"]);
+  });
+
+  it("lists nobody for an Event whose own Date is a range", () => {
+    expect(aliveAt(rows, range(1, 10))).to.deep.equal([]);
   });
 });

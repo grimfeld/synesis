@@ -23,6 +23,7 @@ import { PanelTitle } from "@/components/Field";
 import {
   certaintyAttrs,
   pointLook,
+  rangeFill,
   spanFill,
   useFadeIds,
 } from "@/components/CertaintyShapes";
@@ -168,17 +169,20 @@ function MiniMark({
   const cy = mid - (p.overSpan ? 6 : 0);
   const look = pointLook(m.fromCertainty);
   const fadeId = useFadeIds();
+  // A range is hatched over its years (ADR 0036), as on the Timeline.
   const bar =
-    p.x2 != null
-      ? spanFill(fadeId, color, p.x2 - p.x, m.fromCertainty, m.toCertainty)
-      : null;
+    p.x2 == null
+      ? null
+      : p.range
+        ? rangeFill(fadeId, color)
+        : spanFill(fadeId, color, p.x2 - p.x, m.fromCertainty, m.toCertainty);
   return (
     <g
       data-testid={cluster ? "mini-cluster" : "mini-mark"}
       data-doc={cluster ? undefined : m.doc.id}
       data-count={cluster ? p.marks.length : undefined}
       data-runs-on={runsOnAttr(p)}
-      {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
+      {...(cluster ? {} : certaintyAttrs(m, p.x2 != null && !p.range))}
       className="cursor-pointer"
       // A span fades along its bar instead (`bar`).
       opacity={cluster || p.x2 != null ? 1 : look.opacity}
@@ -198,6 +202,8 @@ function MiniMark({
           height={10}
           rx={3}
           fill={bar?.fill}
+          stroke={p.range ? color : undefined}
+          strokeWidth={p.range ? 1 : undefined}
         />
       ) : cluster ? (
         <>
@@ -230,8 +236,8 @@ function MiniMark({
           strokeDasharray={look.dash}
         />
       )}
-      {/* Only a span is wide enough to carry a label, and it carries it inside. */}
-      {p.label != null && p.x2 != null && p.x2 - p.x > 40 && (
+      {/* Only a span is wide enough to carry a label, and it carries it inside; not over hatching. */}
+      {p.label != null && p.x2 != null && !p.range && p.x2 - p.x > 40 && (
         <text
           x={p.x + 6}
           y={mid + 3.5}

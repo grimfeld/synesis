@@ -11,7 +11,7 @@
 // the filters leave, not only what is on screen.
 import type { DocType } from "./api";
 import { SPAN } from "./docTypes";
-import { CLUSTER_PX, placeMarks, type Lane, type Mark, type Placed } from "./timeline";
+import { CLUSTER_PX, markEnd, placeMarks, RANGE_MIN_PX, type Lane, type Mark, type Placed } from "./timeline";
 
 /** The years one mark takes: a bar, or a point when `to` is null. */
 export interface Extent {
@@ -20,6 +20,11 @@ export interface Extent {
   to: number | null;
   /** A bar with no end yet: it runs on to the plot's right edge. */
   runsOn?: boolean;
+  /**
+   * A Date that is a range: where its hatched bar ends, the end of its last
+   * year (`Mark.rangeEnd`). `to` stays null: it is one Date, not a Span.
+   */
+  rangeEnd?: number;
 }
 
 /**
@@ -72,18 +77,24 @@ export const POINT_R_PX = 6;
  * The years a Subject's footprint takes at `ypp` (years per pixel): from its
  * earliest mark's left edge (a point reaches `POINT_R_PX` left of its Date)
  * to its latest mark's right edge, or to the end of its name, drawn from the
- * footprint's start when longer. A bar is never thinner than `MIN_BAR_PX`;
- * one that runs on runs to the end.
+ * footprint's start when longer. A bar is never thinner than `MIN_BAR_PX`,
+ * a range's never thinner than `RANGE_MIN_PX`; one that runs on runs to the end.
  */
 export function footprintYears(it: PackItem, ypp: number): [number, number] {
   let start = Infinity;
   let end = -Infinity;
   for (const e of extentsOf(it)) {
-    const point = e.to == null && !e.runsOn;
+    const point = e.to == null && !e.runsOn && e.rangeEnd == null;
     start = Math.min(start, point ? e.from - POINT_R_PX * ypp : e.from);
     end = Math.max(
       end,
-      e.runsOn ? Infinity : point ? e.from + POINT_R_PX * ypp : Math.max(e.to as number, e.from + MIN_BAR_PX * ypp),
+      e.runsOn
+        ? Infinity
+        : e.rangeEnd != null
+          ? Math.max(e.rangeEnd, e.from + RANGE_MIN_PX * ypp)
+          : point
+            ? e.from + POINT_R_PX * ypp
+            : Math.max(e.to as number, e.from + MIN_BAR_PX * ypp),
     );
   }
   return [start, Math.max(end, start + it.nameW * ypp)];
@@ -211,7 +222,7 @@ export function subjectBar(lane: Lane): Mark | null {
 
 /** Whether any mark of a Subject has years in [from, to]: a bar that runs on, up to any end. */
 function inYears(it: PackItem, from: number, to: number): boolean {
-  return extentsOf(it).some((e) => e.from <= to && (e.runsOn ? Infinity : (e.to ?? e.from)) >= from);
+  return extentsOf(it).some((e) => e.from <= to && (e.runsOn ? Infinity : markEnd(e)) >= from);
 }
 
 /**
@@ -342,7 +353,12 @@ export function rowSubjects(
       from: first.from,
       to: first.to,
       runsOn: first.runsOn,
-      more: others.length ? others.map(({ from, to, runsOn }) => ({ from, to, runsOn })) : undefined,
+      ...(first.rangeEnd == null ? {} : { rangeEnd: first.rangeEnd }),
+      more: others.length
+        ? others.map(({ from, to, runsOn, rangeEnd }) =>
+            rangeEnd == null ? { from, to, runsOn } : { from, to, runsOn, rangeEnd },
+          )
+        : undefined,
       nameW: widthOf(name),
       lane,
       bar: first.doc.id === lane.id ? first : null,
