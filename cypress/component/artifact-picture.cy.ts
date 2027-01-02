@@ -261,6 +261,25 @@ describe("An Artifact's picture, full screen", () => {
     cy.get(pic("open")).should("have.focus");
   });
 
+  it("keeps its close button and the picture clear of a phone's notch", () => {
+    // What a notched phone reports, set where the app reads it.
+    cy.document().then((doc) => {
+      doc.documentElement.style.setProperty("--safe-top", "47px");
+      doc.documentElement.style.setProperty("--safe-right", "30px");
+    });
+    cy.get(pic("open")).click();
+    cy.get(pic("fullscreen-close")).should(($b) => {
+      const box = $b[0].getBoundingClientRect();
+      expect(box.top).to.be.at.least(47);
+      expect($b[0].ownerDocument.documentElement.clientWidth - box.right).to.be.at.least(30);
+    });
+    cy.get(pic("fullscreen-image")).should(($img) => {
+      expect($img[0].getBoundingClientRect().top).to.be.at.least(47);
+    });
+    cy.document().then((doc) => doc.documentElement.style.removeProperty("--safe-top"));
+    cy.document().then((doc) => doc.documentElement.style.removeProperty("--safe-right"));
+  });
+
   it("says in French what the buttons do", () => {
     cy.bridge("set_language", { lang: "fr" });
     cy.openApp();
