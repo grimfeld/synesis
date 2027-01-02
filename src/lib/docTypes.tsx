@@ -18,6 +18,7 @@ import type {
   DocSummary,
   DocType,
   DocumentPayload,
+  Descent,
   EventCharacters,
   Frontmatter,
   PropertyType,
@@ -38,6 +39,8 @@ export interface SectionProps {
   status: SaveStatus;
   /** An Event's Character count (`api.eventCharacters`); undefined otherwise or while it loads. */
   eventCharacters?: EventCharacters;
+  /** A Translation's Descent (`api.descent`); undefined otherwise or while it loads. */
+  descent?: Descent;
 }
 
 /**

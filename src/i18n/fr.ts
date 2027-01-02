@@ -495,6 +495,7 @@ export const fr: Dict = {
     lat: "Latitude",
     locator: "Repère",
     lon: "Longitude",
+    made_from: "Fait à partir de",
     modern_name: "Nom moderne",
     mother: "Mère",
     occasion: "Occasion",
@@ -782,6 +783,21 @@ export const fr: Dict = {
     language: "Langue",
     language_placeholder: "latin, hébreu et araméen…",
     original_text_hint: "Un texte dans les langues où la Bible a été écrite, comme le Texte massorétique.",
+  },
+  descent: {
+    made_from_empty: "Faite à partir d’aucune autre Traduction pour l’instant.",
+    made_from_it: "Traductions faites à partir d’elle",
+    made_from_it_empty: "Aucune Traduction faite à partir d’elle pour l’instant.",
+    add: "Ajouter une Traduction",
+    add_made_from_it: "Ajouter une Traduction faite à partir d’elle",
+    made_from_unreadable: (translation: string) =>
+      `Sur la page de ${translation}, Fait à partir de est écrit sous une forme que l’app ne peut pas modifier sans risque. Modifiez-le sur cette page.`,
+    search: "Chercher des Traductions…",
+    create: (name: string) => `Créer la Traduction «\u202f${name}\u202f»`,
+    self_link: (title: string) =>
+      `Fait à partir de désigne ${title}, cette Traduction elle-même. Ce lien est laissé de côté.`,
+    not_a_translation: (title: string) =>
+      `Fait à partir de désigne ${title}, qui n’est pas une Traduction. Ce lien est laissé de côté.`,
   },
   kinds: {
     article: "Article",

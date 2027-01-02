@@ -25,3 +25,23 @@ export function openFreshVault() {
 export function freshVaultEachTest() {
   beforeEach(openFreshVault);
 }
+
+/**
+ * Until the file of the page titled `title` matches `re` (with `not`, until
+ * it no longer does): the save is not instant. Fails after about six seconds.
+ */
+export function writtenMatches(title: string, re: RegExp, { not = false }: { not?: boolean } = {}) {
+  return cy.docByTitle(title).then((d) => {
+    const check = (tries: number): Cypress.Chainable =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        if (re.test(text) !== not || tries === 0) {
+          if (not) expect(text).not.to.match(re);
+          else expect(text).to.match(re);
+          return;
+        }
+        cy.wait(200);
+        return check(tries - 1);
+      });
+    return check(30);
+  });
+}

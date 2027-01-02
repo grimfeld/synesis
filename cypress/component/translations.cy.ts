@@ -3,25 +3,10 @@
 // "Original-language text" instead of "Translation" once the page is marked.
 // Titles the demo vault does not hold: it has a Masoretic Text, a
 // Septuagint and a Vulgate (ticket #692).
-import { vaultFile } from "../support/vault";
+import { vaultFile, writtenMatches } from "../support/vault";
 
 const written = (title: string) =>
   cy.docByTitle(title).then((d) => cy.task<string>("file:read", vaultFile(d.path)));
-
-/** Until the file holds what the page wrote: the save is not instant. */
-const writtenMatches = (title: string, re: RegExp) =>
-  cy.docByTitle(title).then((d) => {
-    const check = (tries: number): Cypress.Chainable =>
-      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
-        if (re.test(text) || tries === 0) {
-          expect(text).to.match(re);
-          return;
-        }
-        cy.wait(200);
-        return check(tries - 1);
-      });
-    return check(30);
-  });
 
 const typeLine = "[data-testid=hub-header] [data-testid=hub-type-line]";
 const underTitle = "[data-testid=hub-translation-line]";
