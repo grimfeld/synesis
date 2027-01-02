@@ -1,0 +1,137 @@
+// Walks the Artifacts Tutorial (docs/tutorials/artifacts.en.md) step by step,
+// doing what each step says, so a change to an Artifact's page that outdates
+// the Tutorial fails here (PLAN §25.13, §61). Making an Artifact is making a
+// page, not a new main user task, so the walk is a component spec.
+import { vaultFile } from "../../support/vault";
+
+const fact = (name: string, part = "") => `[data-testid=hub-artifact-${name}${part ? `-${part}` : ""}]`;
+const kind = "[data-testid=hub-artifact-kind]";
+const FACTS = ["made", "made_at", "found", "found_at", "kept_at", "holds", "url"] as const;
+
+/** Until the file holds what the page wrote: the save is not instant. */
+const writtenMatches = (title: string, re: RegExp) =>
+  cy.docByTitle(title).then((d) => {
+    const check = (tries: number): Cypress.Chainable =>
+      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
+        if (re.test(text) || tries === 0) {
+          expect(text).to.match(re);
+          return;
+        }
+        cy.wait(200);
+        return check(tries - 1);
+      });
+    return check(30);
+  });
+
+describe("Tutorial: Artifacts", () => {
+  beforeEach(() => {
+    cy.viewport(1280, 800);
+    cy.openApp();
+  });
+
+  it("can be followed to the end", () => {
+    const opened: string[] = [];
+    cy.answer("plugin:opener|open_url", (args) => {
+      opened.push(String(args.url));
+      return null;
+    });
+    cy.runCommand("Tutorial: Artifacts");
+    cy.get("[data-testid=tutorial-body]").should("have.attr", "data-id", "artifacts");
+
+    // 1. New Artifact: its page, with no kind and every fact offering Add.
+    cy.tutorialStep(0);
+    cy.tutorialCommand("create.artifact");
+    cy.get("[data-testid=new-doc-title]").type("Nash Papyrus");
+    cy.get("[data-testid=submit-doc]").should("contain", "Create").click();
+    cy.hubTitle("Nash Papyrus");
+    cy.get("[data-testid=hub-header] [data-testid=hub-type-line]").should("have.text", "Artifact");
+    cy.get(kind).should("contain", "No kind");
+    for (const name of FACTS) cy.get(fact(name, "add")).should("be.visible");
+    cy.tutorialNext();
+
+    // 2. Its kind: Manuscript, one of five and none.
+    cy.tutorialStep(1);
+    cy.get(kind).click();
+    for (const k of ["manuscript", "inscription", "seal", "coin", "object", "none"])
+      cy.get(`[data-testid=artifact-kind-${k}]`).should("exist");
+    cy.get("[data-testid=artifact-kind-manuscript]").click();
+    cy.get(kind).should("contain", "Manuscript");
+    writtenMatches("Nash Papyrus", /^kind: manuscript$/m);
+    cy.tutorialNext();
+
+    // 3. Made, read as a Date; Found at, a Place; Found and Kept at as typed.
+    cy.tutorialStep(2);
+    cy.get(fact("made", "add")).click();
+    cy.get(fact("made", "input")).type("c. 150 BCE");
+    cy.get("[data-testid=date-picker-made-open]").should("be.visible");
+    cy.get("[data-testid=date-preview-made]").should("have.attr", "data-ok", "true");
+    cy.get(fact("made", "input")).type("{enter}");
+    cy.get(fact("made", "value")).should("have.text", "c. 150 BCE");
+    cy.get(fact("found_at", "add")).should("contain", "Add Place").click();
+    cy.get("[data-testid=tie-picker-input]").type("Egypt");
+    cy.get(`${fact("found_at", "picker")} [data-testid=picker-option]`).contains("Egypt").click();
+    cy.get(fact("found_at", "row")).should("contain", "Egypt");
+    cy.get(fact("made_at", "add")).should("contain", "Add Place");
+    cy.get(fact("found", "add")).click();
+    cy.get(fact("found", "input")).type("1902{enter}");
+    cy.get(fact("found", "value")).should("have.text", "1902");
+    cy.get(fact("kept_at", "add")).click();
+    cy.get(fact("kept_at", "input")).type("Cambridge University Library{enter}");
+    cy.get(fact("kept_at", "value")).should("have.text", "Cambridge University Library");
+    writtenMatches("Nash Papyrus", /^kept_at: ["']?Cambridge University Library["']?$/m);
+    // Emptied, a fact offers Add again; Escape leaves it as it was.
+    cy.get(fact("found", "edit")).click();
+    cy.get(fact("found", "input")).clear().type("{enter}");
+    cy.get(fact("found", "add")).should("be.visible").click();
+    cy.get(fact("found", "input")).type("1902{enter}");
+    cy.get(fact("found", "edit")).click();
+    cy.get(fact("found", "input")).clear().type("1903{esc}");
+    cy.get(fact("found", "value")).should("have.text", "1902");
+    cy.tutorialNext();
+
+    // 4. Holds: Passages as links, the rest as typed and marked not read; a
+    // Passage opens its first verse, and Back comes back.
+    cy.tutorialStep(3);
+    cy.get(fact("holds", "add")).click();
+    cy.get(fact("holds", "input")).type("Exodus 20:2-17\nDeuteronomy 6:4, 5\na blessing");
+    cy.get(fact("holds", "done")).click();
+    cy.get(fact("holds", "item")).should("have.length", 3);
+    cy.get(`${fact("holds", "item")}[data-read=false]`)
+      .should("contain", "a blessing")
+      .find(fact("holds", "unread"))
+      .should("have.text", "Not read as a Passage");
+    cy.get(fact("holds", "passage")).first().should("have.text", "Exodus 20:2-17").click();
+    cy.hubTitle("Exodus 20:2");
+    cy.tutorialCommand("nav.back");
+    cy.hubTitle("Nash Papyrus");
+    cy.tutorialNext();
+
+    // 5. The web address, and the button that opens it.
+    cy.tutorialStep(4);
+    cy.get(fact("url", "add")).click();
+    cy.get(fact("url", "input")).type("https://example.org/nash-papyrus{enter}");
+    cy.get(fact("url", "value")).should("have.text", "https://example.org/nash-papyrus");
+    cy.get(fact("url", "open")).click();
+    cy.wrap(opened).should("deep.equal", ["https://example.org/nash-papyrus"]);
+    cy.tutorialNext();
+
+    // 6. Do it once: another Artifact, its kind, what it holds and a line in About.
+    cy.tutorialStep(5);
+    cy.tutorialCommand("create.artifact");
+    cy.get("[data-testid=new-doc-title]").type("Silver Scrolls");
+    cy.get("[data-testid=submit-doc]").click();
+    cy.hubTitle("Silver Scrolls");
+    cy.get(kind).click();
+    cy.get("[data-testid=artifact-kind-object]").click();
+    cy.get(fact("holds", "add")).click();
+    cy.get(fact("holds", "input")).type("Numbers 6:24-26");
+    cy.get(fact("holds", "done")).click();
+    cy.get(`${fact("holds", "item")}[data-read=true]`).should("have.length", 1);
+    writtenMatches("Silver Scrolls", /^holds:\n {0,2}- ["']?Numbers 6:24-26["']?$/m);
+    cy.get("[data-testid=hub-about] button").contains("Add a note about Silver Scrolls").click();
+    cy.get("[data-testid=hub-about] .cm-content").should("be.visible").type("Found at Ketef Hinnom, Nu 6:24.");
+    cy.get("[data-testid=hub-about] .cm-passage").should("contain", "Nu 6:24");
+    cy.docByTitle("Silver Scrolls").its("path").should("match", /^Artifacts\//);
+    cy.tutorialDone();
+  });
+});
