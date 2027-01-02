@@ -154,12 +154,13 @@ describe("Tutorial: Dashboards", () => {
     bySource().contains("[data-testid=list-card-item]", "Joy that lasts").find("[data-testid=list-card-locator]").should("contain", "par. 7");
     cy.tutorialNext();
 
-    // 6. Pin the List card in Edit: on a computer the grid is unchanged; on a
-    // phone it comes first, stuck at the top, and its chevron folds it to its
-    // title and opens it again, the focus staying on the chevron.
+    // 6. Pin the List card of the Tag prayer in Edit: on a computer the grid is
+    // unchanged; on a phone it comes first, stuck at the top, and its chevron
+    // folds it to its title and opens it again, the focus staying on the chevron.
     cy.tutorialStep(5);
+    const prayer = () => list().first();
     cy.get("[data-testid=dashboard-edit]").click();
-    list().find("[data-testid=card-pin]").click().should("have.attr", "aria-pressed", "true").and("have.focus");
+    prayer().find("[data-testid=card-pin]").click().should("have.attr", "aria-pressed", "true").and("have.focus");
     cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
     cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
     cy.get("[data-testid=card-fold]").should("not.exist");
@@ -169,9 +170,9 @@ describe("Tutorial: Dashboards", () => {
     cy.viewport(390, 844);
     cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
     card().first().should("have.attr", "data-kind", "list").and("have.attr", "data-stuck", "true");
-    list().find("[data-testid=card-fold]").should("have.attr", "aria-expanded", "true").click();
-    list().should("have.attr", "data-folded", "true").find("[data-testid=card-fold]").should("have.focus").and("have.attr", "aria-expanded", "false").click();
-    list().should("have.attr", "data-folded", "false");
+    prayer().find("[data-testid=card-fold]").should("have.attr", "aria-expanded", "true").click();
+    prayer().should("have.attr", "data-folded", "true").find("[data-testid=card-fold]").should("have.focus").and("have.attr", "aria-expanded", "false").click();
+    prayer().should("have.attr", "data-folded", "false");
     cy.viewport(1400, 900);
     cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "grid");
     cy.tutorialNext();
