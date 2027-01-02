@@ -3,7 +3,7 @@
 // `spanFade` in src/lib/timeline.ts; this is only its SVG.
 import { useId } from "react";
 import type { Certainty } from "@/lib/api";
-import { leastCertain, spanFade, type Mark } from "@/lib/timeline";
+import { leastCertain, spanFade, type BarPart, type Mark } from "@/lib/timeline";
 
 /** A prefix for gradient ids that is safe inside `url(#…)`. */
 export function useFadeIds(): string {
@@ -70,6 +70,81 @@ export function rangeFill(id: string, color: string): { fill: string; def: React
       </defs>
     ),
   };
+}
+
+/**
+ * A Span's bar whose start or end is a range (spec #658), in its parts
+ * (`spanParts`): a range end's years hatched as a range on its own, the sure
+ * years solid and faded at an end that is approximate or a guess, as any
+ * Span's. The parts are cut from one rounded bar, so it still reads as one.
+ * `id` is a prefix for the fills' and the clip's ids.
+ */
+export function BarParts({
+  parts,
+  id,
+  color,
+  y,
+  h,
+  rx,
+  from,
+  to,
+  fillOpacity,
+}: {
+  parts: BarPart[];
+  id: string;
+  color: string;
+  y: number;
+  h: number;
+  rx: number;
+  from: Certainty;
+  to: Certainty;
+  /**
+   * A band's opacity, solid and hatched; a bar's parts are opaque. A band's
+   * hatched part gets no outline, a bar's does.
+   */
+  fillOpacity?: { solid: number; hatched: number };
+}) {
+  const a = parts[0].x;
+  const b = parts[parts.length - 1].x2;
+  const last = parts.length - 1;
+  // A bar's hatched part is outlined, as a range on its own; a band's is not.
+  const outlined = !fillOpacity;
+  return (
+    <>
+      <defs>
+        <clipPath id={`${id}-clip`}>
+          <rect x={a} y={y} width={b - a} height={h} rx={rx} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id}-clip)`}>
+        {parts.map((part, i) => {
+          const w = part.x2 - part.x;
+          const { fill, def } = part.hatched
+            ? rangeFill(`${id}-${i}`, color)
+            : // A range end does not fade: its hatching already says it is unsure.
+              spanFill(`${id}-${i}`, color, w, i === 0 ? from : "exact", i === last ? to : "exact");
+          return (
+            <g key={i}>
+              {def}
+              <rect
+                data-testid="bar-part"
+                data-hatched={part.hatched ? "true" : "false"}
+                x={part.x}
+                y={y}
+                width={w}
+                height={h}
+                fill={fill}
+                fillOpacity={fillOpacity && (part.hatched ? fillOpacity.hatched : fillOpacity.solid)}
+                stroke={part.hatched && outlined ? color : undefined}
+                // The clip cuts the stroke's outer half: 2 so 1px shows.
+                strokeWidth={part.hatched && outlined ? 2 : undefined}
+              />
+            </g>
+          );
+        })}
+      </g>
+    </>
+  );
 }
 
 /**
