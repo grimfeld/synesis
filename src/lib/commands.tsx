@@ -9,6 +9,8 @@ import {
   ArrowLeftRight,
   Upload,
   ArrowRight,
+  ArrowLeftToLine,
+  ArrowRightToLine,
   BookOpenText,
   BookPlus,
   CircleHelp,
@@ -38,6 +40,7 @@ import {
   FolderInput,
   NotebookPen,
   Merge,
+  SquarePlus,
 } from "lucide-react";
 import { api, CREATABLE_TYPES, WRITING_TYPES, type DocType } from "@/lib/api";
 import { typeAliases } from "@/lib/paletteQuery";
@@ -60,7 +63,7 @@ import { SOURCE_URL, openExternal } from "@/lib/links";
 import { toast } from "sonner";
 import { whenBoard } from "@/lib/activeBoard";
 import { openStudyNote } from "@/lib/openStudyNote";
-import { focusOpenedPane } from "@/lib/focusPane";
+import { focusOpenedPane, focusShownTab, leaveFocus } from "@/lib/focusPane";
 import {
   EDITOR_COMMANDS,
   getActiveEditor,
@@ -83,6 +86,12 @@ export interface Command {
    * and handling the key there left Back dead whenever a page had focus.
    */
   overEditor?: boolean;
+  /**
+   * The app menu holds this shortcut on macOS in the desktop app
+   * (`src-tauri/src/menu.rs`) and runs the Command from there
+   * (`useAppMenu`), so the window's own keydown leaves the key to it.
+   */
+  inAppMenu?: boolean;
   keywords?: string;
   run: () => void;
 }
@@ -144,6 +153,85 @@ export function paneCommands(
         icon: ArrowLeftRight,
         keywords: "pane swap switch sides exchange left right",
         run: () => s.dispatchPanes({ type: "swap" }),
+      },
+    );
+  return list;
+}
+
+/**
+ * Tabs (spec #642), where they are available (where two Panes fit): a new tab
+ * on Home at the end of the row, shown at once. The focus goes into it when
+ * what held it went with the tab left. With two tabs or more, closing the one
+ * shown: the one after it is shown, else the one before, and the focus lands in it.
+ */
+export function tabCommands(
+  s: Pick<ReturnType<typeof useStore>, "twoPanesFit" | "dispatchPanes" | "tabs">,
+  t: Pick<Dict, "tab_new" | "tab_next" | "tab_previous" | "tab_close">,
+): Command[] {
+  if (!s.twoPanesFit) return [];
+  // Each change first takes the focus from what holds it (`leaveFocus`), so
+  // a title being typed is kept.
+  const cycle = (step: 1 | -1) => () => {
+    const from = leaveFocus();
+    s.dispatchPanes({ type: "cycleTab", step });
+    focusOpenedPane(from);
+  };
+  const list: Command[] = [
+    {
+      id: "tab.new",
+      title: t.tab_new,
+      group: "navigate",
+      icon: SquarePlus,
+      shortcut: "Mod+T",
+      keywords: "tab new open another arrangement panes",
+      run: () => {
+        const from = leaveFocus();
+        s.dispatchPanes({ type: "newTab" });
+        focusOpenedPane(from);
+      },
+    },
+  ];
+  // Going round the tabs and closing one: only with two tabs or more, so with
+  // one the keys go where they went before tabs. Going round: Ctrl on every
+  // system, as browsers do (⌘+Tab is the system's own app switcher on macOS),
+  // caught before the editor so it works while typing. Closing: with one tab
+  // left, Cmd+W on macOS closes the Window (the app menu, `useAppMenu`) and
+  // Ctrl+W elsewhere does nothing.
+  if (s.tabs.tabs.length > 1)
+    list.push(
+      {
+        id: "tab.next",
+        title: t.tab_next,
+        group: "navigate",
+        icon: ArrowRightToLine,
+        shortcut: "Ctrl+Tab",
+        overEditor: true,
+        keywords: "tab next switch cycle",
+        run: cycle(1),
+      },
+      {
+        id: "tab.previous",
+        title: t.tab_previous,
+        group: "navigate",
+        icon: ArrowLeftToLine,
+        shortcut: "Ctrl+Shift+Tab",
+        overEditor: true,
+        keywords: "tab previous switch cycle back",
+        run: cycle(-1),
+      },
+      {
+        id: "tab.close",
+        title: t.tab_close,
+        group: "navigate",
+        icon: X,
+        shortcut: "Mod+W",
+        inAppMenu: true,
+        keywords: "tab close remove",
+        run: () => {
+          const fromRow = !!leaveFocus()?.closest("[data-testid=tab-row]");
+          s.dispatchPanes({ type: "closeTab" });
+          focusShownTab(fromRow);
+        },
       },
     );
   return list;
@@ -296,6 +384,7 @@ export function useCommands(): Command[] {
       run: s.forward,
     });
     list.push(...paneCommands(s, t, windowsOffered()));
+    list.push(...tabCommands(s, t));
     list.push({
       id: "nav.passage",
       title: t.open_passage,
@@ -669,6 +758,10 @@ export function knownCommandIds(creatable: DocType[] = CREATABLE_TYPES): string[
     "pane.open_other",
     "pane.close",
     "pane.swap",
+    "tab.close",
+    "tab.new",
+    "tab.next",
+    "tab.previous",
     "window.open",
     "nav.passage",
     "nav.sync",

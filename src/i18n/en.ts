@@ -668,6 +668,14 @@ export const en = {
   pane_close: "Close Pane",
   pane_swap: "Swap Panes",
   pane_divider: "Resize the Panes",
+  /** Tabs (spec #642): what is open together in a Window, one shown at a time. */
+  tab_new: "New tab",
+  tab_row: "Tabs",
+  tab_close: "Close tab",
+  /** The × on a tab, named after the tab it closes. */
+  tab_close_named: (name: string) => `Close “${name}”`,
+  tab_next: "Next tab",
+  tab_previous: "Previous tab",
   window_open: "Open in new Window",
   reading_mode: "Reading mode",
   reading_mode_on: "Reading mode is on: nothing here can be edited. Unlock to write.",

@@ -293,6 +293,10 @@ _Avoid_: Split, tab, column
 A separate window of the app on a desktop Device, with its own Panes. The same document may be open in several Windows and Panes at once, and they always show the same text.
 _Avoid_: Instance, view
 
+**Tab**:
+What is open together in a Window on a desktop Device: one page, or two Panes side by side. A Window can hold several and shows one at a time. Kept on the Device, never synced.
+_Avoid_: Pane (one side of what a Tab holds), Window, Dashboard (which is kept in the Vault)
+
 **Command**:
 A named action the user can run from the Command Palette ("New Clipping", "Toggle Source mode", "Go to Graph"). Commands may also have a keyboard shortcut; the shortcut is a way to run the command, not a separate thing.
 _Avoid_: Action, verb, hotkey

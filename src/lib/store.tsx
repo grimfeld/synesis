@@ -40,18 +40,21 @@ import { RELOAD_EVERYTHING } from "./query";
 import {
   activePane,
   docView,
-  initialPanes,
-  panesReducer,
+  initialTabs,
+  shownTab,
+  tabsReducer,
   otherPane,
   keepLayout,
   readLayout,
   type ModifierClick,
   type PaneIndex,
   type DocTab,
-  type PaneAction,
   type PanesState,
+  type TabAction,
+  type TabsState,
   type View,
 } from "./panes";
+import { pruneScroll } from "./paneScroll";
 import type { SectionPath } from "./headings";
 import { flushPending } from "./pending";
 import { createLatest } from "./latest";
@@ -169,9 +172,15 @@ interface Store {
   /** The Vault's custom Place kinds (PLAN §27.4); the built-ins ship in `map.ts`. */
   placeKinds: CustomKind[];
   setPlaceKinds: (kinds: CustomKind[]) => Promise<void>;
-  /** The Window's Panes (spec #35). `view`, Back and the split follow `lastUsed`. */
+  /**
+   * The Window's tabs (spec #642), each an arrangement of Panes; one is shown.
+   * Kept on the Device for this Window only, never synced.
+   */
+  tabs: TabsState;
+  /** The Panes of the tab shown (spec #35). `view`, Back and the split follow `lastUsed`. */
   panes: PanesState;
-  dispatchPanes: (a: PaneAction) => void;
+  /** A Pane action goes to the tab shown; `newTab` and `showTab` act on the tabs. */
+  dispatchPanes: (a: TabAction) => void;
   /**
    * Whether two Panes fit side by side right now (spec #35). Never on a
    * phone; set by the Pane layout, which measures the room it has.
@@ -425,8 +434,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [books, setBooks] = useState<BookMeta[]>([]);
   const [tags, setTags] = useState<TagCount[]>([]);
-  const [panes, dispatchPanes] = useReducer(panesReducer, undefined, initialPanes);
+  const [tabs, dispatchPanes] = useReducer(tabsReducer, undefined, initialTabs);
+  const panes = shownTab(tabs);
   const pane = activePane(panes);
+  // A closed tab's Panes keep no scroll behind them.
+  useEffect(() => pruneScroll(tabs), [tabs]);
   const [twoPanesFit, setTwoPanesFit] = useState(false);
   // The Vault whose layout the Panes show: nothing is saved between a reset
   // and the restore, or switching Vaults would wipe the one being left.
@@ -938,6 +950,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     placeKinds,
     setPlaceKinds,
     announceChanged,
+    tabs,
     panes,
     dispatchPanes,
     twoPanesFit,

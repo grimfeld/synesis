@@ -7,9 +7,17 @@ vi.mock("@/lib/windows", async (orig) => ({
   openInNewWindow: vi.fn(() => Promise.resolve()),
 }));
 
-import { paneCommands } from "@/lib/commands";
+import { paneCommands, tabCommands } from "@/lib/commands";
 import { openInNewWindow } from "@/lib/windows";
-import { activePane, initialPanes, panesReducer, type PanesState, type View } from "@/lib/panes";
+import {
+  activePane,
+  initialPanes,
+  initialTabs,
+  panesReducer,
+  tabsReducer,
+  type PanesState,
+  type View,
+} from "@/lib/panes";
 import { en } from "@/i18n/en";
 
 const doc: View = { kind: "doc", id: "notes/a.md" };
@@ -54,5 +62,52 @@ describe("the Pane Commands", () => {
     expect(openInNewWindow).toHaveBeenCalledWith("notes/a.md");
     expect(palette(one, { fit: false }).ids).toEqual([]);
     expect(palette(initialPanes(), { fit: false, windows: true }).ids).toEqual([]);
+  });
+});
+
+describe("the tab Commands", () => {
+  it("offer New tab with Mod+T where tabs are available, opening a tab", () => {
+    const dispatchPanes = vi.fn();
+    const list = tabCommands({ twoPanesFit: true, dispatchPanes, tabs: initialTabs() }, en);
+    expect(list.map((c) => [c.id, c.title, c.shortcut])).toEqual([["tab.new", en.tab_new, "Mod+T"]]);
+    list[0].run();
+    expect(dispatchPanes).toHaveBeenCalledWith({ type: "newTab" });
+    expect(tabCommands({ twoPanesFit: false, dispatchPanes, tabs: initialTabs() }, en)).toEqual([]);
+  });
+
+  it("offer Next and Previous tab on Ctrl+Tab and Ctrl+Shift+Tab with two tabs, over the editor", () => {
+    const dispatchPanes = vi.fn();
+    const tabs = tabsReducer(initialTabs(), { type: "newTab" });
+    const list = tabCommands({ twoPanesFit: true, dispatchPanes, tabs }, en);
+    const cycle = list.filter((c) => c.id === "tab.next" || c.id === "tab.previous");
+    expect(cycle.map((c) => [c.id, c.title, c.shortcut, c.overEditor])).toEqual([
+      ["tab.next", en.tab_next, "Ctrl+Tab", true],
+      ["tab.previous", en.tab_previous, "Ctrl+Shift+Tab", true],
+    ]);
+    cycle[0].run();
+    expect(dispatchPanes).toHaveBeenLastCalledWith({ type: "cycleTab", step: 1 });
+    cycle[1].run();
+    expect(dispatchPanes).toHaveBeenLastCalledWith({ type: "cycleTab", step: -1 });
+  });
+
+  it("leave Ctrl+Tab alone with one tab, or where tabs aren't available", () => {
+    const dispatchPanes = vi.fn();
+    const ids = (twoPanesFit: boolean, tabs = initialTabs()) =>
+      tabCommands({ twoPanesFit, dispatchPanes, tabs }, en).map((c) => c.id);
+    expect(ids(true)).toEqual(["tab.new"]);
+    expect(ids(false, tabsReducer(initialTabs(), { type: "newTab" }))).toEqual([]);
+  });
+
+  it("offer Close tab with Mod+W only with a tab to close, closing the one shown", () => {
+    const dispatchPanes = vi.fn();
+    const twoTabs = tabsReducer(initialTabs(), { type: "newTab" });
+    const close = tabCommands({ twoPanesFit: true, tabs: twoTabs, dispatchPanes }, en).find((c) => c.id === "tab.close");
+    expect([close?.title, close?.shortcut, close?.inAppMenu]).toEqual([en.tab_close, "Mod+W", true]);
+    close!.run();
+    expect(dispatchPanes).toHaveBeenCalledWith({ type: "closeTab" });
+    const ids = (o: { twoPanesFit: boolean; tabs: typeof twoTabs }) =>
+      tabCommands({ ...o, dispatchPanes }, en).map((c) => c.id);
+    expect(ids({ twoPanesFit: true, tabs: initialTabs() })).not.toContain("tab.close");
+    expect(ids({ twoPanesFit: false, tabs: twoTabs })).not.toContain("tab.close");
   });
 });
