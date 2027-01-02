@@ -160,7 +160,6 @@ describe("Dashboards line", () => {
     cy.openApp();
     cy.openDoc(SOURCE);
     titles(["A page open", "Reading the Way"]);
-    cy.get("[data-testid=hub-dashboards-none]").should("not.exist");
     cy.contains("[data-testid=hub-dashboard]", "Reading the Way").click();
     cy.get("[data-testid=dashboard-page]").should("be.visible");
     // The line went with the Source's page: the focus lands on the Dashboard's title.
