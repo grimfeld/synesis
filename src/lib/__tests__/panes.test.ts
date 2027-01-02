@@ -4,6 +4,7 @@ import {
   activePane,
   docView,
   initialPanes,
+  initialTabs,
   keepLayout,
   clickHandlers,
   clickTarget,
@@ -11,16 +12,25 @@ import {
   panesReducer,
   readLayout,
   restoreLayout,
+  restoreTab,
   savedLayout,
+  savedTab,
   shownPanes,
+  tabsReducer,
   type PaneAction,
   type PanesState,
+  type TabsState,
 } from "../panes";
 
 const doc = (id: string) => ({ kind: "doc", id }) as const;
 
 function run(...actions: PaneAction[]): PanesState {
   return actions.reduce(panesReducer, initialPanes());
+}
+
+/** `s` as the only tab of a Window. */
+function tabsOf(s: PanesState): TabsState {
+  return { tabs: [{ ...s, key: 0 }], shown: 0 };
 }
 
 describe("open", () => {
@@ -247,11 +257,11 @@ describe("the divider between Panes", () => {
   });
 });
 
-describe("saving and restoring the layout", () => {
+describe("saving and restoring a tab's Panes", () => {
   const all = () => true;
 
   it("saves nothing with a single Pane, so the app opens on Home", () => {
-    expect(savedLayout(run({ type: "open", view: doc("a") }))).toBeNull();
+    expect(savedLayout(tabsOf(run({ type: "open", view: doc("a") })))).toBeNull();
   });
 
   it("restores both Panes, the last-used one and the divider, without history", () => {
@@ -261,7 +271,7 @@ describe("saving and restoring the layout", () => {
       { type: "setRatio", ratio: 0.4 },
       { type: "focus", pane: 0 },
     );
-    const back = restoreLayout(JSON.parse(JSON.stringify(savedLayout(s))), all);
+    const back = restoreTab(JSON.parse(JSON.stringify(savedTab(s))), all);
     expect(back?.panes.map((p) => p.view)).toEqual([doc("a"), doc("b")]);
     expect(back?.panes[0].back).toEqual([]);
     expect(back?.lastUsed).toBe(0);
@@ -270,7 +280,7 @@ describe("saving and restoring the layout", () => {
 
   it("opens Home in place of a document that is gone", () => {
     const s = run({ type: "open", view: doc("a") }, { type: "openInOther", view: { kind: "graph", focus: "b" } });
-    const back = restoreLayout(savedLayout(s), (id) => id === "a");
+    const back = restoreTab(savedTab(s), (id) => id === "a");
     expect(back?.panes.map((p) => p.view)).toEqual([doc("a"), { kind: "home" }]);
   });
 
@@ -279,39 +289,40 @@ describe("saving and restoring the layout", () => {
       { type: "open", view: { kind: "map", show: { place: "p" } } },
       { type: "openInOther", view: { kind: "map", show: { journey: "j" } } },
     );
-    const back = restoreLayout(JSON.parse(JSON.stringify(savedLayout(s))), all);
+    const back = restoreTab(JSON.parse(JSON.stringify(savedTab(s))), all);
     expect(back?.panes.map((p) => p.view)).toEqual([{ kind: "map" }, { kind: "map" }]);
   });
 
   it("ignores anything that is not a saved layout", () => {
     for (const raw of [null, "x", {}, { views: [doc("a")] }, { views: [{ kind: "nope" }, doc("a")], lastUsed: 0, ratio: 0.5 }])
       expect(restoreLayout(raw, all)).toBeNull();
+    for (const raw of [null, "x", {}, { views: [] }, { views: [{ kind: "nope" }, doc("a")] }]) expect(restoreTab(raw, all)).toBeNull();
   });
 
   it("restores every kind of view, and a graph with or without its focus", () => {
     const kinds = ["home", "library", "clippings", "map", "coverage", "timeline", "family-tree", "settings"] as const;
     for (const kind of kinds) {
-      const back = restoreLayout({ views: [{ kind }, { kind: "graph" }], lastUsed: 1, ratio: 0.3 }, all);
+      const back = restoreTab({ views: [{ kind }, { kind: "graph" }], lastUsed: 1, ratio: 0.3 }, all);
       expect(back?.panes.map((p) => p.view)).toEqual([{ kind }, { kind: "graph" }]);
       expect(back?.lastUsed).toBe(1);
       expect(back?.ratio).toBe(0.3);
     }
-    const focused = restoreLayout({ views: [{ kind: "graph", focus: "a" }, doc("b")] }, all);
+    const focused = restoreTab({ views: [{ kind: "graph", focus: "a" }, doc("b")] }, all);
     expect(focused?.panes[0].view).toEqual({ kind: "graph", focus: "a" });
   });
 
   it("opens Home in place of a graph whose focus is not a document's id", () => {
-    const back = restoreLayout({ views: [{ kind: "graph", focus: 3 }, doc("b")] }, all);
+    const back = restoreTab({ views: [{ kind: "graph", focus: 3 }, doc("b")] }, all);
     expect(back?.panes[0].view).toEqual({ kind: "home" });
   });
 
   it("restores a Family tree focused on a Character, with its generations", () => {
     const tree = { kind: "family-tree", focus: "a", up: 5, down: "all" } as const;
     const s = run({ type: "open", view: doc("b") }, { type: "openInOther", view: tree });
-    const back = restoreLayout(JSON.parse(JSON.stringify(savedLayout(s))), all);
+    const back = restoreTab(JSON.parse(JSON.stringify(savedTab(s))), all);
     expect(back?.panes[1]?.view).toEqual(tree);
     // Unreadable generations read as the default, 3.
-    const odd = restoreLayout({ views: [{ kind: "family-tree", focus: "a", up: 0, down: "x" }, doc("b")] }, all);
+    const odd = restoreTab({ views: [{ kind: "family-tree", focus: "a", up: 0, down: "x" }, doc("b")] }, all);
     expect(odd?.panes[0].view).toEqual({ kind: "family-tree", focus: "a", up: 3, down: 3 });
   });
 
@@ -320,26 +331,26 @@ describe("saving and restoring the layout", () => {
       { type: "open", view: doc("b") },
       { type: "openInOther", view: { kind: "family-tree", focus: "a", up: 2, down: 2 } },
     );
-    const back = restoreLayout(savedLayout(s), (id) => id === "b");
+    const back = restoreTab(savedTab(s), (id) => id === "b");
     expect(back?.panes[1]?.view).toEqual({ kind: "family-tree" });
-    const notAnId = restoreLayout({ views: [{ kind: "family-tree", focus: 7 }, doc("b")] }, all);
+    const notAnId = restoreTab({ views: [{ kind: "family-tree", focus: 7 }, doc("b")] }, all);
     expect(notAnId?.panes[0].view).toEqual({ kind: "family-tree" });
   });
 
   it("refuses a view that is not one: no kind, a document with no id, an inherited name", () => {
     for (const bad of [5, { id: "a" }, { kind: "doc" }, { kind: "doc", id: 4 }, { kind: "toString" }])
-      expect(restoreLayout({ views: [bad, doc("a")] }, all)).toBeNull();
-    expect(restoreLayout({ views: [doc("a"), doc("b"), doc("c")] }, all)).toBeNull();
-    expect(restoreLayout({ views: "ab" }, all)).toBeNull();
+      expect(restoreTab({ views: [bad, doc("a")] }, all)).toBeNull();
+    expect(restoreTab({ views: [doc("a"), doc("b"), doc("c")] }, all)).toBeNull();
+    expect(restoreTab({ views: "ab" }, all)).toBeNull();
   });
 
   it("keeps the divider strictly between the two edges", () => {
     for (const ratio of [0, 1, -0.2, 1.5])
-      expect(restoreLayout({ views: [doc("a"), doc("b")], ratio }, all)?.ratio).toBe(0.5);
+      expect(restoreTab({ views: [doc("a"), doc("b")], ratio }, all)?.ratio).toBe(0.5);
   });
 
   it("gives each restored Pane its own identity, the Talk face and no history", () => {
-    const back = restoreLayout({ views: [doc("a"), doc("b")] }, all);
+    const back = restoreTab({ views: [doc("a"), doc("b")] }, all);
     expect(new Set(back?.panes.map((p) => p.key)).size).toBe(2);
     expect(back?.panes.map((p) => [p.docTab, p.back, p.forward])).toEqual([
       ["talk", [], []],
@@ -348,7 +359,7 @@ describe("saving and restoring the layout", () => {
   });
 
   it("keeps a broken divider or last-used Pane in range", () => {
-    const back = restoreLayout({ views: [doc("a"), doc("b")], lastUsed: 7, ratio: "wide" }, all);
+    const back = restoreTab({ views: [doc("a"), doc("b")], lastUsed: 7, ratio: "wide" }, all);
     expect(back?.lastUsed).toBe(0);
     expect(back?.ratio).toBe(0.5);
   });
@@ -385,19 +396,19 @@ describe("acting on a named Pane", () => {
 
 describe("the layout kept on this Device, per Vault", () => {
   const all = () => true;
-  const two = run({ type: "open", view: doc("a") }, { type: "openInOther", view: doc("b") });
+  const two = tabsOf(run({ type: "open", view: doc("a") }, { type: "openInOther", view: doc("b") }));
 
   it("comes back for the same Vault only", () => {
     localStorage.clear();
     keepLayout("/vaults/one", two);
-    expect(readLayout("/vaults/one", all)?.panes.map((p) => p.view)).toEqual([doc("a"), doc("b")]);
+    expect(readLayout("/vaults/one", all)?.tabs[0].panes.map((p) => p.view)).toEqual([doc("a"), doc("b")]);
     expect(readLayout("/vaults/two", all)).toBeNull();
   });
 
   it("is forgotten when a single Pane is left", () => {
     localStorage.clear();
     keepLayout("/v", two);
-    keepLayout("/v", panesReducer(two, { type: "close" }));
+    keepLayout("/v", tabsReducer(two, { type: "close" }));
     expect(readLayout("/v", all)).toBeNull();
     expect(localStorage.length).toBe(0);
   });
@@ -418,8 +429,19 @@ describe("the layout kept on this Device, per Vault", () => {
       },
     };
     expect(readLayout("/v", all, refused)).toBeNull();
-    expect(() => keepLayout("/v", two, refused)).not.toThrow();
-    expect(() => keepLayout("/v", initialPanes(), refused)).not.toThrow();
+    expect(() => keepLayout("/v", two, { storage: refused })).not.toThrow();
+    expect(() => keepLayout("/v", initialTabs(), { storage: refused })).not.toThrow();
+  });
+
+  it("is never written by a second Window, which leaves the main Window's tabs kept", () => {
+    localStorage.clear();
+    keepLayout("/v", two);
+    keepLayout("/v", initialTabs(), { secondaryWindow: true });
+    keepLayout("/v", tabsReducer(two, { type: "newTab" }), { secondaryWindow: true });
+    expect(readLayout("/v", all)?.tabs.map((t) => t.panes.map((p) => p.view))).toEqual([[doc("a"), doc("b")]]);
+    localStorage.clear();
+    keepLayout("/w", two, { secondaryWindow: true });
+    expect(localStorage.length).toBe(0);
   });
 });
 

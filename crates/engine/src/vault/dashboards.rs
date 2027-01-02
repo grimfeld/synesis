@@ -8,9 +8,10 @@
 //! when it cannot be read: a file this version of the app doesn't understand
 //! may hold a newer version's cards.
 //!
-//! The cards also live in the page's Loro document, card by card
-//! (`Sync::record_dashboard`), so two Devices changing two different cards
-//! both keep their change: every read, write, scan and outside edit is
+//! The cards also live in the page's Loro document, card by card and each
+//! card's place apart from its content (`Sync::record_dashboard`), so two
+//! Devices changing two different cards, or one moving the card the other
+//! retitles, both keep their change: every read, write, scan and outside edit is
 //! recorded there, and a merge writes the merged cards back to the file.
 //!
 //! The file holds its page's id, so when an older version of the app renamed

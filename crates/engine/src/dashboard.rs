@@ -19,8 +19,9 @@
 //! - `page` pairs the file with its page again when an older version of the
 //!   app renamed only the page.
 //! - Each card has an id of its own, unique in the file: cards merge card by
-//!   card, keyed by that id, as a Board's nodes do (ADR 0009). An id never
-//!   starts with `#`: those are the sync's own keys.
+//!   card, keyed by that id, as a Board's nodes do (ADR 0009), each card's
+//!   place (`x`, `y`, `w`, `h`) apart from the rest of it. An id never starts
+//!   with `#`: those are the sync's own keys.
 //! - Keys the app doesn't know are kept, at the top level and inside each
 //!   card, so an older version of the app never destroys a newer card.
 
@@ -97,7 +98,7 @@ impl Dashboard {
         }
         let d: Dashboard =
             serde_json::from_value(v).map_err(|e| Error::Invalid(format!("dashboard: {e}")))?;
-        // The sync keeps its own keys (`#order`, `#extra`) beside the cards'
+        // The sync keeps its own keys (`#order`, `#extra`, `#place:…`) beside the cards'
         // ids: a card id starting with "#" would be dropped or spill into
         // the file's top level, so the file is unreadable rather than lost.
         if let Some(c) = d.cards.iter().find(|c| c.id.starts_with('#')) {

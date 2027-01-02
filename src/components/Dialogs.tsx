@@ -1485,6 +1485,7 @@ const TYPE_FIELDS: Record<
   character: ({ f, set }) => <SpanFields f={f} set={set} type="character" />,
   concept: null,
   journey: ({ f, set }) => <SpanFields f={f} set={set} type="journey" />,
+  translation: ({ f, set }) => <SpanFields f={f} set={set} type="translation" />,
   book: null,
   chapter: null,
   verse: null,
