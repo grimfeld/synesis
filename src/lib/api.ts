@@ -394,8 +394,8 @@ export interface Graph {
 export interface SearchHit {
   doc: DocSummary;
   snippet: string;
-  /** Where `snippet` comes from: the page's text, or an Artifact's Kept at when only that matched. */
-  field: "text" | "kept_at";
+  /** Where `snippet` comes from: the page's text, or an Artifact's Kept at or a Translation's translators when only that matched. */
+  field: "text" | "kept_at" | "translators";
 }
 
 /**
@@ -1418,6 +1418,7 @@ export type Query =
   | { kind: "placeTies"; id: string | null }
   | { kind: "kinship" }
   | { kind: "descent"; id: string }
+  | { kind: "translationsBy"; id: string }
   | { kind: "journeys" }
   | { kind: "placeFacts" }
   | { kind: "placesCiting"; book: number; chapter: number | null }
@@ -1700,6 +1701,8 @@ export const api = {
   kinship: () => query<Kinship>({ kind: "kinship" }),
   /** A Translation's Made from, the Translations made from it, and what was left out. */
   descent: (id: string) => query<Descent>({ kind: "descent", id }),
+  /** The Translations naming a page (a Person) among their `translators`, by title. */
+  translationsBy: (id: string) => query<DocSummary[]>({ kind: "translationsBy", id }),
   placeFacts: () => query<PlaceFact[]>({ kind: "placeFacts" }),
   /** The Places linked to by the documents citing a Chapter, or a whole Book
    * without `chapter`, by title: the Places of its page on the Map. */

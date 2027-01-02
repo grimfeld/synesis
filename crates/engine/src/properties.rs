@@ -132,6 +132,10 @@ pub const BUILTIN: &[(&str, PropertyType)] = &[
     ("sources", PropertyType::List),
     ("spouses", PropertyType::List),
     ("start", PropertyType::Date),
+    // Who made a Translation (CONTEXT.md, Translation): links to People, or
+    // plain text such as "72 translators, by tradition". Searched, and read
+    // from the other side for a Person's Translations.
+    ("translators", PropertyType::List),
     ("url", PropertyType::Text),
 ];
 

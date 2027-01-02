@@ -7,6 +7,7 @@ start: "3rd century BCE"
 end: ""
 language: "Greek"
 original_text: false
+translators: ["72 translators, by tradition"]
 made_from: ["[[Masoretic Text]]"]
 aliases: ["LXX"]
 ---

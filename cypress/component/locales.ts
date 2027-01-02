@@ -262,6 +262,48 @@ describe("Locale layout", () => {
         });
       }
 
+      // A Translation's Translators and a Person's Translations (spec #687):
+      // a long Person's name, long plain text, a word with no break and a
+      // link to no page wrap among many translators, with Add and the
+      // picker's rows (the words kept as text) under them; the Person's page
+      // lists a long Translation; at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps a Translation's Translators and a Person's Translations inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const person = "Jerome of Stridon, priest and scholar in the monastery at Bethlehem";
+          const title = "The Latin Vulgate as Jerome finished it from the Hebrew, with the Gallican Psalter";
+          cy.bridge("create_document", { docType: "character", title: person, fields: {} });
+          cy.bridge("create_document", {
+            docType: "translation",
+            title,
+            fields: {
+              translators: [
+                `[[${person}]]`,
+                "The seventy-two elders of Israel sent to Alexandria, six from each tribe, by tradition",
+                "Unnamedscribeswhocorrectedthetextwithoutanyspacesbetweenthewordsatall",
+                "[[A revising hand in Gaul whose name no manuscript keeps]]",
+                "Paula",
+                "Eustochium",
+              ],
+            },
+          });
+          cy.openApp();
+          cy.openDoc(title);
+          cy.get("[data-testid=hub-translators-row]").should("have.length", 6);
+          cy.get("[data-testid=hub-translators-add]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+          cy.get("[data-testid=hub-translators-add]").click();
+          cy.get("[data-testid=tie-picker-input]").type("The anonymous translators of the books of the Maccabees");
+          cy.get("[data-testid=picker-extra][data-kind=text]").should("be.visible");
+          expectNoOverflow();
+          cy.get("body").type("{esc}");
+          cy.get("[data-testid=hub-translators-picker]").should("not.exist");
+          cy.openDoc(person);
+          cy.get("[data-testid=hub-translations-row]").scrollIntoView().should("contain", title);
+          expectNoOverflow();
+        });
+      }
+
       // A Document card (spec #615): a page with a long title, Properties and
       // text, and one deleted since, named; at 390px and 320px.
       for (const width of [390, 320]) {
