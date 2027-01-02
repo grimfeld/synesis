@@ -499,7 +499,7 @@ describe("Document card", () => {
         cy.bridge("delete_document", { id: note.id });
         cy.engineEvent("vault:changed", { changed: [], removed: [note.path] });
         cardEl("c1").find("[data-testid=document-card-missing]").should("contain", en.dashboard.document_missing("Malchus's ear"));
-        cardEl("c1").find("[data-testid=card-title]").should("contain", "Malchus's ear").and("match", "h3");
+        cardEl("c1").find("[data-testid=card-title]").should("contain", "Malchus's ear").and("match", "h2");
         // Chosen by an app that kept no title: still said, without a name.
         cardEl("c2").find("[data-testid=document-card-missing]").should("contain", en.dashboard.document_missing_unnamed);
         readCards(d).then((f) => expect(f.cards).to.have.length(2));

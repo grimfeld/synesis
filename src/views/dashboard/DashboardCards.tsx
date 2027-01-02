@@ -353,12 +353,12 @@ function CardBox({
         ) : kind?.Heading ? (
           <kind.Heading card={card} name={name} />
         ) : (
-          <h3
+          <h2
             data-testid="card-title"
             className={cn("min-w-0 flex-1 truncate px-1 text-sm font-medium", !card.title && "text-muted-foreground")}
           >
             {name}
-          </h3>
+          </h2>
         )}
         {editing && setUp && Setup && (
           <IconButton

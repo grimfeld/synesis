@@ -69,12 +69,12 @@ export function DocumentCardHeading({ card, name }: { card: DashboardCard; name:
   const className = "min-w-0 flex-1 truncate px-1 text-left text-sm font-medium";
   if (!page)
     return (
-      <h3 data-testid="card-title" className={cn(className, "text-muted-foreground")}>
+      <h2 data-testid="card-title" className={cn(className, "text-muted-foreground")}>
         {name}
-      </h3>
+      </h2>
     );
   return (
-    <h3 className="flex min-w-0 flex-1">
+    <h2 className="flex min-w-0 flex-1">
       <button
         type="button"
         data-testid="card-title"
@@ -83,7 +83,7 @@ export function DocumentCardHeading({ card, name }: { card: DashboardCard; name:
       >
         {name}
       </button>
-    </h3>
+    </h2>
   );
 }
 
