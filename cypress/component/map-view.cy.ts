@@ -172,15 +172,24 @@ describe("Map: when a filter moves the view", () => {
           const x = r.left + r.width / 2;
           const y = r.top + r.height / 2;
           const to = (f: number) => x + track.width * f;
+          // The track spans every year the demo Vault's Dates name, so aim at a year
+          // inside Zed North's Span (60 BCE to 96 CE) rather than at a fixed fraction.
+          const min = Number($h.attr("aria-valuemin"));
+          const max = Number($h.attr("aria-valuemax"));
+          const north = (20 - min) / (max - min);
           cy.wrap($h)
             .trigger("pointerdown", { clientX: x, clientY: y, pointerId: 1, button: 0, force: true })
-            .trigger("pointermove", { clientX: to(0.5), clientY: y, pointerId: 1, force: true })
-            .trigger("pointermove", { clientX: to(0.98), clientY: y, pointerId: 1, force: true });
+            .trigger("pointermove", { clientX: to(north / 2), clientY: y, pointerId: 1, force: true })
+            .trigger("pointermove", { clientX: to(north), clientY: y, pointerId: 1, force: true });
           // Held: Zed South has gone from the Period, Zed North is off screen, and the Map has not moved.
           cy.contains("[data-testid=map] [data-testid=map-pin]", "Zed South").should("not.exist");
+          cy.get("[data-testid=period-slider-from]")
+            .invoke("attr", "aria-valuenow")
+            .then(Number)
+            .should("be.within", -59, 96);
           cy.get("[data-testid=map]").should("not.have.attr", "data-moving");
           view().should("equal", before);
-          cy.wrap($h).trigger("pointerup", { clientX: to(0.98), clientY: y, pointerId: 1, force: true });
+          cy.wrap($h).trigger("pointerup", { clientX: to(north), clientY: y, pointerId: 1, force: true });
         });
       });
     });

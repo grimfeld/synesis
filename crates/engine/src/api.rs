@@ -823,6 +823,7 @@ pub fn prepare_vault_folder(root: &std::path::Path) -> std::io::Result<()> {
         "Concepts",
         "Events",
         "Journeys",
+        "Translations",
         // Pictures the vault owns (ADR 0012, 0019). Referenced by `cover` or
         // `![[…]]`, never indexed: the scanner still reads `.md` only.
         "Attachments",
@@ -840,6 +841,16 @@ mod tests {
 
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_new_vault_has_a_folder_for_each_topical_subject_and_the_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        prepare_vault_folder(dir.path()).unwrap();
+        for t in DocType::ALL.iter().filter(|t| t.is_linkable_target()) {
+            let folder = t.default_folder();
+            assert!(dir.path().join(folder).is_dir(), "{folder} missing");
+        }
     }
 
     /// The editor's offsets are counted from one Passage to the next: over

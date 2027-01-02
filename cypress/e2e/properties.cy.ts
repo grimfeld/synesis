@@ -195,7 +195,7 @@ describe("Add Date", () => {
   it("leaves every Date its Dates section shows out of a Hub's Properties", () => {
     cy.bridge("set_property_type", { name: "consecrated", propType: "date" });
     cy.bridge("set_property_type", { name: "sightings", propType: "date" });
-    const kinds = ["character", "event", "journey", "place", "concept"] as const;
+    const kinds = ["character", "event", "journey", "place", "concept", "translation"] as const;
     for (const docType of kinds) {
       cy.bridge("create_document", {
         docType,
