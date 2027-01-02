@@ -1536,6 +1536,22 @@ describe("Pinned card", () => {
     );
   });
 
+  it("moves the focus past the pinned card on a phone when a card is removed: to the next card under it, else Add card", () => {
+    cy.viewport(390, 844);
+    // Shown: b pinned at the top, then a, c, d.
+    openWithCards("Removed under pin", (page) => ({ page, pinned: "b", cards: [card("a", 0, 0), card("b", 2, 0), card("c", 0, 2), card("d", 0, 4)] })).then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      cardEl("b").should("have.attr", "data-stuck", "true");
+      cardEl("a").find("[data-testid=card-remove]").click();
+      cardEl("c").should("have.focus");
+      cardEl("d").find("[data-testid=card-remove]").click();
+      cardEl("c").should("have.focus");
+      cardEl("c").find("[data-testid=card-remove]").click();
+      cy.get("[data-testid=dashboard-add-card]").should("have.focus");
+      cardsSaved(d, "every removal saved, b still pinned", (f) => f.cards.length === 1 && f.pinned === "b");
+    });
+  });
+
   it("stays folded after the typing when the person had folded it", () => {
     phonePinned("Hand folded pin");
     cy.get("[data-testid=dashboard-edit]").click();

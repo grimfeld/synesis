@@ -130,8 +130,8 @@ export function DashboardView({ id }: { id: string }) {
     cards.pin(card);
     if (at) focusNext.current = { card: at, control };
   };
-  const removeCard = (card: string) => {
-    const next = cards.remove(card);
+  const removeCard = (card: string, overPinned: boolean) => {
+    const next = cards.remove(card, overPinned);
     focusNext.current = next ? { card: next } : "add";
   };
 

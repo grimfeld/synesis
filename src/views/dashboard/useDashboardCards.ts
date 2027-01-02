@@ -12,7 +12,7 @@ import type { Dashboard, DashboardCard } from "@/lib/api";
 import { GRID_COLUMNS, NEW_CARD_SIZE, newCardId, placeNew, readingOrder, resizeInOrder, restoreAt, sameBox, settle } from "@/lib/dashboardGrid";
 import { useStore } from "@/lib/store";
 import { useT } from "@/i18n";
-import { moveInColumn, pinnedId, withPin } from "@/lib/dashboardPin";
+import { columnOrder, moveInColumn, pinnedId, withPin } from "@/lib/dashboardPin";
 import { cardsKey, dashboardCards } from "./dashboardCardsStore";
 
 export interface DashboardCards {
@@ -36,8 +36,12 @@ export interface DashboardCards {
   move: (id: string, step: -1 | 1, overPinned: boolean) => boolean;
   /** Make a card `h` rows tall, the reading order kept (one column). Whether anything changed. */
   resizeRows: (id: string, h: number) => boolean;
-  /** Remove a card, with Undo in a toast. Gives the id of the card after it as read, else before, if any. */
-  remove: (id: string) => string | null;
+  /**
+   * Remove a card, with Undo in a toast. Gives the id of the card after it as
+   * shown, else before, if any: with `overPinned` (the pinned card sticks first
+   * in one column), never the pinned card, which stays at the top.
+   */
+  remove: (id: string, overPinned: boolean) => string | null;
   /** The pinned card's id, when the file pins a card it holds. */
   pinned: string | null;
   /** Pin a card, unpinning any other (one at most), or pin none (null). */
@@ -121,13 +125,14 @@ export function useDashboardCards(
     return saveIfChanged(all, resizeInOrder(all, cardId, h, GRID_COLUMNS));
   };
 
-  const remove = (cardId: string) => {
+  const remove = (cardId: string, overPinned: boolean) => {
     const all = cards();
     const index = all.findIndex((c) => c.id === cardId);
     if (index < 0) return null;
     const card = all[index];
     // A removed card is pinned no more; Undo pins it again, unless another was pinned meanwhile.
-    const wasPinned = pinnedId(dashboardCards.get(key).dashboard) === cardId;
+    const pinned = pinnedId(dashboardCards.get(key).dashboard);
+    const wasPinned = pinned === cardId;
     const rest = all.filter((c) => c !== card);
     dashboardCards.save(key, (d) => (wasPinned ? withPin({ ...d, cards: rest }, null) : { ...d, cards: rest }), saveFailed);
     // Undo puts it back as it was, id, title, place, size and choices, at its
@@ -146,8 +151,10 @@ export function useDashboardCards(
         },
       },
     });
-    // The next card as the page shows it, in the grid or in one column.
-    const order = readingOrder(all);
+    // The next card as the page shows it, in the grid or in one column, where
+    // the pinned card sticks first: never that one, which the focus would jump
+    // back up to, but the next card under it.
+    const order = overPinned ? columnOrder(all, pinned).filter((c) => c === card || c.id !== pinned) : readingOrder(all);
     const at = order.indexOf(card);
     return (order[at + 1] ?? order[at - 1])?.id ?? null;
   };

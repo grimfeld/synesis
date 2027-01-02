@@ -134,7 +134,8 @@ export interface CardActions {
   /** Shorter or taller in one column, `h` rows. */
   resizeRows: (id: string, h: number, control: CardControl) => void;
   update: (id: string, patch: Partial<DashboardCard>) => void;
-  remove: (id: string) => void;
+  /** `overPinned`: the pinned card stands first in one column and stays; the focus skips it. */
+  remove: (id: string, overPinned: boolean) => void;
   /** Pin this card, unpinning any other, or pin none (null). */
   pin: (id: string | null, control: CardControl) => void;
 }
@@ -728,7 +729,7 @@ function CardBox({
             label={t.dashboard.card_remove}
             className="shrink-0 text-muted-foreground hover:text-destructive"
             data-testid="card-remove"
-            onClick={() => actions.remove(card.id)}
+            onClick={() => actions.remove(card.id, column?.overPinned ?? false)}
           >
             <Trash2 />
           </IconButton>
