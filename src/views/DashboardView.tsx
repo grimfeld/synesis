@@ -6,7 +6,7 @@
 // (`dashboard/useDashboardCards.ts`); a file that cannot be read is said so,
 // and never written. Edit works in Reading mode too: it locks texts, not the
 // arrangement.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Pencil, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { DASHBOARD_USED, markUsed } from "@/lib/dashboards";
@@ -29,6 +29,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AddCardMenu, CardGrid, type CardControl } from "./dashboard/DashboardCards";
+import { PageScroller } from "./dashboard/pageScroller";
 import { useDashboardCards } from "./dashboard/useDashboardCards";
 
 /** Of two buttons, the one that takes the focus when the other turns off. */
@@ -128,8 +129,18 @@ export function DashboardView({ id }: { id: string }) {
   };
 
   // Back from a page a card opened comes back to the same spot (spec #615).
-  // The cards' rows are fixed, so the page is as tall as it will be once they are read.
+  // The cards' rows are fixed, so the page is as tall as it will be once they are read;
+  // a List card in one column keeps the heights its rows had (`ListCard.tsx`).
   const scroll = useKeptScroll<HTMLDivElement>("page", d.doc !== null && (cards.dashboard !== null || cards.failed));
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  // The same function at every render: a new one is called with null, then the element, each time.
+  const scrollRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroll.ref.current = el;
+      setScroller(el);
+    },
+    [scroll.ref],
+  );
 
   const doc = d.doc;
   if (!doc)
@@ -209,7 +220,7 @@ export function DashboardView({ id }: { id: string }) {
           <Trash2 />
         </IconButton>
       </header>
-      <div ref={scroll.ref} onScroll={scroll.onScroll} data-testid="dashboard-scroll" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={scroll.onScroll} data-testid="dashboard-scroll" className="thin-scroll min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto w-full px-8 pt-8", width)}>
           {/* The page's top bar: its title on the left, Edit on the right. */}
           <div className="flex min-w-0 items-start gap-3">
@@ -288,11 +299,13 @@ export function DashboardView({ id }: { id: string }) {
                 <AddCardMenu onAdd={addCard} testId="dashboard-add-card-empty" align="start" />
               </div>
             ) : (
-              <CardGrid
-                cards={cards.dashboard.cards}
-                editing={editing}
-                actions={{ place: placeCard, move: moveCard, resizeRows: resizeCardRows, update: cards.update, remove: removeCard }}
-              />
+              <PageScroller.Provider value={scroller}>
+                <CardGrid
+                  cards={cards.dashboard.cards}
+                  editing={editing}
+                  actions={{ place: placeCard, move: moveCard, resizeRows: resizeCardRows, update: cards.update, remove: removeCard }}
+                />
+              </PageScroller.Provider>
             ))}
           {cards.failed && (
             <div

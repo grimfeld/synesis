@@ -585,6 +585,7 @@ export const en = {
     lon: "Longitude",
     made: "Made",
     made_at: "Made at",
+    made_from: "Made from",
     modern_name: "Modern name",
     mother: "Mother",
     occasion: "Occasion",
@@ -797,7 +798,7 @@ export const en = {
     done: "Done",
     add_card: "Add card",
     cards_empty: "No cards yet. A card shows what you choose for this study.",
-    kinds: { document: "Document" },
+    kinds: { document: "Document", list: "List" },
     card_not_set_up: "This card shows nothing yet.",
     card_setup: "Set up",
     card_title: "Card title",
@@ -810,6 +811,23 @@ export const en = {
     document_pick: "Find a page by its title",
     document_missing: (title: string) => `“${title}” is no longer in this Vault: it was deleted.`,
     document_missing_unnamed: "The page this card showed is no longer in this Vault: it was deleted.",
+    /** The List card's Set up (spec #616). */
+    list_setup: "What this card lists",
+    list_hint: "Every kind of choice you make must match; with several Tags, any one of them is enough. A choice left empty narrows nothing.",
+    list_source: "Source",
+    list_source_pick: "Find a Source by its title",
+    list_subject: "Subject",
+    list_subject_pick: "Find a Place, Person, Concept, Event, Journey or Translation",
+    list_tags: "Tags",
+    list_no_tags: "No page carries a Tag yet.",
+    list_kinds: "Kinds of page",
+    list_save: "Show what matches",
+    list_nothing: "Nothing matches this card's choices.",
+    list_missing_source: (title: string) => `“${title}”, the Source this card lists from, is no longer in this Vault: it was deleted.`,
+    list_missing_source_unnamed: "The Source this card listed from is no longer in this Vault: it was deleted.",
+    list_missing_subject: (title: string) => `“${title}”, the Subject this card lists from, is no longer in this Vault: it was deleted.`,
+    list_missing_subject_unnamed: "The Subject this card listed from is no longer in this Vault: it was deleted.",
+    list_items: (name: string) => `What “${name}” lists`,
     card_move_up: "Move card up",
     card_move_down: "Move card down",
     card_shorter: "Make card shorter",
@@ -923,6 +941,24 @@ export const en = {
     holds_hint: "One thing per line, such as Isaiah or Exodus 20:2–17.",
     /** Beside a line of Holds that is not a Passage, kept as typed. */
     holds_unread: "Not read as a Passage",
+  },
+  /** A Translation's Descent on its page (spec #686): Made from, and the Translations made from it. */
+  descent: {
+    made_from_empty: "Not made from another Translation yet.",
+    made_from_it: "Translations made from it",
+    made_from_it_empty: "Nothing made from it yet.",
+    add: "Add Translation",
+    /** Under Translations made from it: picking one writes this page into its Made from. */
+    add_made_from_it: "Add a Translation made from it",
+    /** Why adding a Translation made from it wrote nothing: that Translation's Made from is left as it is. */
+    made_from_unreadable: (translation: string) =>
+      `${translation}'s Made from is written in a form the app cannot change without risk. Edit it on ${translation}'s page.`,
+    search: "Search Translations…",
+    create: (name: string) => `Create Translation “${name}”`,
+    /** A Made from link to the page itself, left out of the list; the file keeps it. */
+    self_link: (title: string) => `Made from names ${title}, this Translation itself. It is left out.`,
+    /** A Made from link to a page of another type, left out of the list. */
+    not_a_translation: (title: string) => `Made from names ${title}, which is not a Translation. It is left out.`,
   },
   kinds: {
     article: "Article",

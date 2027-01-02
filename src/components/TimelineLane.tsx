@@ -24,7 +24,7 @@ import { TITLE_W, type TitleGroup } from "@/lib/timelineEventTitles";
 import { markName, type TimelinePick } from "@/lib/timelinePick";
 import { ROW_BAR_H } from "@/lib/timelineRows";
 import { useT } from "@/i18n";
-import { certaintyAttrs, pointLook, rangeFill, spanFill } from "@/components/CertaintyShapes";
+import { BarParts, certaintyAttrs, pointLook, rangeFill, spanFill } from "@/components/CertaintyShapes";
 
 /** A Lane's height, in pixels. */
 export const LANE_H = 34;
@@ -107,9 +107,10 @@ export function LaneMark({
   const [m] = p.marks;
   const cluster = p.marks.length > 1;
   const look = pointLook(m.fromCertainty);
-  // A range is hatched over its years (ADR 0036); a Span's bar is solid, faded at an uncertain end.
+  // A range is hatched over its years (ADR 0036); a Span's bar is solid, faded at an uncertain end,
+  // and hatched over the years of a range end (`BarParts`).
   const bar =
-    p.x2 == null
+    p.x2 == null || p.parts
       ? null
       : p.range
         ? rangeFill(fadeId, color(m))
@@ -194,7 +195,18 @@ export function LaneMark({
     >
       {!cluster && <title>{markTitle(m)}</title>}
       {bar?.def}
-      {p.x2 != null ? (
+      {p.parts ? (
+        <BarParts
+          parts={p.parts}
+          id={fadeId}
+          color={tint}
+          y={mid - h / 2}
+          h={h}
+          rx={Math.min(4, h / 2)}
+          from={m.fromCertainty}
+          to={m.toCertainty}
+        />
+      ) : p.x2 != null ? (
         <rect
           x={p.x}
           y={mid - h / 2}

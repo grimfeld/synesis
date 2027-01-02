@@ -4,14 +4,21 @@
 // this order; a card whose kind is not here (written by a newer app) still
 // shows its title and can be moved or removed, its choices kept untouched.
 import type { ComponentType } from "react";
-import { FileText, type LucideIcon } from "lucide-react";
+import { FileText, List, type LucideIcon } from "lucide-react";
 import type { DashboardCard, DocSummary } from "@/lib/api";
 import type { Dict } from "@/i18n/en";
 import { DocumentCardHeading, DocumentCardSetup, DocumentCardView, documentCardName, pageOf } from "./DocumentCard";
+import { ListCardSetup, ListCardView, listCardIsSetUp, listCardName } from "./ListCard";
 
 /** What a kind's `View` is given: a card that is set up. Read only. */
 export interface CardViewProps {
   card: DashboardCard;
+  /**
+   * The card takes its content's height and the page scrolls through it: a
+   * kind that `growsInColumn`, in the one-column layout. Else the card has
+   * its rows' height.
+   */
+  grows: boolean;
 }
 
 /** What a kind's `Setup` is given, shown in the card's body in Edit. */
@@ -45,6 +52,11 @@ export interface CardKind {
   nameOf?: (card: DashboardCard, docsById: Map<string, DocSummary>) => string;
   /** The title outside Edit, in place of a plain heading (with `data-testid="card-title"`). */
   Heading?: ComponentType<CardHeadingProps>;
+  /**
+   * In the one-column layout (a phone, a narrow Pane), a card that is set up
+   * takes its content's height, so the page scrolls through all of it.
+   */
+  growsInColumn?: boolean;
 }
 
 /** A Document card shows one page, named by its id in `choices.page` (`DocumentCard.tsx`). */
@@ -59,7 +71,24 @@ const documentKind: CardKind = {
   Heading: DocumentCardHeading,
 };
 
+/**
+ * A List card shows what matches a Source, Tags, a Subject and kinds of page,
+ * kept in its choices (`ListCard.tsx`, spec #616).
+ */
+const listKind: CardKind = {
+  id: "list",
+  icon: List,
+  label: (t) => t.dashboard.kinds.list,
+  isSetUp: listCardIsSetUp,
+  View: ListCardView,
+  Setup: ListCardSetup,
+  nameOf: listCardName,
+  // On a phone a swipe on a card scrolls the page, so a list cut to the
+  // card's rows could not be read to its end.
+  growsInColumn: true,
+};
+
 /** Every kind, in Add card's order. */
-export const CARD_KINDS: readonly CardKind[] = [documentKind];
+export const CARD_KINDS: readonly CardKind[] = [documentKind, listKind];
 
 export const cardKind = (id: string): CardKind | undefined => CARD_KINDS.find((k) => k.id === id);

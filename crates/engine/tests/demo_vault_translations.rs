@@ -1,9 +1,12 @@
 //! The demo vault's Translations (spec #685, ticket #692): the Masoretic Text,
 //! marked as an original-language text, the Septuagint and the Vulgate, each
 //! an ordinary page in `Translations/` with its Language and Dates with an
-//! era. Opened on a copy, never the checked-in folder.
+//! era, the later two naming what they were made from (spec #686, ticket
+//! #695). Opened on a copy, never the checked-in folder.
 
+use engine::descent::Descent;
 use engine::document::DocType;
+use engine::query::{Answer, Query};
 use engine::vault::Vault;
 use serde_json::Value;
 use std::fs;
@@ -92,4 +95,44 @@ fn the_demo_vault_translations_sit_on_the_timeline_when_dated() {
             );
         }
     }
+}
+
+fn descent(v: &Vault, title: &str) -> Descent {
+    let id = v.resolve(title).unwrap().unwrap().id;
+    match v.query(Query::Descent { id }).unwrap() {
+        Answer::Descent(d) => d,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn titles(docs: impl IntoIterator<Item = Option<String>>) -> Vec<String> {
+    docs.into_iter()
+        .map(|t| t.expect("a link to a page"))
+        .collect()
+}
+
+#[test]
+fn the_demo_vault_translations_name_what_they_were_made_from() {
+    let (_dir, v) = demo();
+    let made_from = |title: &str| {
+        let d = descent(&v, title);
+        assert!(d.left_out.is_empty(), "{title}: {:?}", d.left_out);
+        titles(d.made_from.into_iter().map(|m| m.doc.map(|d| d.title)))
+    };
+    let made_from_it = |title: &str| {
+        titles(
+            descent(&v, title)
+                .made_from_it
+                .into_iter()
+                .map(|d| Some(d.title)),
+        )
+    };
+
+    assert!(made_from("Masoretic Text").is_empty());
+    assert_eq!(made_from("Septuagint"), ["Masoretic Text"]);
+    assert_eq!(made_from("Vulgate"), ["Masoretic Text", "Septuagint"]);
+
+    assert_eq!(made_from_it("Masoretic Text"), ["Septuagint", "Vulgate"]);
+    assert_eq!(made_from_it("Septuagint"), ["Vulgate"]);
+    assert!(made_from_it("Vulgate").is_empty());
 }
