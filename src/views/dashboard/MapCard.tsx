@@ -24,7 +24,7 @@ import { placeBooks, type MapCamera, type PlaceFacts } from "@/lib/map";
 import { canDrawMap, type MlMap } from "@/lib/maplibre";
 import { mapCardSlots } from "@/lib/mapCardSlots";
 import { stillPictureOf } from "@/lib/mapStill";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { IconButton } from "@/components/IconButton";
 import { mapTagChoices } from "@/lib/mapPeriod";
@@ -41,7 +41,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { CardSetupProps, CardViewProps } from "./cardKinds";
 import { useMapCardData, type MapCardData } from "./mapCardData";
-import { useMapCardMatch } from "./useMapCardMatch";
+import { useMapCardMatch, type MapCardMatch } from "./useMapCardMatch";
 
 /** A card's filters, the same object while they say the same. */
 function useCardFilters(choices: Record<string, unknown>): DashboardMapFilters {
@@ -79,7 +79,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
   const filters = useCardFilters(card.choices);
   const view = useCardView(card.choices);
   const data = useMapCardData();
-  const drawing = useMapCardMatch(filters, data);
+  const matched: MapCardMatch = useMapCardMatch(filters, data);
   const id = useId();
   const [live, setLive] = useState<MlMap | null>(null);
   const [enlarged, setEnlarged] = useState(false);
@@ -148,8 +148,8 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
       {/* Isolated: the buttons over the map stack only within the card, under dialogs and sheets. */}
       {/* A usable height whatever the chips above it take. */}
       <div ref={mapBox} className="relative isolate min-h-24 min-w-0 flex-1">
-        <MapCardMap id={id} filters={filters} view={view} data={data} drawing={drawing} paused={enlarged} onLive={setLive} />
-        <MapCardNotes match={drawing.match} />
+        <MapCardMap id={id} filters={filters} view={view} data={data} matched={matched} paused={enlarged} onLive={setLive} />
+        <MapCardNotes match={matched.match} />
         <IconButton
           ref={enlarge}
           label={t.dashboard.map_enlarge}
@@ -167,7 +167,7 @@ export function MapCardView({ card, editing = false, onChoices }: CardViewProps)
           filters={filters}
           view={view}
           data={data}
-          match={drawing.match}
+          match={matched.match}
           onClose={layer.close}
         />
       )}
@@ -237,7 +237,7 @@ function MapCardMap({
   filters,
   view,
   data,
-  drawing,
+  matched,
   paused,
   onLive,
 }: {
@@ -247,7 +247,7 @@ function MapCardMap({
   /** The Dashboard's Map data (`mapCardData`). */
   data: MapCardData;
   /** What it draws, and its signature (`useMapCardMatch`). */
-  drawing: { match: DashboardMapMatch | null; signature: string };
+  matched: MapCardMatch;
   /** Enlarged: the card's own map rests meanwhile. */
   paused: boolean;
   onLive: (m: MlMap | null) => void;
@@ -255,7 +255,7 @@ function MapCardMap({
   const t = useT();
   const s = useStore();
   const lang = useLang();
-  const phone = useIsMobile();
+  const touch = useCoarsePointer();
   const drawable = useMemo(() => canDrawMap(), []);
   const phase = useSyncExternalStore(mapCardSlots.subscribe, () => mapCardSlots.phaseOf(id));
   const box = useRef<HTMLDivElement>(null);
@@ -300,7 +300,7 @@ function MapCardMap({
     lang,
     skin,
     size,
-    drawing.signature,
+    matched.signature,
   ]);
   const [picture, setPicture] = useState<{ key: string; html: string } | null>(null);
   const fresh = picture?.key === pictureKey ? picture.html : null;
@@ -353,6 +353,8 @@ function MapCardMap({
   const spent = phase === "spent";
   // While it waits to be drawn again, the picture it had stays rather than a blank.
   const still = fresh ?? picture?.html ?? null;
+  // The same object while the picture is the same: React sets its HTML again, a large image included, only when it changes.
+  const stillHtml = useMemo(() => (still ? { __html: still } : null), [still]);
   return (
     <div
       ref={box}
@@ -365,18 +367,20 @@ function MapCardMap({
           filters={filters}
           view={view}
           data={data}
-          match={drawing.match}
+          match={matched.match}
+          // Without WebGL2 it lists what the card shows, to be opened: never out of reach.
+          live={!drawable || isLive}
           onMap={setMap}
           onCannotDraw={() => mapCardSlots.failed(id)}
           onLeave={(focused) => (hadFocus.current ||= focused)}
         />
-      ) : still ? (
+      ) : stillHtml ? (
         // The picture keeps the size it was taken at: no `max-width` squeezing its image.
         <div
           data-testid="map-card-still"
           data-fresh={fresh ? "true" : "false"}
           className="relative isolate size-full overflow-hidden [&_img]:max-w-none"
-          dangerouslySetInnerHTML={{ __html: still }}
+          dangerouslySetInnerHTML={stillHtml}
         />
       ) : (
         <div data-testid="map-card-waiting" className="flex size-full min-w-0 items-center justify-center bg-muted p-3 text-center text-xs text-muted-foreground">
@@ -397,7 +401,7 @@ function MapCardMap({
         >
           <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full border bg-background/90 px-3 py-1 text-xs text-foreground shadow-sm">
             <Hand className="size-3.5 shrink-0" />
-            <span className="min-w-0">{phone ? t.dashboard.map_tap_to_move : t.dashboard.map_click_to_move}</span>
+            <span className="min-w-0">{touch ? t.dashboard.map_tap_to_move : t.dashboard.map_click_to_move}</span>
           </span>
         </button>
       )}
@@ -408,12 +412,17 @@ function MapCardMap({
 /** How long a card's box must keep its size before its picture is drawn again at it. */
 const SIZE_SETTLE_MS = 200;
 
-/** The map itself; says, as it goes, whether it held the focus. */
+/**
+ * The map itself; says, as it goes, whether it held the focus. Out of reach of
+ * the keyboard and the pointer until the card is live: while it draws, or
+ * failed, the button over it is what wakes it.
+ */
 function LiveMap({
   filters,
   view,
   data,
   match,
+  live,
   onMap,
   onCannotDraw,
   onLeave,
@@ -422,6 +431,7 @@ function LiveMap({
   view: MapCamera | null;
   data: MapCardData;
   match: DashboardMapMatch | null;
+  live: boolean;
   onMap: (m: MlMap | null) => void;
   onCannotDraw: () => void;
   onLeave: (focused: boolean) => void;
@@ -434,7 +444,7 @@ function LiveMap({
     return () => onLeaveNow.current(!!node && node.contains(document.activeElement));
   }, []);
   return (
-    <div ref={el} className="size-full">
+    <div ref={el} className="size-full" inert={!live}>
       <MapView card={{ filters, view, data, match, onMap, onCannotDraw }} />
     </div>
   );

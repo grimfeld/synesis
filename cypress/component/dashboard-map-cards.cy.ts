@@ -89,6 +89,26 @@ function scroller(): Cypress.Chainable<JQuery<HTMLElement>> {
   });
 }
 
+/** The page's pointer is a finger, as on a phone or a tablet: `(pointer: coarse)` matches. */
+function touchScreen() {
+  cy.window().then((win) => {
+    const real = win.matchMedia.bind(win);
+    win.matchMedia = (query: string) =>
+      query.replace(/\s/g, "") === "(pointer:coarse)"
+        ? ({
+            matches: true,
+            media: query,
+            onchange: null,
+            addEventListener() {},
+            removeEventListener() {},
+            addListener() {},
+            removeListener() {},
+            dispatchEvent: () => false,
+          } as MediaQueryList)
+        : real(query);
+  });
+}
+
 /** Whether a wheel turned over (x, y) of the card's map, in fractions of its box, is taken by the map. */
 function wheelTaken(id: string, fx: number, fy: number) {
   return phaseOf(id).then(($m) => {
@@ -366,10 +386,23 @@ describe("Map cards on a page", () => {
     });
   });
 
+  it("says a tap moves the map on a touch screen whatever its width, and a click with a mouse", () => {
+    cy.viewport(1024, 768);
+    idsOf("Rome").then((id) => {
+      openWithCards("On a tablet", [wideCard("c1", 0, { places: [id.Rome] })], touchScreen);
+      cardEl("c1").find("[data-testid=map-card-wake]").should("contain", en.dashboard.map_tap_to_move);
+    });
+    cy.viewport(390, 844);
+    idsOf("Rome").then((id) => {
+      openWithCards("Narrow window", [wideCard("c1", 0, { places: [id.Rome] })]);
+      cardEl("c1").find("[data-testid=map-card-wake]").should("contain", en.dashboard.map_click_to_move);
+    });
+  });
+
   it("lets the page scroll over a card on a phone; it moves only after a tap, and says a tap makes it move", () => {
     cy.viewport(390, 844);
     idsOf("Rome").then((id) => {
-      openWithCards("On a phone", [0, 1, 2].map((i) => wideCard(`c${i + 1}`, i * 3, { places: [id.Rome] })));
+      openWithCards("On a phone", [0, 1, 2].map((i) => wideCard(`c${i + 1}`, i * 3, { places: [id.Rome] })), touchScreen);
       cy.get("[data-testid=dashboard-grid]").should("have.attr", "data-layout", "column");
       cardEl("c1").find("[data-testid=map-card-wake]").should("be.visible").and("contain", en.dashboard.map_tap_to_move);
       // Over the card, a finger or a wheel is the page's: nothing there holds it.
