@@ -23,10 +23,10 @@ import { Kbd } from "@/components/ui/kbd";
 /**
  * Keep a Clipping or write a Note without leaving the Source.
  *
- * The Source is settled by standing on its page, so it is shown rather than
- * picked — the fast path should not re-ask a question navigating here already
- * answered. The full dialog in the header is where a Clipping goes to a
- * different Source, or carries a URL and a Cover.
+ * The Source is settled by where the box stands (its page, or a List card set
+ * to it alone), so it is shown rather than picked: the fast path should not
+ * re-ask a question already answered. The full Clipping dialog is where a
+ * Clipping goes to another Source, or carries a URL and a Cover.
  */
 export function SourceCapture({
   source,
@@ -71,7 +71,7 @@ export function SourceCapture({
         fields,
         // Typed bare, stored quoted on every line, markdown kept inside.
         clipping ? quoteBody(submitted) : submitted.trim() + "\n",
-        // Stay on the Source: capturing five passages from one chapter is the
+        // Stay where the box is: capturing five passages from one chapter is the
         // point, and opening each one defeats it.
         false,
       );
