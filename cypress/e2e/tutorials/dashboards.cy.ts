@@ -4,8 +4,9 @@
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
 // and, since spec #615, give it a Document card and arrange it; since spec
 // #616, a List card, which shows a new matching Note by itself; since spec
-// #627, a Map card set up on a Place; since spec #634, one started from a
-// Source's page.
+// #627, a Map card set up on a Place; since spec #635, a List card set to one
+// Source, with a Note written in its quick box; since spec #634, one started
+// from a Source's page.
 import { drawnSelector, mapSettledAt } from "../../support/map";
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
@@ -36,7 +37,7 @@ const listCard = () => cy.get("[data-testid=dashboard-card][data-kind=list]");
 describe("Tutorial: Dashboards", () => {
   beforeEach(() => cy.openApp());
 
-  it("can be followed to the end: a Dashboard made, given a Document card and a Map card, arranged, given a List card, and found again from the sidebar", () => {
+  it("can be followed to the end: a Dashboard made, given a Document card and a Map card, arranged, given two List cards, one written into, and found again from the sidebar", () => {
     // The Dashboards list lists this Tutorial.
     cy.get("[data-testid=nav-dashboards]").click();
     cy.get("[data-testid=dashboards]").should("be.visible");
@@ -162,6 +163,28 @@ describe("Tutorial: Dashboards", () => {
       );
       listCard().find(`[data-testid=list-card-item][data-id="${summary.id}"]`).should("exist");
     });
+    // A second List card, set to one Source alone, has that Source page's
+    // quick box: a Note written there, with its Locator, without Edit, is
+    // listed at its Locator (spec #635).
+    const bySource = () => listCard().last();
+    listCard().find("[data-testid=list-card-capture]").should("not.exist");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-add-card]").click();
+    cy.get("[data-testid=dashboard-add-kind-list]").click();
+    listCard().should("have.length", 2);
+    cy.docByTitle("Keep Enduring with Joy").then((source) => {
+      bySource().find("[data-testid=card-not-set-up] [data-testid=card-setup]").click();
+      bySource().find("[data-testid=list-card-source]").should("have.focus").type("Keep Enduring");
+      bySource().find(`[data-testid=picker-option][data-id="${source.id}"]`).click();
+      bySource().find("[data-testid=list-card-save]").click();
+    });
+    cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
+    bySource().find("[data-testid=list-card-capture] [data-testid=capture-as-note]").click();
+    bySource().find("[data-testid=capture-text] .cm-content").type("Joy is a fruit of the spirit.");
+    bySource().find("[data-testid=capture-title]").type("Joy that lasts");
+    bySource().find("[data-testid=capture-locator]").type("par. 7");
+    bySource().find("[data-testid=capture-submit]").click();
+    bySource().contains("[data-testid=list-card-item]", "Joy that lasts").find("[data-testid=list-card-locator]").should("contain", "par. 7");
     cy.tutorialNext();
 
     // 7. Start one from a Source's page: its Dashboards line offers New
@@ -206,7 +229,8 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=dashboard-intro]").should("contain", "From Egypt to Mount Nebo");
     docCard().find("[data-testid=card-title]").should("contain", "Gethsemane and prayer");
     mapCard().find("[data-testid=map-card-chip]").should("contain", "Gethsemane");
-    listCard().find("[data-testid=list-card-item]").should("have.length.greaterThan", 1);
+    listCard().first().find("[data-testid=list-card-item]").should("have.length.greaterThan", 1);
+    listCard().last().find("[data-testid=list-card-item]").should("contain", "Joy that lasts");
     cy.docByTitle("The life of Moses").then((d) => {
       expect(d.path).to.match(/^Dashboards\/.+\.md$/);
       until(
@@ -215,13 +239,15 @@ describe("Tutorial: Dashboards", () => {
         (got) => !!got?.includes("From Egypt to Mount Nebo"),
       );
       cy.docByTitle("Gethsemane and prayer").then((note) =>
-        cardsSaved(d.path, "a Document card, a Map card and a List card", (f) => f.cards.length === 3).then((f) => {
+        cardsSaved(d.path, "a Document card, a Map card and two List cards", (f) => f.cards.length === 4).then((f) => {
           expect(f.page).to.equal(d.id);
           const doc = f.cards.find((c) => c.kind === "document");
           expect(doc).to.include({ x: 1, y: 0, w: 2, h: 3 });
           expect(doc?.choices).to.include({ page: note.id });
           expect(f.cards.filter((c) => c.kind === "map")).to.have.length(1);
-          expect(f.cards.find((c) => c.kind === "list")?.choices).to.deep.include({ tags: ["prayer"], kinds: ["note"] });
+          const lists = f.cards.filter((c) => c.kind === "list").map((c) => c.choices);
+          expect(lists[0]).to.deep.include({ tags: ["prayer"], kinds: ["note"] });
+          expect(lists[1]).to.include({ sourceTitle: "Keep Enduring with Joy" });
         }),
       );
     });
