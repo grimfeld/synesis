@@ -1401,6 +1401,25 @@ describe("Pinned card", () => {
     fold().should("have.attr", "aria-expanded", "true");
   });
 
+  it("opens after a press on another card's button ends the typing, so the press lands where it was aimed", () => {
+    phonePinned("Pressed pin").then((d) => {
+      cy.get("[data-testid=dashboard-edit]").click();
+      // Scrolled so that c's title sits under the pinned card: focused, it comes out just below the folded card.
+      scroller().then(($s) =>
+        cardEl("c").find("[data-testid=card-title-input]").then(($i) => {
+          $s[0].scrollTop += $i[0].getBoundingClientRect().top - $s[0].getBoundingClientRect().top - 10;
+        }),
+      );
+      cardEl("c").find("[data-testid=card-title-input]").focus();
+      cardEl("p").should("have.attr", "data-folded", "true");
+      // The press takes the focus from the box; the card opens only once it is let go.
+      cardEl("c").find("[data-testid=card-move-down]").then(($b) => realClick($b[0]));
+      shownOrder().should("deep.equal", ["p", "a", "b", "d", "c", "e", "f"]);
+      cardsSaved(d, "the press moved c", (f) => [...f.cards].sort((p, q) => p.y - q.y || p.x - q.x).map((c) => c.id).join() === "p,a,b,d,c,e,f");
+      cardEl("p").should("have.attr", "data-folded", "false");
+    });
+  });
+
   it("stays folded after the typing when the person had folded it", () => {
     phonePinned("Hand folded pin");
     cy.get("[data-testid=dashboard-edit]").click();

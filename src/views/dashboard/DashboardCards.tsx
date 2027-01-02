@@ -23,7 +23,8 @@
 // Stuck, the pinned card folds to its title with its chevron, and opens with
 // it again; that is not kept, so it is open when the Dashboard opens. It folds
 // by itself while a box in another card has the focus, and opens after unless
-// the person had folded it. Its height limit follows what a phone's keyboard
+// the person had folded it (after the press that took the focus away, if one
+// did, so the press lands where it was aimed). Its height limit follows what a phone's keyboard
 // leaves of the page (`visualViewport`), and the box typed in is scrolled out
 // from under it.
 import {
@@ -221,6 +222,63 @@ function typedIn(el: EventTarget | null): HTMLElement | null {
   return field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled ? el : null;
 }
 
+/** How long after a press is let go its click may still come (a tap's, on a touch screen). */
+const CLICK_AFTER_RELEASE_MS = 400;
+
+/**
+ * Follows the box typed in (`setTyping`), except that a typing ended by a
+ * press (a tap on another card's button, which takes the focus on the way
+ * down) ends only once the press is over, after its click: the pinned card
+ * opening at once would move the button away before the press lands. A
+ * focus moved from the keyboard ends it at once.
+ */
+function useTypingEndsAfterPress(setTyping: (el: HTMLElement | null) => void) {
+  const pressing = useRef(false);
+  const ended = useRef(false);
+  const set = useRef(setTyping);
+  set.current = setTyping;
+  useEffect(() => {
+    let timer: number | undefined;
+    const end = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("click", end);
+      if (!ended.current) return;
+      ended.current = false;
+      set.current(null);
+    };
+    const down = () => {
+      end();
+      pressing.current = true;
+    };
+    const up = () => {
+      pressing.current = false;
+      if (!ended.current) return;
+      window.clearTimeout(timer);
+      window.addEventListener("click", end);
+      timer = window.setTimeout(end, CLICK_AFTER_RELEASE_MS);
+    };
+    const cancel = () => {
+      pressing.current = false;
+      end();
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("click", end);
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
+    };
+  }, []);
+  return (el: HTMLElement | null) => {
+    if (el === null && pressing.current) return void (ended.current = true);
+    ended.current = false;
+    setTyping(el);
+  };
+}
+
 /**
  * Keeps the card at the top of the page's scrolling box where it was when
  * `layout` switches (a tablet turned from upright to sideways): the card
@@ -293,6 +351,7 @@ export function CardGrid({
   const [foldedByHand, setFoldedByHand] = useState<string | null>(null);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
   const folded = stuckPx !== null && (foldedByHand === pinned || typing !== null);
+  const followFocus = useTypingEndsAfterPress(setTyping);
   // The box typed in comes out from under the stuck card, once it has folded.
   useLayoutEffect(() => {
     const over = grid.current?.querySelector<HTMLElement>("[data-stuck=true]");
@@ -309,8 +368,8 @@ export function CardGrid({
         data-columns={column ? 1 : GRID_COLUMNS}
         data-row-px={GRID_ROW_PX + GAP_PX}
         className="grid min-w-0"
-        onFocus={(e) => setTyping(typedIn(e.target))}
-        onBlur={(e) => setTyping(typedIn(e.relatedTarget))}
+        onFocus={(e) => followFocus(typedIn(e.target))}
+        onBlur={(e) => followFocus(typedIn(e.relatedTarget))}
         style={{
           gridTemplateColumns: column ? "minmax(0, 1fr)" : `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`,
           // In one column each card is a row of its own, as tall as its
