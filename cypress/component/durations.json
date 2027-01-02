@@ -2,6 +2,7 @@
   "add-property.cy.ts": 9,
   "dashboard.cy.ts": 20,
   "dashboards.cy.ts": 12,
+  "dashboards-line.cy.ts": 10,
   "link-places.cy.ts": 31,
   "locales.en.cy.ts": 357,
   "locales.fr.cy.ts": 360,

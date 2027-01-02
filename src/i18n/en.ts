@@ -775,6 +775,10 @@ export const en = {
   board_load_retry: "Try again",
   /** A Dashboard's own page (spec #614): its Edit toggle, introduction and cards. */
   dashboard: {
+    /** The Dashboards line on a Source's or a Subject's page (spec #634). */
+    about_title: "Dashboards",
+    about_label: "Dashboards about this page",
+    about_none: "None yet.",
     edit: "Edit",
     intro: "Introduction",
     intro_placeholder: "Write an introduction: what this study is about and what it gathers.",
