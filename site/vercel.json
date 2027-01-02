@@ -1,5 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": { "**": false, "main": true }
+  },
   "framework": "astro",
   "installCommand": "npm ci --no-audit --no-fund",
   "buildCommand": "npm run build",
