@@ -13,6 +13,7 @@
 // from the rows this rule keeps put those Events on the Character's row
 // (ADR 0028, ADR 0034), so the rule only keeps the rows.
 import type { DatedProperty, DocSummary, DocType, EventCharacters, EventLink, PlaceTie, RegionMember } from "./api";
+import { periodOf, strings } from "./cardChoices";
 import { filterByPeriod, itemsOf, ordered, tiesOf, type Period } from "./period";
 import { NO_FILTERS, type Filters } from "./timeline";
 import { TIMELINE_TYPES } from "./timelineFilters";
@@ -44,19 +45,11 @@ export const NO_DASHBOARD_TIMELINE_FILTERS: DashboardTimelineFilters = {
   characters: [],
 };
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-const year = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-
 /** A card's filters from its `choices`, whatever a newer app or a hand edit left there. */
 export function dashboardTimelineFiltersOf(choices: Record<string, unknown> | undefined): DashboardTimelineFilters {
   const c = choices ?? {};
-  const p = c.period;
-  const period =
-    p && typeof p === "object" && !Array.isArray(p)
-      ? { from: year((p as Record<string, unknown>).from), to: year((p as Record<string, unknown>).to) }
-      : null;
   return {
-    period: period && (period.from != null || period.to != null) ? period : null,
+    period: periodOf(c.period),
     places: strings(c.places),
     tags: strings(c.tags),
     kinds: strings(c.kinds).filter((k): k is DocType => (TIMELINE_TYPES as string[]).includes(k)),
