@@ -26,7 +26,8 @@
 // by itself while a box in another card has the focus, and opens after unless
 // the person had folded it (after the press that took the focus away, if one
 // did, so the press lands where it was aimed). Its height limit follows what a phone's keyboard
-// leaves of the page (`visualViewport`), and the box typed in, what the
+// leaves of the page (`visualViewport`), all of it while a box in the card
+// itself is typed in, and the box typed in, what the
 // keyboard focused in another card, or the control a move kept the focus on,
 // is scrolled out from under it.
 import {
@@ -234,6 +235,11 @@ function typedIn(el: EventTarget | null): HTMLElement | null {
   return inOtherCard(el) && isTypedIn(el) ? el : null;
 }
 
+/** The box being typed in, when `el` is one inside the stuck card. */
+function typedInStuck(el: EventTarget | null): HTMLElement | null {
+  return isTypedIn(el) && !!el.closest("[data-stuck=true]") ? el : null;
+}
+
 /**
  * `now`, except that it keeps what it was while `held`: a tablet's keyboard
  * shrinks the window, which can then read as sideways (`orientation` follows
@@ -370,8 +376,12 @@ export function CardGrid({
   const shown = column ? columnOrder(cards, pinned) : cards;
   // In one column the cards under the pinned one are arranged among themselves.
   const arranged = shown.filter((c) => c.id !== pinned);
+  // A box in the stuck card itself typed in: the card may take all that is
+  // seen (what a phone's keyboard leaves) until the focus leaves it.
+  const [typingInStuck, setTypingInStuck] = useState<HTMLElement | null>(null);
+  const followStuckFocus = useTypingEndsAfterPress(setTypingInStuck);
   // In one column the pinned card sticks to the top, no taller than this.
-  const stuckPx = column && pinned !== null ? (view ? pinnedMaxPx(view) : 0) : null;
+  const stuckPx = column && pinned !== null ? (view ? (typingInStuck ? view.height : pinnedMaxPx(view)) : 0) : null;
   // The pinned card folded by hand (its id), and the box typed in elsewhere.
   const [foldedByHand, setFoldedByHand] = useState<string | null>(null);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
@@ -418,11 +428,13 @@ export function CardGrid({
         className="grid min-w-0"
         onFocus={(e) => {
           followFocus(typedIn(e.target));
+          followStuckFocus(typedInStuck(e.target));
           setBoxFocused(isTypedIn(e.target));
           setKeyFocus(inOtherCard(e.target) && e.target.matches(":focus-visible") ? e.target : null);
         }}
         onBlur={(e) => {
           followFocus(typedIn(e.relatedTarget));
+          followStuckFocus(typedInStuck(e.relatedTarget));
           setBoxFocused(!!grid.current?.contains(e.relatedTarget as Node | null) && isTypedIn(e.relatedTarget));
           if (!grid.current?.contains(e.relatedTarget as Node | null)) setKeyFocus(null);
         }}

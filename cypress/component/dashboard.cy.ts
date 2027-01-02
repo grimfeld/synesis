@@ -1560,6 +1560,45 @@ describe("Pinned card", () => {
     });
   });
 
+  it("lets the pinned card take what a phone's keyboard leaves while its own box is typed in, and keeps to its share again after", () => {
+    cy.viewport(390, 844);
+    cy.bridge<{ summary: Doc }>("create_document", { docType: "source", title: "Pinned watch", fields: { kind: "book" }, body: "" }).then(({ summary: src }) => {
+      const others = ["a", "b", "c", "d", "e", "f"].map((id, i) => card(id, 0, 4 + 2 * i, { h: 2 }));
+      openWithCards("Typed pin", (page) => ({
+        page,
+        pinned: "l",
+        cards: [card("l", 0, 0, { kind: "list", h: 4, choices: { source: src.id, sourceTitle: src.title } }), ...others],
+      }));
+    });
+    cardEl("l").find("[data-testid=capture-as-note]").click();
+    // A keyboard that shrinks only what is seen (iOS), to 300 of the page's height.
+    cy.window().then((win) => {
+      const vv = win.visualViewport!;
+      Object.defineProperty(vv, "height", { configurable: true, get: () => 300 });
+      vv.dispatchEvent(new win.Event("resize"));
+    });
+    cardEl("l").invoke("outerHeight").should("be.lte", 121);
+    // Stuck at the top of the page.
+    scroller().scrollTo("bottom");
+    scroller().then(($s) => cardEl("l").should(($l) => expect($l[0].getBoundingClientRect().top).to.be.closeTo($s[0].getBoundingClientRect().top, 1)));
+    cardEl("l").find("[data-testid=capture-text] .cm-content").focus();
+    cardEl("l").find("[data-testid=capture-text]").should(($t) => {
+      const box = $t[0].getBoundingClientRect();
+      const body = $t[0].closest("[data-testid=card-body]")!.getBoundingClientRect();
+      expect(box.top, "below the card's title").to.be.gte(body.top - 1);
+      expect(box.bottom, "inside the card").to.be.lte(body.bottom + 1);
+      expect(box.bottom, "above the keyboard").to.be.lte($t[0].ownerDocument.defaultView!.visualViewport!.height + 1);
+    });
+    cardEl("l").should("have.attr", "data-folded", "false");
+    // The focus gone elsewhere, the card keeps to its share again.
+    cardEl("a").then(($a) => $a[0].focus());
+    cardEl("l").invoke("outerHeight").should("be.lte", 121);
+    cy.window().then((win) => {
+      Reflect.deleteProperty(win.visualViewport!, "height");
+      win.visualViewport!.dispatchEvent(new win.Event("resize"));
+    });
+  });
+
   it("keeps the grid on a computer whose window is taller than wide", () => {
     cy.viewport(1024, 1366);
     openWithCards("Tall window", (page) => ({ page, pinned: "b", cards: [card("a", 0, 0), card("b", 2, 0)] }));
