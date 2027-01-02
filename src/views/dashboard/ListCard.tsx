@@ -258,7 +258,6 @@ function NoteText({
   onLoaded: () => void;
 }) {
   const s = useStore();
-  const names = useNames();
   const { data } = useQuery<DocumentPayload>({
     key: [doc.id],
     deps: { ids: [doc.id] },
@@ -283,7 +282,7 @@ function NoteText({
         value={body}
         onChange={() => {}}
         env={env}
-        names={names}
+        names={env.names}
         tags={s.tags}
         ariaLabel={doc.title}
         readOnly

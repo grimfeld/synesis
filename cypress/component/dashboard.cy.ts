@@ -789,6 +789,31 @@ describe("List card", () => {
     });
   });
 
+  it("reads the names in the Vault once for the card, not once for each Note it shows", () => {
+    manyNotes(6, "named");
+    makePage("note", "Far page", {}, "End.\n");
+    const calls = { names: 0, lists: 0 };
+    cy.answer("names", (_, real) => {
+      calls.names++;
+      return real();
+    });
+    cy.answer("query", (args, real) => {
+      if ((args.query as { kind?: string }).kind === "listCard") calls.lists++;
+      return real();
+    });
+    openWithCards("Named list", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["named"] }, { w: 4, h: 8 })] }));
+    items("c1").should("have.length", 6);
+    cardEl("c1").find("[data-testid=list-card-item][data-drawn=true] .cm-editor").should("have.length.at.least", 3);
+    cy.then(() => {
+      calls.names = 0;
+      calls.lists = 0;
+    });
+    cy.engineEvent("vault:changed", { changed: [], removed: ["Notes/gone.md"] });
+    until("the card asked again", () => cy.then(() => calls.lists), (n) => n > 0);
+    // The app's other views may ask too; a row of its own would make it one more each.
+    cy.then(() => expect(calls.names).to.be.lessThan(3));
+  });
+
   it("opens a page from its title in the list, a Place shown without its text", () => {
     makePage("place", "Kidron valley", { tags: ["kept-place"] }, "Across the brook.\n").then((c) => {
       openWithCards("Titles", (page) => ({ page, cards: [listCard("c1", 0, 0, { tags: ["kept-place"] })] }));
