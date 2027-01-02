@@ -48,7 +48,7 @@ export interface CardKind {
 }
 
 /** A Document card shows one page, named by its id in `choices.page` (`DocumentCard.tsx`). */
-const document: CardKind = {
+const documentKind: CardKind = {
   id: "document",
   icon: FileText,
   label: (t) => t.dashboard.kinds.document,
@@ -60,6 +60,6 @@ const document: CardKind = {
 };
 
 /** Every kind, in Add card's order. */
-export const CARD_KINDS: readonly CardKind[] = [document];
+export const CARD_KINDS: readonly CardKind[] = [documentKind];
 
 export const cardKind = (id: string): CardKind | undefined => CARD_KINDS.find((k) => k.id === id);
