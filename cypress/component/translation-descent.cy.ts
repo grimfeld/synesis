@@ -4,8 +4,9 @@
 // so; a link to no page shows as a tie section shows one; a link to the page
 // itself, or to a page that is not a Translation, is left out with its
 // reason; the pages listed here are not listed again among the backlinks.
-// On the demo vault's Masoretic Text, Septuagint and Vulgate, which name no
-// Made from of their own here: each test writes what it needs.
+// On the demo vault's Masoretic Text, Septuagint and Vulgate (the Septuagint
+// made from the Masoretic Text, the Vulgate from both, ticket #695), beside
+// new Translations each test writes as it needs.
 import { vaultFile } from "../support/vault";
 
 const section = "[data-testid=descent-made-from]";
