@@ -75,6 +75,7 @@ import {
   isContainerKind,
   isSourceKind,
   partOfName,
+  PICTURE_EXTENSIONS,
   SOURCE_KINDS,
   type SourceKind,
 } from "@/lib/library";
@@ -626,7 +627,7 @@ function SourceCover({
     const picked = await openFileDialog({
       multiple: false,
       filters: [
-        { name: "Image", extensions: ["jpg", "jpeg", "png", "gif", "webp"] },
+        { name: "Image", extensions: PICTURE_EXTENSIONS },
       ],
     });
     if (typeof picked !== "string") return;

@@ -12,7 +12,7 @@ import { editFrontmatter } from "@/lib/editFrontmatter";
 import { readField, removeField, setField } from "@/lib/frontmatter";
 import { live } from "@/lib/live";
 import { useStore } from "@/lib/store";
-import { coverKind } from "@/lib/library";
+import { coverKind, PICTURE_EXTENSIONS } from "@/lib/library";
 import { useQuery } from "@/lib/useQuery";
 import { propertyLabel, useT } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -311,7 +311,7 @@ function PictureEditor({
   const fromDevice = async () => {
     const picked = await openFileDialog({
       multiple: false,
-      filters: [{ name: label, extensions: ["jpg", "jpeg", "png", "gif", "webp"] }],
+      filters: [{ name: label, extensions: PICTURE_EXTENSIONS }],
     });
     if (typeof picked !== "string") return;
     setBusy(true);
