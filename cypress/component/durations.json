@@ -4,7 +4,7 @@
   "artifacts.cy.ts": 12,
   "dashboard-map-cards.cy.ts": 90,
   "dashboard-map.cy.ts": 31,
-  "dashboard-timeline.cy.ts": 15,
+  "dashboard-timeline.cy.ts": 23,
   "dashboard.cy.ts": 20,
   "dashboards.cy.ts": 12,
   "dashboards-line.cy.ts": 10,
