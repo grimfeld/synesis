@@ -55,9 +55,9 @@ describe("Timeline search", () => {
           expect(view($v).to).to.be.at.least(-1036);
           expect(view($v).span).to.be.below(200);
         });
-        cy.get("[data-testid=tl-back]").click();
+        cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($v) => expect(view($v)).to.deep.equal(all));
-        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("[data-testid=tl-undo]").should("be.disabled");
         // Chosen again while picked, it still goes there.
         cy.get(pickLane).should("have.attr", "data-lane", david.id);
         cy.get(search).type("david{enter}");
@@ -491,7 +491,7 @@ describe("Timeline filter row", () => {
     cy.get(tid("period")).click();
     cy.get(tid("period-use-view")).should("be.disabled");
     cy.get(tid("period-from")).type("1100{enter}");
-    cy.get(tid("tl-back")).should("be.disabled");
+    cy.get(tid("tl-undo")).should("be.disabled");
   });
 
   it("offers Clear filters, and Show for hidden matches, when nothing matches", () => {
@@ -693,9 +693,9 @@ describe("The Timeline's view and the Period", () => {
   const ends = (then: (from: number, to: number) => void) =>
     cy.get(strip).then(($s) => then(Number($s.attr("data-from")), Number($s.attr("data-to"))));
   const backOnce = (v: { from: number; to: number }) => {
-    cy.get(tid("tl-back")).click();
+    cy.get(tid("tl-undo")).click();
     shows(v);
-    cy.get(tid("tl-back")).should("be.disabled");
+    cy.get(tid("tl-undo")).should("be.disabled");
   };
   /** Set the Period on the Map, which moves nothing by itself. */
   const setOnMap = (from: string, to: string) => {
@@ -756,7 +756,7 @@ describe("The Timeline's view and the Period", () => {
       cy.get(tid("period-from")).clear().type("1200");
       closeFrom("period");
       shows({ from: -1209, to: -989 });
-      cy.get(tid("tl-back")).click();
+      cy.get(tid("tl-undo")).click();
       shows(V1100);
       cy.get(tid("period")).click();
       closeFrom("period");
@@ -830,7 +830,7 @@ describe("The Timeline's view and the Period", () => {
       // The Period counts as shown: it does not come back for it later.
       toTimeline();
       cy.get(pickLane).should("exist");
-      cy.get(tid("tl-back")).should("be.disabled");
+      cy.get(tid("tl-undo")).should("be.disabled");
     });
   });
 
@@ -859,7 +859,7 @@ describe("The Timeline's view and the Period", () => {
           // Already shown: coming back is no move.
           toTimeline();
           cy.get(subjects()).should("exist");
-          cy.get(tid("tl-back")).should("be.disabled");
+          cy.get(tid("tl-undo")).should("be.disabled");
         });
       });
     });
@@ -941,14 +941,14 @@ describe("The Timeline's view and the Period", () => {
       cy.get(tid("period-text")).should("have.text", "1100–1000 BCE");
       closeSheet();
       shows(V1100);
-      cy.get(tid("tl-back")).click();
+      cy.get(tid("tl-undo")).click();
       shows(all);
       cy.get(tid("tl-filter")).click();
       cy.get(tid("period-use-view")).click();
       cy.get(tid("period-from")).should("have.value", String(1 - all.from));
       closeSheet();
       shows(all);
-      cy.get(tid("tl-back")).should("be.disabled");
+      cy.get(tid("tl-undo")).should("be.disabled");
       // A tap with a year still being typed takes the years on screen too.
       cy.get(tid("tl-filter")).click();
       cy.get(tid("period-from")).clear().type("1100");

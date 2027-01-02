@@ -9,6 +9,7 @@ pub mod border;
 pub mod canvas;
 pub mod cloud;
 pub mod config;
+pub mod dashboard;
 pub mod dates;
 pub mod device_id;
 pub mod document;

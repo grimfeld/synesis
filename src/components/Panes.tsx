@@ -13,6 +13,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -20,10 +21,13 @@ import { SquareSplitHorizontal, X } from "lucide-react";
 import { useT } from "@/i18n";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PaneScope, usePane, useStore } from "@/lib/store";
-import { shownPanes, type PaneIndex } from "@/lib/panes";
+import { activePane, shownPanes, shownTab, type PaneIndex, type View } from "@/lib/panes";
+import { keepScroll, restoreScroll } from "@/lib/paneScroll";
+import { TAB_PANEL_ID, useTabRowShown } from "@/components/Tabs";
 import { clampRatio, splitFits } from "@/lib/split";
 import { Divider } from "@/components/SplitPanes";
 import { IconButton } from "@/components/IconButton";
+import { focusOpenedPane } from "@/lib/focusPane";
 
 const PanelSlotContext = createContext<HTMLElement | null>(null);
 
@@ -64,6 +68,8 @@ export function Panes({ view }: { view: ReactNode }) {
   const two = shown.length === 2;
   const ratio = clampRatio(s.panes.ratio, width);
   const focus = (pane: PaneIndex) => s.dispatchPanes({ type: "focus", pane });
+  const pane = (i: PaneIndex) => s.panes.panes[i] ?? activePane(s.panes);
+  const tabRow = useTabRowShown();
 
   return (
     <PanelSlotContext.Provider value={slot}>
@@ -72,11 +78,15 @@ export function Panes({ view }: { view: ReactNode }) {
         className="flex h-full min-h-0 min-w-0 flex-1"
         data-testid="panes"
         data-count={shown.length}
+        // With the row of tabs on screen, the Panes are what its tab shows.
+        {...(tabRow
+          ? { id: TAB_PANEL_ID, role: "tabpanel", "aria-labelledby": `tab-${shownTab(s.tabs).key}` }
+          : {})}
       >
         {shown.map((i, n) => (
           // Keyed by the Pane, not its place: a Swap or closing the first
           // Pane moves the editor rather than remounting it.
-          <Fragment key={s.panes.panes[i]?.key ?? i}>
+          <Fragment key={pane(i).key}>
             {n === 1 && (
               <Divider
                 rootRef={rootRef}
@@ -87,7 +97,9 @@ export function Panes({ view }: { view: ReactNode }) {
                 testid="pane-divider"
               />
             )}
-            <div
+            <PaneBox
+              paneKey={pane(i).key}
+              view={pane(i).view}
               data-testid="pane"
               data-pane={i}
               data-last-used={two && s.panes.lastUsed === i ? "true" : undefined}
@@ -110,7 +122,7 @@ export function Panes({ view }: { view: ReactNode }) {
               <PaneScope index={i} two={two}>
                 {view}
               </PaneScope>
-            </div>
+            </PaneBox>
           </Fragment>
         ))}
       </div>
@@ -120,20 +132,45 @@ export function Panes({ view }: { view: ReactNode }) {
 }
 
 /**
- * A Pane's own buttons, for a view's header: open what it shows in the other
- * Pane where two fit, and close this Pane while two are showing.
+ * The box of one Pane. Where its view was scrolled is kept when the Pane
+ * leaves the page (its tab no longer shown, or the window too narrow for
+ * two) and put back when it returns (spec #642).
  */
-export function PaneButtons({ openOther = true }: { openOther?: boolean }) {
+function PaneBox({ paneKey, view, ...props }: { paneKey: number; view: View } & ComponentProps<"div">) {
+  const ref = useRef<HTMLDivElement>(null);
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const cancel = restoreScroll(paneKey, viewNow.current, el);
+    return () => {
+      if (!cancel()) keepScroll(paneKey, viewNow.current, el);
+    };
+  }, [paneKey]);
+  return <div ref={ref} {...props} />;
+}
+
+/**
+ * A Pane's own buttons, for a document's or a whole-pane view's header: open
+ * what it shows in the other Pane where two fit, and close this Pane while
+ * two are showing.
+ */
+export function PaneButtons() {
   const s = useStore();
   const t = useT();
   const pane = usePane();
   return (
     <>
-      {openOther && s.twoPanesFit && (
+      {s.twoPanesFit && (
         <IconButton
           label={t.pane_open_other}
           data-testid="pane-open-other"
-          onClick={() => s.openInOther(s.view)}
+          onClick={(e) => {
+            const button = e.currentTarget;
+            s.openInOther(s.view);
+            focusOpenedPane(button);
+          }}
         >
           <SquareSplitHorizontal />
         </IconButton>

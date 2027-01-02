@@ -503,6 +503,18 @@ impl State {
                     (arg(&a, "id")?, arg(&a, "board")?);
                 ok(self.vault_mut()?.write_board(&id, &board).map_err(err)?)
             }
+            "get_dashboard" => ok(self
+                .vault_mut()?
+                .read_dashboard(&arg::<String>(&a, "id")?)
+                .map_err(err)?),
+            "save_dashboard" => {
+                let (id, dashboard): (String, engine::dashboard::Dashboard) =
+                    (arg(&a, "id")?, arg(&a, "dashboard")?);
+                ok(self
+                    .vault_mut()?
+                    .write_dashboard(&id, &dashboard)
+                    .map_err(err)?)
+            }
             "board_at" => {
                 let (id, f): (String, String) = (arg(&a, "id")?, arg(&a, "frontier")?);
                 ok(self.vault_mut()?.board_at(&id, &f).map_err(err)?)

@@ -70,9 +70,12 @@ export function MapJourneys({
           data-testid="map-journeys"
           data-active={drawn}
           aria-label={t.map_journeys}
+          title={t.map_journeys}
         >
           <Route />
-          <span className="hidden sm:inline">{t.map_journeys}</span>
+          {/* Icon-only in a header under 40rem, on a phone or in a Pane beside
+              another, so Open in other Pane and Close Pane keep their room. */}
+          <span className="hidden @min-[40rem]/view-header:inline">{t.map_journeys}</span>
           {drawn > 0 && (
             <Badge variant="secondary" className="ml-0.5 h-4 min-w-4 px-1 tabular-nums">
               {drawn}

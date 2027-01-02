@@ -110,13 +110,13 @@ export function MiniTimeline({
           variant="ghost"
           data-testid="tl-open-full"
           className="ml-auto h-6 px-2 text-xs text-muted-foreground"
-          onClick={() => {
+          onClick={(e) => {
             // The Subject or Event is picked, the filters and the search
             // left alone, and the view moves to it (`openInTimeline`, PLAN §42).
             const { pick } = openInTimeline(doc);
             s.setTimelinePick(pick);
             s.setTimelineGoTo(pick.id);
-            s.navigate({ kind: "timeline" });
+            s.openViewOnClick({ kind: "timeline" })(e);
           }}
         >
           <CalendarRange />
