@@ -64,6 +64,8 @@ export function LinkPlacesDialog({ ids, onClose }: { ids?: string[]; onClose: ()
   const chosen = useMemo(() => (links ? chosenPicks(links, picks) : []), [links, picks]);
 
   const undo = (linked: Awaited<ReturnType<typeof api.linkPlaces>>["linked"]) => {
+    // The toast's button goes, and the toast does not always hand the focus back: the Pane in use takes it.
+    focusPane();
     api
       .undoLinkPlaces(linked)
       .then((u) => {
