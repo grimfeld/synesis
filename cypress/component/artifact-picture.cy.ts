@@ -220,3 +220,20 @@ describe("An Artifact's picture, full screen", () => {
     cy.get(pic("fullscreen-close")).should("have.attr", "aria-label", "Fermer");
   });
 });
+
+// The demo Vault carries a picture for one sample Artifact (ticket #677), read
+// from the Vault by the web test build itself: nothing is answered here.
+describe("The demo Vault's sample Artifact", () => {
+  it("shows its picture, read from the Vault", () => {
+    cy.viewport(1280, 800);
+    cy.openApp();
+    cy.openDoc("Hezekiah seal impression");
+    cy.hubTitle("Hezekiah seal impression");
+    cy.get(pic("missing")).should("not.exist");
+    cy.get(pic("image"))
+      .should("be.visible")
+      .and("have.attr", "src")
+      .and("match", /^data:image\/jpeg;base64,/);
+    cy.get(pic("image")).should(($img) => expect(($img[0] as HTMLImageElement).naturalWidth).to.eq(1200));
+  });
+});

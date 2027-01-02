@@ -7,6 +7,8 @@ import { vaultFile } from "../../support/vault";
 const fact = (name: string, part = "") => `[data-testid=hub-artifact-${name}${part ? `-${part}` : ""}]`;
 const kind = "[data-testid=hub-artifact-kind]";
 const FACTS = ["made", "made_at", "found", "found_at", "kept_at", "holds", "url"] as const;
+const PICTURE = "https://pictures.example/nash-papyrus.svg";
+const PICTURE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="#c9b48a"/></svg>';
 
 /** Until the file holds what the page wrote: the save is not instant. */
 const writtenMatches = (title: string, re: RegExp) =>
@@ -115,8 +117,26 @@ describe("Tutorial: Artifacts", () => {
     cy.wrap(opened).should("deep.equal", ["https://example.org/nash-papyrus"]);
     cy.tutorialNext();
 
-    // 6. Do it once: another Artifact, its kind, what it holds and a line in About.
+    // 6. Its picture, from a web address: large across the top, full screen
+    // on a click, Escape back to the page; Save a copy keeps it in the Vault.
     cy.tutorialStep(5);
+    cy.intercept("GET", PICTURE, { body: PICTURE_SVG, headers: { "content-type": "image/svg+xml" } });
+    cy.get("[data-testid=hub-artifact-picture]").should("not.exist");
+    cy.get("[data-testid=hub-artifact-picture-add]").click();
+    cy.get("[data-testid=hub-artifact-picture-device]").should("be.visible");
+    cy.get("[data-testid=hub-artifact-picture-url]").type(`${PICTURE}{enter}`);
+    cy.get("[data-testid=hub-artifact-picture-image]").should("be.visible").and("have.attr", "src", PICTURE);
+    writtenMatches("Nash Papyrus", /^cover: ["']?https:\/\/pictures\.example\/nash-papyrus\.svg["']?$/m);
+    cy.get("[data-testid=hub-artifact-picture-save-copy]").should("be.visible");
+    cy.get("[data-testid=hub-artifact-picture-open]").click();
+    cy.get("[data-testid=hub-artifact-picture-fullscreen]").should("be.visible");
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get("[data-testid=hub-artifact-picture-fullscreen]").should("not.exist");
+    cy.get("[data-testid=hub-artifact-picture-open]").should("have.focus");
+    cy.tutorialNext();
+
+    // 7. Do it once: another Artifact, its kind, what it holds and a line in About.
+    cy.tutorialStep(6);
     cy.tutorialCommand("create.artifact");
     cy.get("[data-testid=new-doc-title]").type("Silver Scrolls");
     cy.get("[data-testid=submit-doc]").click();
