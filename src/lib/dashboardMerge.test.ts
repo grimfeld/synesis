@@ -46,4 +46,32 @@ describe("mergeCards", () => {
   it("counts a card equal in every key as unchanged, though not the same object", () => {
     expect(shown(mergeCards([c("a")], [c("a")], [c("a", "There")]))).toEqual(["a:There"]);
   });
+
+  it("keeps the title changed there of a card only pushed aside here", () => {
+    type Placed = { id: string; title: string; y: number };
+    const b: Placed = { id: "b", title: "", y: 0 };
+    expect(mergeCards([b], [{ ...b, y: 3 }], [{ ...b, title: "There" }])).toEqual([{ id: "b", title: "There", y: 3 }]);
+  });
+
+  it("lets here win a key changed on both sides, and takes the keys changed only there", () => {
+    type Placed = { id: string; title: string; y: number; h: number };
+    const b: Placed = { id: "b", title: "", y: 0, h: 1 };
+    expect(mergeCards([b], [{ ...b, title: "Here", y: 3 }], [{ ...b, title: "There", h: 2 }])).toEqual([
+      { id: "b", title: "Here", y: 3, h: 2 },
+    ]);
+  });
+
+  it("merges a card's choices one by one", () => {
+    type Chosen = { id: string; choices: Record<string, unknown> };
+    const b: Chosen = { id: "b", choices: { page: "p1", tag: "x" } };
+    const here: Chosen = { id: "b", choices: { page: "p1", tag: "y" } };
+    const there: Chosen = { id: "b", choices: { page: "p2", tag: "x", lines: 3 } };
+    expect(mergeCards([b], [here], [there])).toEqual([{ id: "b", choices: { page: "p2", tag: "y", lines: 3 } }]);
+  });
+
+  it("drops a key removed here from a card changed on both sides", () => {
+    type Loose = { id: string; title?: string; y: number };
+    const b: Loose = { id: "b", title: "Old", y: 0 };
+    expect(mergeCards<Loose>([b], [{ id: "b", y: 0 }], [{ ...b, y: 4 }])).toEqual([{ id: "b", y: 4 }]);
+  });
 });
