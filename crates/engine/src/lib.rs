@@ -18,6 +18,7 @@ pub mod gazetteer;
 pub mod hidden_places;
 pub mod index;
 pub mod kinship;
+pub mod list_card;
 pub mod merge_queue;
 pub mod merge_text;
 pub mod meta;
