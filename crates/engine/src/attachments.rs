@@ -10,7 +10,7 @@
 //! Everything is copied in rather than linked to. A vault pointing at
 //! `C:\Users\…\Downloads\cover.jpg` breaks the moment it syncs to another
 //! Device, and breaks in Obsidian; copying is what keeps the vault whole.
-use crate::{Error, Result};
+use crate::{document::DocType, Error, Result};
 use std::path::{Path, PathBuf};
 
 /// Where pictures live, relative to the vault root.
@@ -43,6 +43,48 @@ pub fn media_type(path: &str) -> Option<&'static str> {
     TYPES.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
 }
 
+/// A picture's bytes as a `data:` URL, the way the webview is handed every
+/// picture (ADR 0012): it never reads a file, and its policy lets it load no
+/// picture from the web.
+pub fn data_url(media: &str, bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!("data:{media};base64,{b64}")
+}
+
+/// The extension a picture fetched from the web is kept or shown as: by the
+/// `Content-Type` the server sent, else by the address the redirects ended
+/// at. `None` for anything outside `TYPES`, an SVG or a page say.
+pub fn web_picture_type(content_type: Option<&str>, landed: &str) -> Option<&'static str> {
+    let by_type = content_type.and_then(|t| match t.split(';').next()?.trim() {
+        "image/jpeg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/gif" => Some("gif"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    });
+    by_type.or_else(|| {
+        let path = landed.split(['?', '#']).next()?.to_ascii_lowercase();
+        TYPES
+            .iter()
+            .map(|(e, _)| *e)
+            .find(|e| path.ends_with(&format!(".{e}")))
+    })
+}
+
+/// A web picture, fetched by the shell, as a `data:` URL to show: how an
+/// Artifact's picture from a web address reaches the page (spec #668).
+pub fn web_picture_data_url(
+    content_type: Option<&str>,
+    landed: &str,
+    bytes: &[u8],
+) -> Result<String> {
+    let media = web_picture_type(content_type, landed)
+        .and_then(|ext| media_type(&format!("picture.{ext}")))
+        .ok_or_else(|| Error::Invalid(format!("not a picture: {landed}")))?;
+    Ok(data_url(media, bytes))
+}
+
 /// Whether this file is one we are prepared to store and serve.
 pub fn is_supported(path: &str) -> bool {
     media_type(path).is_some()
@@ -59,13 +101,93 @@ pub fn is_supported(path: &str) -> bool {
 /// 2.jpg`, is a folder nobody can read. A caller with no title yet must wait
 /// until it has one.
 pub fn unique_path(root: &Path, title: &str, ext: &str) -> Result<String> {
-    let base = crate::vault::sanitize_title(title).to_lowercase();
-    if title.trim().is_empty() || base == "untitled" {
-        return Err(Error::Invalid(
-            "a Cover needs the Source's title to be named after".into(),
-        ));
-    }
+    let base = cover_base(DocType::Source, title)?;
     Ok(free_path(root, &base, ext))
+}
+
+/// Refuse a `cover` picture for a page with no title yet, in the words of the
+/// page it is for: a Source's Cover, an Artifact's picture (spec #668).
+pub fn require_title(doc_type: DocType, title: &str) -> Result<()> {
+    cover_base(doc_type, title).map(|_| ())
+}
+
+/// The file name a `cover` picture is given, from the page's title, or the
+/// refusal when the title cannot name one: the one rule for both.
+fn cover_base(doc_type: DocType, title: &str) -> Result<String> {
+    let base = crate::vault::sanitize_title(title).to_lowercase();
+    if !title.trim().is_empty() && base != "untitled" {
+        return Ok(base);
+    }
+    Err(Error::Invalid(match doc_type {
+        DocType::Artifact => "a picture needs the Artifact's title to be named after".into(),
+        _ => "a Cover needs the Source's title to be named after".into(),
+    }))
+}
+
+/// Shrink a picture for a page's `cover` Property, touching no file, so a
+/// caller can do it before taking the Vault's lock; `store_cover` writes it.
+///
+/// A Source's Cover is a thumbnail, kept at `MAX_EDGE`. An Artifact's main
+/// picture is what the person came to see and is read full screen, so it is
+/// kept as a Picture in text is (`keep_as_picture`, spec #668).
+pub fn shrink_cover(
+    doc_type: DocType,
+    title: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> Result<(Vec<u8>, String)> {
+    require_title(doc_type, title)?;
+    if doc_type == DocType::Artifact {
+        keep_as_picture(bytes, ext)
+    } else {
+        shrink(bytes, ext, MAX_EDGE, false)
+    }
+}
+
+/// Copy a picture already shrunk by `shrink_cover` into `Attachments/`, named
+/// after `title`; returns the vault-relative path.
+pub fn write_cover(root: &Path, title: &str, ext: &str, bytes: &[u8]) -> Result<String> {
+    let rel = unique_path(root, title, ext)?;
+    write_attachment(root, &rel, bytes)?;
+    Ok(rel)
+}
+
+/// Shrink a picture for a page's `cover` Property and copy it into
+/// `Attachments/`: `shrink_cover`, then `write_cover`.
+pub fn store_cover(
+    root: &Path,
+    doc_type: DocType,
+    title: &str,
+    ext: &str,
+    bytes: &[u8],
+) -> Result<String> {
+    let (bytes, ext) = shrink_cover(doc_type, title, ext, bytes)?;
+    write_cover(root, title, &ext, &bytes)
+}
+
+/// Bytes kept as a Picture (ADR 0019): shrunk to `PICTURE_MAX_EDGE`, a GIF
+/// whole, and refused past `PICTURE_MAX_BYTES`. A Picture in text and an
+/// Artifact's main picture both go through here.
+pub fn keep_as_picture(bytes: &[u8], ext: &str) -> Result<(Vec<u8>, String)> {
+    let (bytes, ext) = shrink(bytes, ext, PICTURE_MAX_EDGE, true)?;
+    if bytes.len() > PICTURE_MAX_BYTES {
+        return Err(Error::Invalid(format!(
+            "a picture of {} MB is more than the {} MB a Picture may be",
+            bytes.len() >> 20,
+            PICTURE_MAX_BYTES >> 20
+        )));
+    }
+    Ok((bytes, ext))
+}
+
+/// Write `bytes` at the vault-relative `rel`, making `Attachments/` first.
+fn write_attachment(root: &Path, rel: &str, bytes: &[u8]) -> Result<()> {
+    let abs = root.join(rel);
+    if let Some(dir) = abs.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&abs, bytes)?;
+    Ok(())
 }
 
 /// The first of `base.ext`, `base 2.ext`, `base 3.ext`… that no file holds.
@@ -241,20 +363,9 @@ pub fn store_picture(
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let (bytes, ext) = shrink(bytes, &ext, PICTURE_MAX_EDGE, true)?;
-    if bytes.len() > PICTURE_MAX_BYTES {
-        return Err(Error::Invalid(format!(
-            "a picture of {} MB is more than the {} MB a Picture may be",
-            bytes.len() >> 20,
-            PICTURE_MAX_BYTES >> 20
-        )));
-    }
+    let (bytes, ext) = keep_as_picture(bytes, &ext)?;
     let rel = picture_path(root, title, &ext, &bytes, now);
-    let abs = root.join(&rel);
-    if let Some(dir) = abs.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&abs, &bytes)?;
+    write_attachment(root, &rel, &bytes)?;
     Ok(rel)
 }
 
@@ -473,6 +584,83 @@ mod tests {
         let bytes = gif(2000, 100);
         let (out, ext) = shrink(&bytes, "gif", PICTURE_MAX_EDGE, true).unwrap();
         assert_eq!((out, ext.as_str()), (bytes, "gif"));
+    }
+
+    #[test]
+    fn an_artifacts_picture_is_kept_at_full_size_and_a_sources_cover_as_a_cover() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let read = |rel: &str| size_of(&std::fs::read(root.join(rel)).unwrap());
+        let big = png(3200, 1600);
+        // An Artifact's main picture is read full screen, as a Picture in
+        // text is (spec #668), so it keeps what a Picture keeps.
+        let picture = store_cover(root, DocType::Artifact, "Nash Papyrus", "png", &big).unwrap();
+        assert_eq!(picture, "Attachments/nash papyrus.png");
+        assert_eq!(read(&picture), (1600, 800));
+        // A Source's Cover is a thumbnail, as it always was.
+        let cover = store_cover(root, DocType::Source, "The Bible Project", "png", &big).unwrap();
+        assert_eq!(read(&cover), (MAX_EDGE, MAX_EDGE / 2));
+        // An Artifact's GIF keeps its animation, as a Picture's does.
+        let anim = gif(2000, 100);
+        let rel = store_cover(root, DocType::Artifact, "Tel Dan Stele", "gif", &anim).unwrap();
+        assert_eq!(std::fs::read(root.join(rel)).unwrap(), anim);
+    }
+
+    #[test]
+    fn a_web_picture_is_named_by_its_type_or_else_its_address() {
+        let png = png(4, 4);
+        assert_eq!(
+            web_picture_type(Some("image/png; charset=binary"), "https://x.example/a"),
+            Some("png")
+        );
+        // A server that says nothing useful: the address where it landed.
+        assert_eq!(
+            web_picture_type(
+                Some("application/octet-stream"),
+                "https://x.example/a.JPEG?w=2"
+            ),
+            Some("jpeg")
+        );
+        assert_eq!(
+            web_picture_type(None, "https://x.example/a.webp#top"),
+            Some("webp")
+        );
+        // Neither a picture type nor a picture address: not shown, not stored.
+        assert_eq!(
+            web_picture_type(Some("image/svg+xml"), "https://x.example/a.svg"),
+            None
+        );
+        assert_eq!(
+            web_picture_type(Some("text/html"), "https://x.example/page"),
+            None
+        );
+        assert_eq!(
+            web_picture_data_url(Some("image/png"), "https://x.example/a", &png).unwrap(),
+            data_url("image/png", &png)
+        );
+        assert!(
+            web_picture_data_url(Some("text/html"), "https://x.example/", b"<html>")
+                .unwrap_err()
+                .to_string()
+                .contains("not a picture")
+        );
+        assert!(data_url("image/png", &png).starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn a_cover_or_picture_without_a_title_says_which_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let artifact = store_cover(dir.path(), DocType::Artifact, " ", "png", &png(10, 10));
+        assert!(artifact
+            .unwrap_err()
+            .to_string()
+            .contains("picture needs the Artifact's title"));
+        let source = store_cover(dir.path(), DocType::Source, "", "png", &png(10, 10));
+        assert!(source
+            .unwrap_err()
+            .to_string()
+            .contains("Cover needs the Source's title"));
+        assert!(!dir.path().join(FOLDER).exists());
     }
 
     #[test]

@@ -741,7 +741,7 @@ function PropertyRow({
       className={cn(layout.label, "shrink-0 truncate text-xs text-muted-foreground")}
       title={`${name} · ${t.property_types[propType]}`}
     >
-      {propertyLabel(name, t)}
+      {propertyLabel(name, t, docType)}
     </span>
   );
   const menu = retypable ? (
@@ -768,7 +768,7 @@ function PropertyRow({
           <input
             type="checkbox"
             className="size-4"
-            aria-label={propertyLabel(name, t)}
+            aria-label={propertyLabel(name, t, docType)}
             checked={value === true || shown === "true"}
             onChange={(e) => onFmChange(setField(fm, name, e.target.checked))}
           />
@@ -777,7 +777,7 @@ function PropertyRow({
             className="h-7 min-w-0 flex-1 text-xs"
             key={name + shown}
             defaultValue={shown}
-            aria-label={propertyLabel(name, t)}
+            aria-label={propertyLabel(name, t, docType)}
             type={inputType}
             step={inputType === "number" ? "any" : undefined}
             placeholder={placeholderFor(propType, t)}

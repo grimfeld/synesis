@@ -42,9 +42,10 @@ import {
 /**
  * The Properties an Artifact's page edits with controls of its own, so the
  * Properties section does not offer them again. Made at and Found at are left
- * out by `tiesLeftOut` while they can be read back.
+ * out by `tiesLeftOut` while they can be read back; `cover` is its picture
+ * (`ArtifactPicture`).
  */
-export const ARTIFACT_OWNED = ["kind", "made", "found", "kept_at", "holds", "url"];
+export const ARTIFACT_OWNED = ["kind", "made", "found", "kept_at", "holds", "url", "cover"];
 
 /** The Select's value for "no kind": never a word a file holds. */
 const NONE = "\u0000none";

@@ -1,4 +1,4 @@
-import type { DistanceUnit, StopStatus } from "@/lib/api";
+import type { DistanceUnit, DocType, StopStatus } from "@/lib/api";
 
 /** `s` ending a sentence: its full stop, unless it ends in one already ("av. n. è."). */
 const stop = (s: string) => (s.endsWith(".") ? s : `${s}.`);
@@ -602,6 +602,14 @@ export const en = {
     start: "Start",
     url: "URL",
   },
+  /**
+   * A built-in Property a page calls by another name, by the page's type:
+   * `cover` is a Source's Cover, but an Artifact's main picture (spec #668).
+   * Read through `propertyLabel(name, t, type)`.
+   */
+  property_labels_by_type: {
+    artifact: { cover: "Picture" },
+  } as Partial<Record<DocType, Record<string, string>>>,
   date_placeholder: "c. 1513 BCE",
   /** A calendar date field's placeholder: the ISO form a pick writes. */
   calendar_placeholder: "YYYY-MM-DD",
@@ -976,6 +984,24 @@ export const en = {
     holds_hint: "One thing per line, such as Isaiah or Exodus 20:2–17.",
     /** Beside a line of Holds that is not a Passage, kept as typed. */
     holds_unread: "Not read as a Passage",
+    /** Its main picture, `cover` on disk, across the top of its page (spec #668). */
+    picture: {
+      add: "Add a picture",
+      change: "Change the picture",
+      remove: "Remove the picture",
+      device: "From this device",
+      url_placeholder: "https://… the picture's web address",
+      use: "Use",
+      cancel: "Cancel",
+      save_copy: "Save a copy",
+      /** A stored picture the Vault does not hold (any more). */
+      missing: (path: string) => `The picture ${path} is not in the Vault.`,
+      /** A web picture that did not load: gone, blocked, or the Device offline. */
+      unreachable: (url: string) => `The picture at ${url} could not be loaded. It may have moved, or you may be offline.`,
+      not_saved: (why: string) => `The picture could not be saved: ${why}`,
+      /** The picture on the page is a button that shows it full screen (ticket #676). */
+      open_fullscreen: "Show the picture full screen",
+    },
   },
   /** A Translation's Descent on its page (spec #686): Made from, and the Translations made from it. */
   descent: {

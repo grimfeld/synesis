@@ -8,6 +8,11 @@ import { vaultFile } from "../../support/vault";
 const fact = (name: string, part = "") => `[data-testid=hub-artifact-${name}${part ? `-${part}` : ""}]`;
 const kind = "[data-testid=hub-artifact-kind]";
 const FACTS = ["made", "made_at", "found", "found_at", "kept_at", "holds", "url"] as const;
+const PICTURE = "https://pictures.example/nash-papyrus.svg";
+/** What the engine answers for it: the picture as a data URL. */
+const PICTURE_DATA = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="#c9b48a"/></svg>',
+)}`;
 const artifacts = "[data-testid=tl-section][data-kind=artifact]";
 const artifactsTitle = `${artifacts} [data-testid=tl-section-title]`;
 
@@ -120,10 +125,31 @@ describe("Tutorial: Artifacts", () => {
     cy.wrap(opened).should("deep.equal", ["https://example.org/nash-papyrus"]);
     cy.tutorialNext();
 
-    // 6. The sidebar's groups by kind, the open one's unfolded; the
+    // 6. Its picture, from a web address: large across the top, full screen
+    // on a click, Escape back to the page; Save a copy keeps it in the Vault.
+    cy.tutorialStep(5);
+    cy.answer("load_web_picture", (args) => {
+      expect(args.url).to.eq(PICTURE);
+      return PICTURE_DATA;
+    });
+    cy.get("[data-testid=hub-artifact-picture]").should("not.exist");
+    cy.get("[data-testid=hub-artifact-picture-add]").click();
+    cy.get("[data-testid=hub-artifact-picture-device]").should("be.visible");
+    cy.get("[data-testid=hub-artifact-picture-url]").type(`${PICTURE}{enter}`);
+    cy.get("[data-testid=hub-artifact-picture-image]").should("be.visible").and("have.attr", "src", PICTURE_DATA);
+    writtenMatches("Nash Papyrus", /^cover: ["']?https:\/\/pictures\.example\/nash-papyrus\.svg["']?$/m);
+    cy.get("[data-testid=hub-artifact-picture-save-copy]").should("be.visible");
+    cy.get("[data-testid=hub-artifact-picture-open]").click();
+    cy.get("[data-testid=hub-artifact-picture-fullscreen]").should("be.visible");
+    cy.press(Cypress.Keyboard.Keys.ESC);
+    cy.get("[data-testid=hub-artifact-picture-fullscreen]").should("not.exist");
+    cy.get("[data-testid=hub-artifact-picture-open]").should("have.focus");
+    cy.tutorialNext();
+
+    // 7. The sidebar's groups by kind, the open one's unfolded; the
     // Timeline, opening on the Bible's years, with its Artifacts section last:
     // Made drawn, Found never; folded to its count, hidden under Kinds.
-    cy.tutorialStep(5);
+    cy.tutorialStep(6);
     cy.get("[data-testid=group-artifact]").should("contain", "Artifacts").click();
     cy.get("[data-testid=group-artifact]").should("have.attr", "data-state", "open");
     // The demo Vault's Artifacts all have a kind, so there is no Without a kind.
@@ -168,8 +194,8 @@ describe("Tutorial: Artifacts", () => {
     cy.get(artifacts).should("exist");
     cy.tutorialNext();
 
-    // 7. Do it once: another Artifact, its kind, what it holds and a line in About.
-    cy.tutorialStep(6);
+    // 8. Do it once: another Artifact, its kind, what it holds and a line in About.
+    cy.tutorialStep(7);
     cy.tutorialCommand("create.artifact");
     cy.get("[data-testid=new-doc-title]").type("Silver Scrolls");
     cy.get("[data-testid=submit-doc]").click();
