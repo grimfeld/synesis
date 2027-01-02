@@ -344,6 +344,7 @@ export function Editor({
       onOpenPassage: (p, a) => {
         if (navigateRef.current) envRef.current.onOpenPassage(p, a);
       },
+      tabs: () => navigateRef.current && (envRef.current.tabs?.() ?? false),
       onPassageHover: (i) => envRef.current.onPassageHover(i),
       onLinkHover: (i) => envRef.current.onLinkHover(i),
       embedText: (t) => envRef.current.embedText(t),

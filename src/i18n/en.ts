@@ -173,6 +173,10 @@ export const en = {
   tl_event_alive: "Alive then",
   /** An age at the Event, in whole years; `about` when a Date used is not sure. */
   tl_event_age: (n: string, about: boolean) => (about ? `about ${n}` : n),
+  /** An age a range leaves open (#659): from `low` to `high`, or up to `high` when `low` is null (not yet born, or newborn). */
+  tl_event_age_range: (low: string | null, high: string) => (low == null ? `up to ${high}` : `${low} to ${high}`),
+  /** Someone the ranges leave perhaps alive, perhaps not, with their age if alive. */
+  tl_event_perhaps: (age: string) => `perhaps, ${age}`,
   tl_event_alive_none: "No Person with a Born and a Died Date was alive then.",
   tl_event_alive_all: (n: string) => `Show all ${n}`,
   /** A Cluster as a screen reader hears it: how many, then each member's title and Date. */
@@ -695,6 +699,7 @@ export const en = {
   pane_divider: "Resize the Panes",
   /** Tabs (spec #642): what is open together in a Window, one shown at a time. */
   tab_new: "New tab",
+  tab_open_new: "Open in new tab",
   tab_row: "Tabs",
   tab_close: "Close tab",
   /** The × on a tab, named after the tab it closes. */
@@ -779,6 +784,35 @@ export const en = {
     save_failed: "This change could not be saved.",
     list_empty: "No Dashboards yet. A Dashboard gathers what you chose for one study, to open again later.",
     list_label: "Dashboards, the last used on this Device first",
+    done: "Done",
+    add_card: "Add card",
+    cards_empty: "No cards yet. A card shows what you choose for this study.",
+    kinds: { document: "Document" },
+    card_not_set_up: "This card shows nothing yet.",
+    card_setup: "Set up",
+    card_title: "Card title",
+    card_move: "Move card",
+    card_arrange: "Arrange card",
+    card_resize: "Resize card",
+    card_remove: "Remove card",
+    card_removed: "Card removed.",
+    cards_save_failed: "The cards could not be saved.",
+    document_pick: "Find a page by its title",
+    document_missing: (title: string) => `“${title}” is no longer in this Vault: it was deleted.`,
+    document_missing_unnamed: "The page this card showed is no longer in this Vault: it was deleted.",
+    card_move_up: "Move card up",
+    card_move_down: "Move card down",
+    card_shorter: "Make card shorter",
+    card_taller: "Make card taller",
+    /** Said after a card moved from the keyboard, on a computer. */
+    card_place: (col: number, row: number) => `Column ${col}, row ${row}`,
+    /** Said after a card was resized from the keyboard, on a computer. */
+    card_size: (w: number, h: number) =>
+      `${w} column${w === 1 ? "" : "s"} wide, ${h} row${h === 1 ? "" : "s"} tall`,
+    /** Said after a card moved up or down, in one column. */
+    card_position: (n: number, total: number) => `Card ${n} of ${total}`,
+    /** Said after a card got shorter or taller, in one column. */
+    card_height: (h: number) => `${h} row${h === 1 ? "" : "s"} tall`,
   },
   reading_trail: "Reading trail",
   no_trail: "Nothing cited from this Source yet.",

@@ -145,7 +145,7 @@ export function TieSection({
                 ) : (
                   <button
                     type="button"
-                    onClick={s.openDocOnClick(r.doc!.id)}
+                    {...s.openDocClicks(r.doc!.id)}
                     title={r.doc!.path}
                     className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-background px-2.5 py-0.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground"
                   >

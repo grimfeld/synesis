@@ -1,6 +1,6 @@
 {
   "add-property.cy.ts": 9,
-  "dashboard.cy.ts": 13,
+  "dashboard.cy.ts": 20,
   "dashboards.cy.ts": 12,
   "link-places.cy.ts": 31,
   "locales.en.cy.ts": 357,
@@ -39,5 +39,6 @@
   "timeline-rows.cy.ts": 42,
   "translations-around.cy.ts": 8,
   "vault-switch.cy.ts": 8,
+  "wheel-click.cy.ts": 9,
   "wheel.cy.ts": 7
 }

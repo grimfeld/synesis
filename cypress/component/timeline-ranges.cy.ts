@@ -1,8 +1,9 @@
 // A Date that is a range on the Timeline (ADR 0036, spec #657): a hatched bar
 // over its years in the rows, never thinner than its hatching needs, in both
 // themes; a single Date, approximate or not, looks as it always did. An
-// Event dated by a range shows it as typed on its card and, until #659, lists
-// nobody as alive then.
+// Event dated by a range shows it as typed on its card. "Alive then" lists a
+// Character a range leaves unsure as "perhaps", with the lowest and highest
+// ages the ranges allow (#659), in both languages.
 import { eventCard, eventsLane, laneOf, ownMark } from "../support/timeline";
 
 /** A colour as the page paints it, in 0–255 sRGB, whatever CSS wrote it in. */
@@ -129,13 +130,12 @@ describe("An Event dated by a range", () => {
     cy.get("[data-testid=nav-timeline]").click();
   });
 
-  it("is hatched on the Events Lane, and its card shows the Date as typed and nobody alive then", () => {
+  it("is hatched on the Events Lane, and its card shows the Date as typed", () => {
     cy.docByTitle("Cy Temple rebuilt").then(({ id }) => {
       const mark = `${eventsLane} [data-testid=tl-mark][data-doc=${id}]`;
       cy.get(mark).should("have.attr", "data-range", "true").click();
       cy.get(eventCard).should("have.attr", "data-event", id);
       cy.get(`${eventCard} [data-testid=tl-event-date]`).should("have.text", "c. 3020–2990 BCE");
-      cy.get(`${eventCard} [data-testid=tl-event-alive-none]`).should("exist");
       // Its moment is a band over its years, not a line, hatched like its mark.
       cy.get(`[data-testid=tl-pick-moment][data-doc=${id}]`).should(($b) => {
         expect(Number($b.attr("width"))).to.be.greaterThan(2);
@@ -147,3 +147,69 @@ describe("An Event dated by a range", () => {
     });
   });
 });
+
+/** The card's "Alive then" entry for the Character `id`. */
+const aliveItem = (id: string) => `${eventCard} [data-testid=tl-event-alive-item][data-doc=${id}]`;
+
+for (const [lang, words] of [
+  ["en", { unsure: "(perhaps, up to 20)", sure: "(10 to 40)", at30: "(about 30)", at50: "(about 50)", dead: "(perhaps, about 75)" }],
+  [
+    "fr",
+    {
+      unsure: "(peut-être, jusqu’à 20 ans)",
+      sure: "(10 à 40 ans)",
+      at30: "(environ 30 ans)",
+      at50: "(environ 50 ans)",
+      dead: "(peut-être, environ 75 ans)",
+    },
+  ],
+] as const) {
+  describe(`"Alive then" with Dates that are ranges (${lang})`, () => {
+    beforeEach(() => {
+      cy.bridge("set_language", { lang });
+      // Centuries before any other Date of the demo Vault, so nobody else is alive then.
+      cy.bridge("create_document", { docType: "character", title: "Cy Baruch", fields: { born: "3640–3610 BCE", died: "3560 BCE" } });
+      cy.bridge("create_document", { docType: "character", title: "Cy Neriah", fields: { born: "3650 BCE", died: "3590–3570 BCE" } });
+    });
+    afterEach(() => cy.bridge("set_language", { lang: "en" }));
+
+    /** One Event at `start`, alone on its Lane so it is no Cluster, picked. */
+    const pickEventAt = (start: string) => {
+      cy.bridge("create_document", { docType: "event", title: "Cy Scroll", fields: { start } });
+      cy.openApp();
+      cy.get("[data-testid=nav-timeline]").click();
+      cy.docByTitle("Cy Scroll").then(({ id }) => {
+        cy.get(`${eventsLane} [data-testid=tl-mark][data-doc=${id}]`).click({ force: true });
+        cy.get(eventCard).should("have.attr", "data-event", id);
+      });
+    };
+    const both = (fn: (baruch: string, neriah: string) => void) =>
+      cy.docByTitle("Cy Baruch").then((b) => cy.docByTitle("Cy Neriah").then((n) => fn(b.id, n.id)));
+
+    it("marks someone perhaps not yet born as perhaps, up to the oldest they could be", () => {
+      pickEventAt("3620 BCE");
+      both((baruch, neriah) => {
+        cy.get(aliveItem(baruch)).should("have.attr", "data-perhaps", "true").and("contain.text", words.unsure);
+        // Nobody's range touches Neriah here: listed as before.
+        cy.get(aliveItem(neriah)).should("not.have.attr", "data-perhaps");
+        cy.get(aliveItem(neriah)).should("contain.text", words.at30);
+      });
+    });
+
+    it("gives someone surely born by then the lowest and highest ages, without perhaps", () => {
+      pickEventAt("3600 BCE");
+      both((baruch, neriah) => {
+        cy.get(aliveItem(baruch)).should("not.have.attr", "data-perhaps");
+        cy.get(aliveItem(baruch)).should("contain.text", words.sure);
+        cy.get(aliveItem(neriah)).should("contain.text", words.at50);
+      });
+    });
+
+    it("marks someone who died some time in a range holding the moment as perhaps", () => {
+      pickEventAt("3575 BCE");
+      both((_, neriah) => {
+        cy.get(aliveItem(neriah)).should("have.attr", "data-perhaps", "true").and("contain.text", words.dead);
+      });
+    });
+  });
+}

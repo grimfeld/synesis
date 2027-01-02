@@ -1,9 +1,10 @@
 //! A keyed map inside a document's Loro document: each item's JSON under a
-//! key of its own, beside two keys of the map's own. A Board's nodes and
-//! edges (ADR 0009) and a Dashboard's cards (ADR 0035) are both kept this
-//! way, so two Devices changing two different items touch two different
-//! keys and both win, and two changing the same item fall to Loro's per-key
-//! last-writer-wins, the whole item at once.
+//! key of its own, beside the map's own keys. A Board's nodes and edges
+//! (ADR 0009) and a Dashboard's cards (ADR 0035) are both kept this way, so
+//! two Devices changing two different items touch two different keys and
+//! both win, and two changing the same item fall to Loro's per-key
+//! last-writer-wins, the whole item at once. A card's place has a key beside
+//! its item's ([`place_key`]), so the two merge apart.
 
 use super::Sync;
 use crate::Result;
@@ -15,9 +16,18 @@ use serde_json::{Map, Value};
 const ORDER: &str = "#order";
 /// The file's top-level keys this version of the app doesn't know.
 const EXTRA: &str = "#extra";
+/// What a place's key starts with (a card's place, kept beside its item).
+const PLACE: &str = "#place:";
+
+/// The key an item's place is kept under. Never an item by itself: it is not
+/// listed, and it stays when its item is deleted, for the item to find if it
+/// comes back.
+pub(super) fn place_key(item: &str) -> String {
+    format!("{PLACE}{item}")
+}
 
 fn bookkeeping(key: &str) -> bool {
-    key == ORDER || key == EXTRA
+    key == ORDER || key == EXTRA || key.starts_with(PLACE)
 }
 
 /// What the map held before a record, for the caller's empty rule.
@@ -33,7 +43,7 @@ pub(super) struct Held {
 pub(super) type Items = (Vec<(String, String)>, Map<String, Value>);
 
 impl Sync {
-    /// Fold `items` (key and JSON) into the keyed map `name` of the document
+    /// Fold `items` (key and JSON, an item's place among them) into the keyed map `name` of the document
     /// `id`. Only genuine differences are written, so an untouched item
     /// records no operation and another Device's change to it survives; a
     /// key the items no longer carry is deleted, which is what lets the

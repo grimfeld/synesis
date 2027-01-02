@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   activePane,
   initialTabs,
+  restoreLayout,
   savedLayout,
   shownTab,
   tabAfter,
@@ -49,6 +50,32 @@ describe("newTab", () => {
   });
 });
 
+describe("newTab with a view (Open in new tab, spec #643)", () => {
+  it("opens the view, with its face of a Composition, in a tab at the end and shows it", () => {
+    const s = run(
+      { type: "open", view: doc("a") },
+      { type: "newTab" },
+      { type: "showTab", index: 0 },
+      { type: "newTab", view: doc("a"), docTab: "board" },
+    );
+    expect(s.tabs).toHaveLength(3);
+    expect(s.shown).toBe(2);
+    const tab = shownTab(s);
+    expect(tab.panes).toHaveLength(1);
+    expect(activePane(tab).view).toEqual(doc("a"));
+    expect(activePane(tab).docTab).toBe("board");
+    expect(activePane(tab).back).toEqual([]);
+  });
+
+  it("opens behind when asked, leaving the tab in use shown", () => {
+    const s = run({ type: "open", view: doc("a") }, { type: "newTab", view: doc("b"), behind: true });
+    expect(s.tabs).toHaveLength(2);
+    expect(s.shown).toBe(0);
+    expect(activePane(s.tabs[1]).view).toEqual(doc("b"));
+    expect(activePane(s.tabs[1]).docTab).toBe("talk");
+  });
+});
+
 describe("showTab", () => {
   it("brings back the tab's Panes, their histories and its last-used Pane", () => {
     const s = run(
@@ -82,7 +109,7 @@ describe("showTab", () => {
       { type: "open", view: doc("a") },
       { type: "openInOther", view: doc("b") },
       { type: "swap" },
-      { type: "load", state: s.tabs[0] },
+      { type: "close" },
     ] satisfies TabAction[]).reduce(tabsReducer, s);
     expect(t.tabs[2].key).toBe(key);
   });
@@ -102,10 +129,15 @@ describe("reset and load", () => {
     expect(activePane(shownTab(s)).view).toEqual({ kind: "home" });
   });
 
-  it("the saved layout is the Panes of the tab shown", () => {
+  it("the saved layout is every tab and the one shown, not only the tab shown", () => {
     const s = run({ type: "open", view: doc("a") }, { type: "openInOther", view: doc("b") }, { type: "newTab" });
-    expect(savedLayout(shownTab(s))).toBeNull();
-    expect(savedLayout(shownTab(tabsReducer(s, { type: "showTab", index: 0 })))?.views).toEqual([doc("a"), doc("b")]);
+    expect(savedLayout(s)).toEqual({
+      tabs: [
+        { views: [doc("a"), doc("b")], lastUsed: 1, ratio: 0.5 },
+        { views: [{ kind: "home" }], lastUsed: 0, ratio: 0.5 },
+      ],
+      shown: 1,
+    });
   });
 });
 
@@ -228,5 +260,109 @@ describe("the tab one step away", () => {
   it("is the same tab when it is the only one", () => {
     expect(tabAfter(0, 1, 1)).toBe(0);
     expect(tabAfter(0, 1, -1)).toBe(0);
+  });
+});
+
+describe("tabs kept when the app opens again (spec #644)", () => {
+  const all = () => true;
+  const roundTrip = (s: TabsState, exists: (id: string) => boolean = all) =>
+    restoreLayout(JSON.parse(JSON.stringify(savedLayout(s))), exists);
+
+  it("bring back every tab with its Panes, and show the tab that was shown", () => {
+    const s = run(
+      { type: "open", view: doc("a") },
+      { type: "openInOther", view: doc("b") },
+      { type: "setRatio", ratio: 0.3 },
+      { type: "focus", pane: 0 },
+      { type: "newTab" },
+      { type: "open", view: { kind: "library" } },
+      { type: "newTab" },
+      { type: "open", view: doc("c") },
+      { type: "showTab", index: 1 },
+    );
+    const back = roundTrip(s);
+    expect(back?.tabs.map((t) => t.panes.map((p) => p.view))).toEqual([[doc("a"), doc("b")], [{ kind: "library" }], [doc("c")]]);
+    expect(back?.tabs[0].lastUsed).toBe(0);
+    expect(back?.tabs[0].ratio).toBe(0.3);
+    expect(back?.shown).toBe(1);
+  });
+});
+
+describe("tabs kept: one tab, older layouts, pages gone", () => {
+  const all = () => true;
+  const roundTrip = (s: TabsState, exists: (id: string) => boolean = all) =>
+    restoreLayout(JSON.parse(JSON.stringify(savedLayout(s))), exists);
+
+  it("keep nothing for one tab with one Pane, so the app opens on Home", () => {
+    expect(savedLayout(run({ type: "open", view: doc("a") }))).toBeNull();
+  });
+
+  it("bring one tab with two Panes back as today", () => {
+    const back = roundTrip(run({ type: "open", view: doc("a") }, { type: "openInOther", view: doc("b") }));
+    expect(back?.tabs.map((t) => t.panes.map((p) => p.view))).toEqual([[doc("a"), doc("b")]]);
+    expect(back?.tabs[0].lastUsed).toBe(1);
+    expect(back?.shown).toBe(0);
+  });
+
+  it("restore a layout saved before tabs as one tab", () => {
+    const back = restoreLayout({ views: [doc("a"), { kind: "library" }], lastUsed: 1, ratio: 0.4 }, all);
+    expect(back?.tabs).toHaveLength(1);
+    expect(back?.tabs[0].panes.map((p) => p.view)).toEqual([doc("a"), { kind: "library" }]);
+    expect(back?.tabs[0].lastUsed).toBe(1);
+    expect(back?.tabs[0].ratio).toBe(0.4);
+    expect(back?.shown).toBe(0);
+  });
+
+  it("show Home in place of a page deleted since, in every tab", () => {
+    const s = run(
+      { type: "open", view: doc("a") },
+      { type: "newTab" },
+      { type: "open", view: doc("b") },
+      { type: "openInOther", view: { kind: "graph", focus: "a" } },
+    );
+    const back = roundTrip(s, (id) => id === "b");
+    expect(back?.tabs.map((t) => t.panes.map((p) => p.view))).toEqual([[{ kind: "home" }], [doc("b"), { kind: "home" }]]);
+  });
+
+  it("drop a Map's show request from every tab", () => {
+    const s = run(
+      { type: "open", view: { kind: "map", show: { place: "p" } } },
+      { type: "newTab" },
+      { type: "open", view: { kind: "map", show: { character: "c" } } },
+    );
+    expect(roundTrip(s)?.tabs.map((t) => t.panes.map((p) => p.view))).toEqual([[{ kind: "map" }], [{ kind: "map" }]]);
+  });
+
+  it("give each restored tab and Pane its own identity", () => {
+    const s = run({ type: "newTab" }, { type: "open", view: doc("a") }, { type: "openInOther", view: doc("b") });
+    const back = roundTrip(s);
+    expect(new Set(back?.tabs.map((t) => t.key)).size).toBe(2);
+    expect(new Set(back?.tabs.flatMap((t) => t.panes.map((p) => p.key))).size).toBe(3);
+    expect(back?.tabs.map((t) => t.key)).not.toEqual(s.tabs.map((t) => t.key));
+  });
+
+  it("skip a tab that cannot be read, and show the one in its place", () => {
+    const raw = {
+      tabs: [{ views: [doc("a")] }, { views: [{ kind: "nope" }] }, { views: [doc("c")] }, "x"],
+      shown: 1,
+    };
+    const back = restoreLayout(raw, all);
+    expect(back?.tabs.map((t) => t.panes.map((p) => p.view))).toEqual([[doc("a")], [doc("c")]]);
+    expect(back?.shown).toBe(1);
+    expect(restoreLayout({ tabs: [{ views: [doc("a")] }, 5], shown: 1 }, all)?.shown).toBe(0);
+  });
+
+  it("keep the tab shown in range, and read nothing from a list with no tab", () => {
+    for (const shown of [7, -1, "x", 1.5])
+      expect(restoreLayout({ tabs: [{ views: [doc("a")] }, { views: [doc("b")] }], shown }, all)?.shown).toBe(shown === 7 ? 1 : 0);
+    expect(restoreLayout({ tabs: [], shown: 0 }, all)).toBeNull();
+    expect(restoreLayout({ tabs: [{ views: [] }, { views: [doc("a"), doc("b"), doc("c")] }] }, all)).toBeNull();
+  });
+
+  it("load the restored tabs in place of the ones open", () => {
+    const restored = roundTrip(run({ type: "open", view: doc("a") }, { type: "newTab" }, { type: "open", view: doc("b") }))!;
+    const s = tabsReducer(run({ type: "open", view: doc("z") }), { type: "loadTabs", state: restored });
+    expect(s).toBe(restored);
+    expect(activePane(shownTab(s)).view).toEqual(doc("b"));
   });
 });

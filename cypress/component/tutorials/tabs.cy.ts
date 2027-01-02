@@ -30,14 +30,29 @@ describe("Tutorial: Tabs", () => {
     cy.get("[data-testid=tab-new]").should("be.visible");
     cy.tutorialNext();
 
-    // 2. The first tab brings the Note back; Next and Previous go round.
+    // 2. The first tab brings the Note back; Open in new tab takes it along,
+    // at the end, shown; a wheel click on a link opens it at the end, behind;
+    // Next and Previous go round.
     cy.tutorialStep(1);
     cy.get(tab(0)).click();
     cy.get(`${pane(0)} [data-testid=doc-title]`).should("have.value", "Endurance in trials");
+    cy.tutorialCommand("tab.open_new");
+    cy.get(tabs).should("have.length", 3);
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
+    cy.get(`${pane(0)} [data-testid=doc-title]`).should("have.value", "Endurance in trials");
+    cy.get(tab(2)).should("have.attr", "aria-label", "Endurance in trials");
+    // A wheel click, each event on its own: the editor may redraw the link.
+    for (const type of ["mousedown", "mouseup", "auxclick"])
+      cy.get(`${pane(0)} .cm-content [data-link="Undeserved kindness in Romans"]`)
+        .first()
+        .trigger(type, { button: 1, eventConstructor: "MouseEvent" });
+    cy.get(tabs).should("have.length", 4);
+    cy.get(tab(3)).should("have.attr", "aria-label", "Undeserved kindness in Romans");
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
     cy.tutorialCommand("tab.next");
-    cy.get(tab(1)).should("have.attr", "aria-selected", "true");
-    cy.tutorialCommand("tab.next");
-    cy.get(tab(0)).should("have.attr", "aria-selected", "true");
+    cy.get(tab(3)).should("have.attr", "aria-selected", "true");
+    cy.tutorialCommand("tab.previous");
+    cy.get(tab(2)).should("have.attr", "aria-selected", "true");
     cy.tutorialCommand("tab.previous");
     cy.get(tab(1)).should("have.attr", "aria-selected", "true");
     cy.get(tab(1)).focus().type("{leftarrow}");
@@ -56,15 +71,19 @@ describe("Tutorial: Tabs", () => {
     cy.get(pane(1)).should("have.attr", "data-last-used", "true");
     cy.tutorialNext();
 
-    // 4. Close the tab in use: the one after it shows; the ×, the one before.
+    // 4. Close the tab in use: the one after it shows; the × on the last, the
+    // one before.
     cy.tutorialStep(3);
-    cy.get("[data-testid=tab-new]").click();
     cy.get(tab(0)).click();
     cy.tutorialCommand("tab.close");
-    cy.get(tabs).should("have.length", 2);
+    cy.get(tabs).should("have.length", 3);
     cy.get(tab(0)).should("have.attr", "aria-selected", "true");
     cy.get(`${pane(0)} [data-testid=home-recent]`).should("exist");
-    cy.get(tab(1)).click();
+    cy.get(tab(2)).click();
+    cy.get(`${tab(2)} ~ [data-testid=tab-close]`).click();
+    cy.get(tabs).should("have.length", 2);
+    cy.get(tab(1)).should("have.attr", "aria-selected", "true");
+    cy.get(`${pane(0)} [data-testid=doc-title]`).should("have.value", "Endurance in trials");
     cy.get(`${tab(1)} ~ [data-testid=tab-close]`).click();
     cy.get("[data-testid=tab-row]").should("not.exist");
     cy.get(`${pane(0)} [data-testid=home-recent]`).should("exist");
