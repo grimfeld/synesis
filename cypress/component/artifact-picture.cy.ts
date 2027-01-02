@@ -5,28 +5,13 @@
 // test build cannot open a file dialog, save a picture or fetch one, so those
 // commands are answered here, and so is `load_web_picture`, through which a
 // web picture is shown. Phone widths are checked in locales.ts.
-import { vaultFile } from "../support/vault";
+import { vaultFile, writtenMatches } from "../support/vault";
 
 const pic = (part = "") => `[data-testid=hub-artifact-picture${part ? `-${part}` : ""}]`;
 const SCROLL = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#8a6d3b"/></svg>',
 )}`;
 const WEB = "https://pictures.example/great-isaiah-scroll.svg";
-
-/** Until the file holds what the page wrote: the save is not instant. */
-const writtenMatches = (title: string, re: RegExp) =>
-  cy.docByTitle(title).then((d) => {
-    const check = (tries: number): Cypress.Chainable =>
-      cy.task<string>("file:read", vaultFile(d.path)).then((text) => {
-        if (re.test(text) || tries === 0) {
-          expect(text).to.match(re);
-          return;
-        }
-        cy.wait(200);
-        return check(tries - 1);
-      });
-    return check(30);
-  });
 
 function open(title: string, fields: Record<string, unknown> = {}) {
   cy.bridge("create_document", { docType: "artifact", title, fields });
@@ -135,7 +120,7 @@ describe("An Artifact's picture", () => {
     cy.get(pic("remove")).click();
     cy.get(pic()).should("not.exist");
     cy.get(pic("add")).should("have.focus");
-    writtenMatches("Great Isaiah Scroll", /^(?![\s\S]*^cover:)/m);
+    writtenMatches("Great Isaiah Scroll", /^cover:/m, { not: true });
   });
 
   it("says which picture is missing from the Vault and leaves the page usable", () => {
