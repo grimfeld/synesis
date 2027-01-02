@@ -1,7 +1,7 @@
 // Walks the Artifacts Tutorial (docs/tutorials/artifacts.en.md) step by step,
 // doing what each step says, so a change to an Artifact's page that outdates
 // the Tutorial fails here (PLAN §25.13, §61), as does a change to its sidebar
-// groups or its Timeline section (#669). Making an Artifact is making a
+// groups, its Timeline section (#669) or its Carries (#688). Making an Artifact is making a
 // page, not a new main user task, so the walk is a component spec.
 import { vaultFile } from "../../support/vault";
 
@@ -181,7 +181,7 @@ describe("Tutorial: Artifacts", () => {
       cy.get(`${row} [data-testid=tl-mark][data-mark$=":found"]`).should("not.exist");
     });
     cy.get(artifactsTitle).should("have.attr", "aria-expanded", "true").click();
-    cy.get(artifactsTitle).should("have.text", "Artifacts · 5").and("have.attr", "aria-expanded", "false");
+    cy.get(artifactsTitle).should("have.text", "Artifacts · 6").and("have.attr", "aria-expanded", "false");
     cy.get(artifactsTitle).click();
     cy.get(artifactsTitle).should("have.attr", "aria-expanded", "true");
     cy.get("[data-testid=tl-kinds]").click();
@@ -194,8 +194,26 @@ describe("Tutorial: Artifacts", () => {
     cy.get(artifacts).should("exist");
     cy.tutorialNext();
 
-    // 8. Do it once: another Artifact, its kind, what it holds and a line in About.
+    // 8. Carries: Back to Nash Papyrus, the Masoretic Text added, the focus
+    // on it; its page lists Nash Papyrus, and not again among its backlinks.
     cy.tutorialStep(7);
+    cy.tutorialCommand("nav.back");
+    cy.hubTitle("Nash Papyrus");
+    cy.get(fact("carries", "row")).should("not.exist");
+    cy.get(fact("carries", "add")).should("contain", "Add Translation").click();
+    cy.get("[data-testid=carries-picker-input]").type("Masoretic");
+    cy.get(`${fact("carries", "picker")} [data-testid=picker-option]`).contains("Masoretic Text").click();
+    cy.get(fact("carries", "row")).should("have.length", 1).and("contain", "Masoretic Text");
+    cy.get(`${fact("carries", "row")} [data-focus-entry="[[Masoretic Text]]"]`).first().should("have.focus");
+    writtenMatches("Nash Papyrus", /^carries:[\s\S]*\[\[Masoretic Text\]\]/m);
+    cy.get(fact("carries", "row")).contains("Masoretic Text").click();
+    cy.hubTitle("Masoretic Text");
+    cy.get("[data-testid=translation-carried-by-row]").should("have.length", 1).and("contain", "Nash Papyrus");
+    cy.get("[data-testid=backlinks]").should("not.contain", "Nash Papyrus");
+    cy.tutorialNext();
+
+    // 9. Do it once: another Artifact, its kind, what it holds and a line in About.
+    cy.tutorialStep(8);
     cy.tutorialCommand("create.artifact");
     cy.get("[data-testid=new-doc-title]").type("Silver Scrolls");
     cy.get("[data-testid=submit-doc]").click();

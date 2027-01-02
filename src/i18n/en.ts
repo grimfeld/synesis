@@ -1020,6 +1020,14 @@ export const en = {
     /** A Made from link to a page of another type, left out of the list. */
     not_a_translation: (title: string) => `Made from names ${title}, which is not a Translation. It is left out.`,
   },
+  /** Carries (spec #688): the Translations an Artifact carries, and on a Translation's page the Artifacts that carry it. */
+  carries: {
+    add: "Add Translation",
+    /** Beside a Carries link to a page of another type. */
+    not_a_translation: "Not a Translation",
+    carried_by: "Artifacts that carry it",
+    carried_by_empty: "No Artifact carries it yet.",
+  },
   kinds: {
     article: "Article",
     video: "Video",

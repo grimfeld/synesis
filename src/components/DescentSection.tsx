@@ -22,14 +22,18 @@ import { PickerShell } from "@/components/PickerShell";
 import { TIE_CHIP, TieSection, TypePicker, type LeftOutTie, type TiePickerProps } from "@/components/TieSection";
 import { Button } from "@/components/ui/button";
 
-/** The Translation picker: search by title or Alias, or "Create Translation “X”". */
-function TranslationPicker(p: TiePickerProps) {
+/**
+ * The Translation picker: search by title or Alias, or "Create Translation
+ * “X”". `testId` names its search (`descent-picker-input` by default); an
+ * Artifact's Carries uses it too.
+ */
+export function TranslationPicker({ testId = "descent-picker-input", ...p }: TiePickerProps & { testId?: string }) {
   const t = useT();
   return (
     <TypePicker
       {...p}
       type="translation"
-      testId="descent-picker-input"
+      testId={testId}
       placeholder={t.descent.search}
       createLabel={t.descent.create}
     />

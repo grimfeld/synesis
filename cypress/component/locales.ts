@@ -262,6 +262,40 @@ describe("Locale layout", () => {
         });
       }
 
+      // Carries (spec #688): an Artifact's Carries with a long Translation, a
+      // long link to no page and Add, one column under its facts; then the
+      // Translation's list of the Artifacts that carry it, a long one, and
+      // the words for none, at 390px and 320px.
+      for (const width of [390, 320]) {
+        it(`keeps an Artifact's Carries and the Artifacts that carry a Translation inside the screen at ${width}px`, () => {
+          cy.viewport(width, 844);
+          const text = "The Greek Old Testament of the Seventy, as the Alexandrian congregation read it";
+          const artifact = "Codex Alexandrinus, the fifth-century Greek Bible sent to King Charles the First";
+          cy.bridge("create_document", { docType: "translation", title: text, fields: {} });
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: artifact,
+            fields: {
+              kind: "manuscript",
+              made: "c. 420 CE",
+              carries: [`[[${text}]]`, "[[The Greek Christian Scriptures in the Alexandrian hand of four scribes]]"],
+            },
+          });
+          cy.openApp();
+          cy.openDoc(artifact);
+          cy.get("[data-testid=hub-artifact-carries-row]").should("have.length", 2);
+          cy.get("[data-testid=hub-artifact-carries-add]").scrollIntoView().should("be.visible");
+          fillsWidth("[data-testid=hub-artifact-carries]", "[data-testid=hub-artifact-facts]");
+          expectNoOverflow();
+          cy.openDoc(text);
+          cy.get("[data-testid=translation-carried-by-row]").scrollIntoView().should("contain", artifact);
+          expectNoOverflow();
+          cy.openDoc("Vulgate");
+          cy.get("[data-testid=translation-carried-by-empty]").scrollIntoView().should("be.visible");
+          expectNoOverflow();
+        });
+      }
+
       // A Document card (spec #615): a page with a long title, Properties and
       // text, and one deleted since, named; at 390px and 320px.
       for (const width of [390, 320]) {
@@ -2069,7 +2103,7 @@ describe("Locale layout", () => {
       });
 
       // The Artifacts (spec #669): their Timeline section folded to
-      // "Artefacts · 5" (the demo vault's four dated ones and a long-titled
+      // "Artefacts · 6" (the demo vault's five dated ones and a long-titled
       // one), and their chip in the Kinds filter of the phone's filter sheet.
       for (const width of [390, 320]) {
         it(`keeps the Artifacts' Timeline section and their Kinds chip inside a ${width}px phone`, () => {
@@ -2085,7 +2119,7 @@ describe("Locale layout", () => {
           cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
           const title = "[data-testid=tl-section][data-kind=artifact] [data-testid=tl-section-title]";
           cy.get(title).click();
-          cy.get(title).should("have.text", `${lang === "fr" ? "Artefacts" : "Artifacts"} · 5`);
+          cy.get(title).should("have.text", `${lang === "fr" ? "Artefacts" : "Artifacts"} · 6`);
           expectNoOverflow();
           cy.get("[data-testid=tl-filter]").click();
           const sheet = "[data-testid=tl-filter-sheet]";

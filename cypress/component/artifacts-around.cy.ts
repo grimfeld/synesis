@@ -49,7 +49,7 @@ describe("Artifacts around the app", () => {
     // Folded at first, with each group's count beside it.
     group().find("[data-testid=doc-item]").should("not.exist");
     const kindGroup = (kind: string) => group().find(`[data-testid=artifact-kind-group][data-kind=${kind}]`);
-    kindGroup("manuscript").should("have.attr", "aria-expanded", "false").parent().should("contain", "2");
+    kindGroup("manuscript").should("have.attr", "aria-expanded", "false").parent().should("contain", "3");
     kindGroup("none").parent().should("contain", "2");
     kindGroup("manuscript").click().should("have.attr", "aria-expanded", "true");
     kindGroup("manuscript")
@@ -57,6 +57,7 @@ describe("Artifacts around the app", () => {
       .find("[data-testid=doc-item]")
       .then(($items) => {
         expect([...$items].map((el) => el.textContent!.trim())).to.deep.equal([
+          "Codex Sinaiticus",
           "Qumran Isaiah Scroll",
           "Rylands Papyrus P52",
         ]);
