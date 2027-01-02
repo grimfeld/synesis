@@ -6,7 +6,7 @@
 // Mention: nothing here is written into any document or indexed. A page
 // deleted since leaves the card, which names it by the title it had when it
 // was chosen (`choices.title`).
-import { useRef, useState, type UIEvent } from "react";
+import { useLayoutEffect, useRef, useState, type UIEvent } from "react";
 import type { EditorView } from "@codemirror/view";
 import { CircleAlert } from "lucide-react";
 import { cn } from "cn";
@@ -130,6 +130,21 @@ function Page({ card, doc }: { card: DashboardCard; doc: DocumentPayload | null 
     scroll.onScroll(e);
     editor.current?.requestMeasure();
   };
+  // On a phone the last lines fade where the text is cut, and only there:
+  // watched as the card or what it shows changes size.
+  const content = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const box = scroll.ref.current;
+    const inner = content.current;
+    if (!isMobile || !box || !inner) return;
+    const check = () => setCut(box.scrollHeight > box.clientHeight + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(box);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [isMobile, scroll.ref]);
   const parts = doc ? splitFrontmatter(doc.text) : null;
   return (
     <div
@@ -140,49 +155,54 @@ function Page({ card, doc }: { card: DashboardCard; doc: DocumentPayload | null 
       // on the card scrolls the page, never the card: the text is cut, and its
       // title opens the whole page.
       data-scrolls={isMobile ? "page" : "card"}
+      data-cut={isMobile ? cut : undefined}
       className={cn(
         "-m-3 h-[calc(100%+1.5rem)] min-w-0 p-3",
-        isMobile ? "overflow-hidden [mask-image:linear-gradient(to_bottom,black_75%,transparent)]" : "thin-scroll overflow-y-auto",
+        isMobile
+          ? cn("overflow-hidden", cut && "[mask-image:linear-gradient(to_bottom,black_75%,transparent)]")
+          : "thin-scroll overflow-y-auto",
       )}
     >
-      {doc && parts && (
-        <>
-          {doc.summary.type === "source" && (
-            <div data-testid="document-card-cover" className="mb-3 w-20">
-              <Cover
-                entry={{
-                  id: doc.summary.id,
-                  title: doc.summary.title,
-                  kind: fmString(doc.frontmatter.kind),
-                  cover: fmString(doc.frontmatter.cover),
-                  date: fmString(doc.frontmatter.date),
-                  parent_id: null,
-                  child_count: 0,
-                }}
+      <div ref={content} className="min-w-0">
+        {doc && parts && (
+          <>
+            {doc.summary.type === "source" && (
+              <div data-testid="document-card-cover" className="mb-3 w-20">
+                <Cover
+                  entry={{
+                    id: doc.summary.id,
+                    title: doc.summary.title,
+                    kind: fmString(doc.frontmatter.kind),
+                    cover: fmString(doc.frontmatter.cover),
+                    date: fmString(doc.frontmatter.date),
+                    parent_id: null,
+                    child_count: 0,
+                  }}
+                />
+              </div>
+            )}
+            {/* Two columns only where the card is wide enough for them. */}
+            <div className="@container min-w-0">
+              <Properties doc={doc} fm={parts.fm} onFmChange={() => {}} inline locked columnsBy="container" />
+            </div>
+            <div className="mt-3 min-w-0">
+              <Editor
+                value={parts.body}
+                onChange={() => {}}
+                env={env}
+                names={names}
+                tags={s.tags}
+                ariaLabel={doc.summary.title}
+                readOnly
+                checkboxes={false}
+                register={false}
+                compact
+                onView={(v) => (editor.current = v)}
               />
             </div>
-          )}
-          {/* Two columns only where the card is wide enough for them. */}
-          <div className="@container min-w-0">
-            <Properties doc={doc} fm={parts.fm} onFmChange={() => {}} inline locked columnsBy="container" />
-          </div>
-          <div className="mt-3 min-w-0">
-            <Editor
-              value={parts.body}
-              onChange={() => {}}
-              env={env}
-              names={names}
-              tags={s.tags}
-              ariaLabel={doc.summary.title}
-              readOnly
-              checkboxes={false}
-              register={false}
-              compact
-              onView={(v) => (editor.current = v)}
-            />
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
       {hover && <HoverCard state={hover} excludeId={doc?.summary.id} onClose={() => setHover(null)} />}
     </div>
   );

@@ -551,6 +551,25 @@ describe("Document card", () => {
         .then(($c) => expect($c[0].scrollHeight).to.be.greaterThan($c[0].clientHeight));
     });
   });
+
+  it("on a phone, fades a card's last lines only when its text is cut", () => {
+    cy.viewport(390, 844);
+    makePage("note", "A short word", {}, "Arise.\n").then((short) =>
+      makePage("note", "A long watch", {}, Array.from({ length: 40 }, (_, i) => `Watch ${i + 1}.`).join("\n\n")).then((long) => {
+        openWithCards("Faded study", (page) => ({
+          page,
+          cards: [
+            card("fits", 0, 0, { h: 4, choices: { page: short.id, title: "A short word" } }),
+            card("cut", 0, 4, { h: 2, choices: { page: long.id, title: "A long watch" } }),
+          ],
+        }));
+        cardEl("cut").find(".cm-content").should("contain", "Watch 1.");
+        cardEl("cut").find("[data-testid=document-card]").should("have.attr", "data-cut", "true").and("not.have.css", "mask-image", "none");
+        cardEl("fits").find(".cm-content").should("contain", "Arise.");
+        cardEl("fits").find("[data-testid=document-card]").should("have.attr", "data-cut", "false").and("have.css", "mask-image", "none");
+      }),
+    );
+  });
 });
 
 /** The ids of the cards as the page shows them, top to bottom. */
