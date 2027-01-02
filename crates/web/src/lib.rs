@@ -474,6 +474,10 @@ impl State {
                 &arg::<String>(&a, "fm")?,
                 &arg(&a, "edit")?,
             )),
+            "artifact_facts" => ok(engine::api::artifact_facts(
+                &arg::<String>(&a, "fm")?,
+                self.lang(),
+            )),
             "versions" => ok(self
                 .vault_mut()?
                 .versions(&arg::<String>(&a, "id")?)

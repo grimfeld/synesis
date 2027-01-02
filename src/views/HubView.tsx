@@ -1281,6 +1281,8 @@ const HUB_SECTIONS: Record<
   },
   // The Events naming it, read-only: no Add on a Concept's Hub (spec #363).
   concept: { after: ({ doc }) => <HubEventsSection doc={doc} /> },
+  // Its facts section comes with its page (#672).
+  artifact: null,
   // Writings open in the editor and have no Hub of their own (CONTEXT.md).
   note: null,
   clipping: null,
