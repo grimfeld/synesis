@@ -10,6 +10,25 @@
       "w": 2,
       "h": 4,
       "choices": { "page": "01M26CD13VBS151NEQZ98B8P7H", "title": "Gethsemane and prayer" }
+    },
+    {
+      "id": "c-gethsem2",
+      "kind": "map",
+      "title": "From the city to the garden",
+      "x": 2,
+      "y": 0,
+      "w": 2,
+      "h": 4,
+      "choices": {
+        "period": null,
+        "places": ["01M26CD28ET1WB86APAXAK0D5Y", "01M26CD27ADJZ42528XCJFGPJC"],
+        "tags": [],
+        "books": [],
+        "mentionedOnly": false,
+        "journeys": [],
+        "characters": [],
+        "view": { "center": [31.778, 35.237], "zoom": 13 }
+      }
     }
   ]
 }
