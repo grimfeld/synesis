@@ -50,6 +50,8 @@ export type View =
    * `up` and `down` generations each way, 3 when absent (#155).
    */
   | { kind: "family-tree"; focus?: string; up?: Generations; down?: Generations }
+  /** Every Dashboard, the last used on this Device first (spec #614). */
+  | { kind: "dashboards" }
   | { kind: "settings" };
 
 export interface Pane {

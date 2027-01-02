@@ -3,7 +3,7 @@
 // in `knownCommandIds`, the kinds a saved Pane layout restores alone and
 // `TutorialPlace`'s view kinds all derive from it.
 import type { LucideIcon } from "lucide-react";
-import { CalendarRange, House, LayoutGrid, LibraryBig, MapPin, Network, Quote, Settings, Waypoints } from "lucide-react";
+import { CalendarRange, House, LayoutDashboard, LayoutGrid, LibraryBig, MapPin, Network, Quote, Settings, Waypoints } from "lucide-react";
 import type { View } from "./panes";
 
 /** A view a Pane can be sent to by name: every kind but a document, which needs an id. */
@@ -46,7 +46,9 @@ export const VIEW_REGISTRY: { [K in ViewKind]: ViewEntry<K> } = {
   // Last of the views: added after the others so their places stay put (#154).
   // It carries a focus (#155), so a saved layout restores it by hand, as `graph`.
   "family-tree": { icon: Network, sidebar: true, order: 7, simple: false },
-  settings: { icon: Settings, sidebar: false, order: 8, simple: true },
+  // After the Family tree, for the same reason (spec #614).
+  dashboards: { icon: LayoutDashboard, sidebar: true, order: 8, simple: true },
+  settings: { icon: Settings, sidebar: false, order: 9, simple: true },
 };
 
 /** Every navigable kind, in registry order. */

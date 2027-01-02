@@ -108,6 +108,7 @@ export const SPAN: Record<DocType, readonly [string, string] | null> = {
   book: null,
   chapter: null,
   verse: null,
+  dashboard: null,
   other: null,
 };
 
@@ -125,6 +126,7 @@ export const RUNS_ON: Record<DocType, boolean> = {
   character: false,
   event: false,
   journey: false,
+  dashboard: false,
   concept: false,
   source: false,
   note: false,
@@ -431,6 +433,7 @@ export const FRONTMATTER: Record<
   book: null,
   chapter: null,
   verse: null,
+  dashboard: null,
   other: null,
 };
 

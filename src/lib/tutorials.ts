@@ -159,6 +159,7 @@ export const FEATURE_TUTORIALS = [
   "tidy-places",
   "graph",
   "coverage",
+  "dashboards",
   "palette",
   "skins",
   "pairing",
@@ -173,7 +174,8 @@ export function syncTutorialId(method: Method, kind: DeviceKind): string {
 
 /** Where a "?" can stand. The editor and a Hub depend on the page's type. */
 export type TutorialPlace =
-  | { kind: ViewKind | "board" | "welcome" }
+  /** `dashboard`: a Dashboard's own page; `dashboards` is the list of them. */
+  | { kind: ViewKind | "board" | "dashboard" | "welcome" }
   /** The sidebar's Notes and Compositions groups, where Folders are (PLAN §31). */
   | { kind: "sidebar" }
   | { kind: "editor"; type: DocType }
@@ -215,6 +217,11 @@ export function tutorialsFor(place: TutorialPlace, deviceKind?: DeviceKind): str
         return ["coverage", "passages"];
       case "board":
         return ["boards", "split", "delivery"];
+      case "dashboards":
+        return ["dashboards"];
+      // It opens beside another page like any page (spec #614).
+      case "dashboard":
+        return ["dashboards", "panes"];
       case "settings": {
         // The auto-updater is desktop only; phones update through their stores.
         const desktop = deviceKind === "mac" || deviceKind === "windows" || deviceKind === "linux";

@@ -189,6 +189,14 @@ _Avoid_: Document (every page is a document), content page
 A page that gathers what points at it: a Source or any Subject. Opens as a view (metadata, Clippings, reading trail, mentions, backlinks); its body is an optional "About" the user may fill or ignore. A Source's Hub is where its Clippings are read, since a Clipping belongs to its Source in a way that a Note merely citing it does not.
 _Avoid_: Index page, landing page, entity page
 
+**Dashboard**:
+A page the user builds for one study, out of cards that each show what the user chose: an article, someone's life, a war. Put together while studying and opened again later. It shows things and never suggests any.
+_Avoid_: Home (the view the app opens on), Diagram (a Composition's own arrangement), Screen
+
+**Card**:
+One box on a Dashboard, of one kind, with its own title and its own choices. Empty until it is set up.
+_Avoid_: Widget, tile, panel
+
 ### Where things live
 
 **Vault**:
@@ -222,8 +230,8 @@ _Avoid_: Ticket, token, key
 ### Things the user does in the app
 
 **Home**:
-The view the app opens on: recent documents, a quick-capture box, and Compositions in progress. Not a document. Home's quick capture is for a thought that belongs to no Source; the same box on a Source's page keeps a passage from the work being read.
-_Avoid_: Dashboard, start page, landing
+The view the app opens on: recent documents, a quick-capture box, and Compositions in progress. Not a document, and not a Dashboard. Home's quick capture is for a thought that belongs to no Source; the same box on a Source's page keeps a passage from the work being read.
+_Avoid_: start page, landing
 
 **Timeline**:
 The view that lays every dated thing along the Bible's chronology: Events, and each Subject that carries a Date, in rows grouped by kind. Zooms from millennia to a single year, and narrows to the Lanes worth seeing by type, Tag, Property name, title, or what the current zoom covers. A single Subject can also be hidden by hand. Hidden Lanes are listed in the Timeline's Filter to bring back, and each Device remembers its own for each Vault.
