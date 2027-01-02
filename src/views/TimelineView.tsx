@@ -59,6 +59,7 @@ import {
   drawableLanes,
   outsideLimits,
   vaultExtent,
+  openingView,
   yearTicks,
   hiddenMatches,
   leastCertain,
@@ -118,7 +119,7 @@ import { eventTitles, linesShown } from "@/lib/timelineEventTitles";
 import { useClearTimelineFilters } from "@/lib/useClearTimelineFilters";
 import { useTimelineView } from "@/lib/useTimelineView";
 import { MOD } from "@/lib/keys";
-import { hideLane, onTimeline } from "@/lib/timelineFilters";
+import { hideLane } from "@/lib/timelineFilters";
 import { filterByPeriod, isFiltered, itemsOf, ordered, tiesOf } from "@/lib/period";
 import { useTimelinePeriod } from "@/lib/useTimelinePeriod";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
@@ -385,7 +386,7 @@ export function TimelineView() {
         // The Places inside each region's Border (ADR 0023).
         api.regions(),
       ]);
-      return onTimeline({ rows, links, characters, docTags, placeTies, members });
+      return { rows, links, characters, docTags, placeTies, members };
     },
   });
   const rows = useMemo(() => data?.rows ?? [], [data]);
@@ -488,6 +489,8 @@ export function TimelineView() {
   // The Vault extent ignores the filters, so narrowing them does not move the
   // view; Fit all shows it.
   const extent = useMemo(() => vaultExtent(allLanes), [allLanes]);
+  // The years it opens on: the earliest Date to about 100 CE (PLAN §16).
+  const opening = useMemo(() => openingView(allLanes), [allLanes]);
   // The Dates nothing draws, whatever the filters: the note counts and lists them.
   const outside = useMemo(() => outsideLimits(rows), [rows]);
   const plotW = Math.max(200, width - GUTTER - RIGHT_PAD);
@@ -508,6 +511,7 @@ export function TimelineView() {
   } = useTimelineView({
     host,
     extent,
+    opening,
     enabled: allLanes.length > 0,
     gutter: GUTTER,
     plotW,

@@ -285,6 +285,8 @@ describe("Timeline filter row", () => {
   });
 
   it("writes out every active filter with its own ✕, which takes off that one alone", () => {
+    // Every Subject: the opening view leaves out those after about 100 CE (#680).
+    cy.get(tid("tl-fit")).click();
     cy.get(subjects()).then(($all) => {
       setPeriod("1100", "1000");
       choosePlace("Bethlehem");

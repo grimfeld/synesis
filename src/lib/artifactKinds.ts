@@ -12,3 +12,25 @@ export function artifactKind(raw: string): ArtifactKind | null {
   const lower = raw.trim().toLowerCase();
   return ARTIFACT_KINDS.find((k) => k === lower) ?? null;
 }
+
+/** One of the sidebar's groups of Artifacts: a kind, or null for none. */
+export interface KindGroup<D> {
+  kind: ArtifactKind | null;
+  docs: D[];
+}
+
+/** A group's key in the sidebar's open set and its `data-kind`: its kind, or "none". */
+export function kindGroupKey(kind: ArtifactKind | null): string {
+  return kind ?? "none";
+}
+
+/**
+ * The sidebar's groups of Artifacts (spec #669): one per kind in use, in the
+ * order of ARTIFACT_KINDS, then those without a kind, which holds another word
+ * too. Each keeps the order the Artifacts came in.
+ */
+export function kindGroups<D extends { artifact_kind: string | null }>(docs: D[]): KindGroup<D>[] {
+  return [...ARTIFACT_KINDS, null]
+    .map((kind) => ({ kind, docs: docs.filter((d) => artifactKind(d.artifact_kind ?? "") === kind) }))
+    .filter((g) => g.docs.length > 0);
+}

@@ -167,6 +167,7 @@ mod tests {
                 first_verse: None,
                 start: None,
                 end: None,
+                artifact_kind: None,
             },
             locator: locator.map(str::to_string),
             created: created.map(str::to_string),
