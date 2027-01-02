@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { en } from "@/i18n/en";
 import { fr } from "@/i18n/fr";
 import { datePreviewText } from "../datePreview";
-import type { DatePreview } from "../api";
+import type { Certainty, DatePreview } from "../api";
 
 // What the engine answers for a few values (crates/engine/src/api.rs
 // `read_date`): the words are the engine's, in the app language, as the
@@ -59,6 +59,70 @@ const job = (words: string): DatePreview => ({
   day: null,
   certainty: "guess",
   precision: "year",
+});
+
+// A range: "1513–1473 BCE", as the engine reads it.
+const range = (
+  certainty: Certainty,
+  first: [number, boolean],
+  last: [number, boolean],
+): DatePreview => ({
+  ok: true,
+  words: "",
+  era_year: first[0],
+  bce: first[1],
+  last: { era_year: last[0], bce: last[1] },
+  reckoning: "common",
+  month: null,
+  hebrew_month: null,
+  day: null,
+  certainty,
+  precision: "year",
+});
+const COMMON = {
+  common: { bce: "BCE", ce: "CE" },
+  christian: { bce: "BC", ce: "AD" },
+};
+const COMMUN = {
+  common: { bce: "av. n. è.", ce: "de n. è." },
+  christian: { bce: "av. J.-C.", ce: "ap. J.-C." },
+};
+
+describe("datePreviewText on a range", () => {
+  it("says a range is one moment between its years, and keeps the advice", () => {
+    expect(datePreviewText(range("exact", [1513, true], [1473, true]), en, COMMON)).toEqual({
+      ok: true,
+      text: "One moment between 1513 and 1473 BCE. For a start and an end, use two Dates.",
+    });
+    expect(datePreviewText(range("exact", [1513, true], [1473, true]), fr, COMMUN).text).toBe(
+      "Un moment entre 1513 et 1473 av. n. è. Pour un début et une fin, utilisez deux Dates.",
+    );
+  });
+  it("names both eras when the range crosses them", () => {
+    expect(datePreviewText(range("exact", [100, true], [50, false]), en, COMMON).text).toBe(
+      "One moment between 100 BCE and 50 CE. For a start and an end, use two Dates.",
+    );
+  });
+  it("answers in the Reckoning typed", () => {
+    const christian = { ...range("exact", [180, true], [100, true]), reckoning: "christian" as const };
+    expect(datePreviewText(christian, fr, COMMUN).text).toBe(
+      "Un moment entre 180 et 100 av. J.-C. Pour un début et une fin, utilisez deux Dates.",
+    );
+  });
+  it("says when a range is approximate or a guess", () => {
+    expect(datePreviewText(range("approximate", [850, true], [800, true]), en, COMMON).text).toBe(
+      "Approximate: one moment between 850 and 800 BCE. For a start and an end, use two Dates.",
+    );
+    expect(datePreviewText(range("guess", [180, true], [100, true]), en, COMMON).text).toBe(
+      "A guess: one moment between 180 and 100 BCE. For a start and an end, use two Dates.",
+    );
+    expect(datePreviewText(range("approximate", [180, true], [100, true]), fr, COMMUN).text).toBe(
+      "Approximative : un moment entre 180 et 100 av. n. è. Pour un début et une fin, utilisez deux Dates.",
+    );
+    expect(datePreviewText(range("guess", [180, true], [100, true]), fr, COMMUN).text).toBe(
+      "Supposition : un moment entre 180 et 100 av. n. è. Pour un début et une fin, utilisez deux Dates.",
+    );
+  });
 });
 
 describe("datePreviewText", () => {

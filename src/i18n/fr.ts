@@ -3,6 +3,9 @@ import type { Dict } from "./en";
 /** "de David", "d’Abraham": the name after "de", elided before a vowel or an h. */
 const de = (name: string) => (/^[aeiouhàâäéèêëîïôöùûüœæ]/i.test(name) ? `d’${name}` : `de ${name}`);
 
+/** `s` en fin de phrase : son point, sauf s’il finit déjà par un (« av. n. è. »). */
+const stop = (s: string) => (s.endsWith(".") ? s : `${s}.`);
+
 export const fr: Dict = {
   app: "Synesis",
   demo_banner: "Démo : un coffre d’exemple dans votre navigateur. Rien de ce que vous écrivez n’est conservé.",
@@ -513,6 +516,7 @@ export const fr: Dict = {
     guess: "Supposition (?)",
     year: "Année",
     year_invalid: "L’année doit être 1 ou plus",
+    range: "Cette Date est une fourchette. Choisir une année la remplace.",
     era: "Ère",
     month: "Mois",
     day: "Jour",
@@ -545,6 +549,14 @@ export const fr: Dict = {
       `« ${name} » se lit comme une valeur, pas comme un nom. Choisissez-en un autre.`,
   },
   date_precision: { year: "année", month: "mois", day: "jour" },
+  date_range: {
+    exact: (from: string, to: string) =>
+      `Un moment entre ${from} et ${stop(to)} Pour un début et une fin, utilisez deux Dates.`,
+    approximate: (from: string, to: string) =>
+      `Approximative : un moment entre ${from} et ${stop(to)} Pour un début et une fin, utilisez deux Dates.`,
+    guess: (from: string, to: string) =>
+      `Supposition : un moment entre ${from} et ${stop(to)} Pour un début et une fin, utilisez deux Dates.`,
+  },
   date_errors: {
     no_era: "Pas une Date : ère manquante. Ajoutez av. n. è. ou de n. è., comme dans « vers 1513 av. n. è. ».",
     unknown_month: "Pas une Date : mois inconnu. Écrivez-la comme « 14 Nissan 33 de n. è. ».",
