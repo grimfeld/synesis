@@ -11,6 +11,7 @@ import { LayoutDashboard, Plus } from "lucide-react";
 import { api, type DocSummary } from "@/lib/api";
 import { runNewDashboard } from "@/lib/newDashboard";
 import { useStore } from "@/lib/store";
+import { useOnce } from "@/lib/useOnce";
 import { openDashboard } from "@/lib/openDashboard";
 import { useQuery } from "@/lib/useQuery";
 import { useT } from "@/i18n";
@@ -18,6 +19,10 @@ import { useT } from "@/i18n";
 export function DashboardsLine({ page, offersNew }: { page: string; offersNew: boolean }) {
   const s = useStore();
   const t = useT();
+  // A second press while the first is still making its Dashboard does
+  // nothing, rather than make a second one. The button stays enabled, so the
+  // focus never drops to `<body>`.
+  const { once } = useOnce();
   // A Dashboard made, renamed or deleted, or its cards changed, is a change
   // of a `dashboard` page; a rename of this page keeps its id.
   const { data } = useQuery<DocSummary[]>({
@@ -68,7 +73,7 @@ export function DashboardsLine({ page, offersNew }: { page: string; offersNew: b
           className="m-[3px] flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-normal rounded-md px-2 py-0.5 text-left text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
           onClick={() => {
             const doc = s.docsById.get(page);
-            if (doc) void runNewDashboard(s, doc);
+            if (doc) void once(() => runNewDashboard(s, doc));
           }}
         >
           <Plus aria-hidden className="size-3.5 shrink-0" />

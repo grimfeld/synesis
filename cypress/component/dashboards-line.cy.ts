@@ -117,6 +117,15 @@ describe("Dashboards line", () => {
     titles([SUBJECT, SUBJECT]);
   });
 
+  it("makes one Dashboard however quickly New Dashboard is pressed twice", () => {
+    cy.openDoc(SUBJECT);
+    cy.get("[data-testid=hub-dashboard-new]").dblclick();
+    openedDashboard(SUBJECT);
+    cy.runCommand("Back");
+    titles([SUBJECT]);
+    dashboardsTitled(SUBJECT).should("have.length", 1);
+  });
+
   it("leaves no Dashboard behind when its card cannot be saved, the focus staying on New Dashboard", () => {
     cy.answer("save_dashboard", () => Promise.reject("disk full"));
     cy.openDoc(SOURCE);
