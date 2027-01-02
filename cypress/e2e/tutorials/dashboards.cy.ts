@@ -3,7 +3,9 @@
 // Tutorial fails here (PLAN §25.13). It is also the spec's one e2e case
 // (spec #614): make a Dashboard, leave its page, find it again from the sidebar;
 // and, since spec #615, give it a Document card and arrange it; since spec
-// #616, a List card, which shows a new matching Note by itself.
+// #616, a List card, which shows a new matching Note by itself; since spec
+// #635, a List card set to one Source, with a Note written in its quick box;
+// since spec #634, one started from a Source's page.
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
 
@@ -127,11 +129,64 @@ describe("Tutorial: Dashboards", () => {
       );
       list().find(`[data-testid=list-card-item][data-id="${summary.id}"]`).should("exist");
     });
+    // A second List card, set to one Source alone, has that Source page's
+    // quick box: a Note written there, with its Locator, without Edit, is
+    // listed at its Locator (spec #635).
+    const bySource = () => list().last();
+    list().find("[data-testid=list-card-capture]").should("not.exist");
+    cy.get("[data-testid=dashboard-edit]").click();
+    cy.get("[data-testid=dashboard-add-card]").click();
+    cy.get("[data-testid=dashboard-add-kind-list]").click();
+    list().should("have.length", 2);
+    cy.docByTitle("Keep Enduring with Joy").then((source) => {
+      bySource().find("[data-testid=card-not-set-up] [data-testid=card-setup]").click();
+      bySource().find("[data-testid=list-card-source]").should("have.focus").type("Keep Enduring");
+      bySource().find(`[data-testid=picker-option][data-id="${source.id}"]`).click();
+      bySource().find("[data-testid=list-card-save]").click();
+    });
+    cy.get("[data-testid=dashboard-edit]").click().should("have.attr", "aria-pressed", "false");
+    bySource().find("[data-testid=list-card-capture] [data-testid=capture-as-note]").click();
+    bySource().find("[data-testid=capture-text] .cm-content").type("Joy is a fruit of the spirit.");
+    bySource().find("[data-testid=capture-title]").type("Joy that lasts");
+    bySource().find("[data-testid=capture-locator]").type("par. 7");
+    bySource().find("[data-testid=capture-submit]").click();
+    bySource().contains("[data-testid=list-card-item]", "Joy that lasts").find("[data-testid=list-card-locator]").should("contain", "par. 7");
     cy.tutorialNext();
 
-    // 6. Try it once: leave the page, open the list again from the sidebar,
-    // and find it at the top, since it was used last, with its cards.
+    // 6. Start one from a Source's page: its Dashboards line offers New
+    // Dashboard alone, which makes one named after the Source with a single
+    // List card of it, and opens it; Back, and the line lists it.
     cy.tutorialStep(5);
+    const source = "Jesus, the Way";
+    cy.docByTitle(source).then((s) => {
+      cy.openDoc(source);
+      cy.hubTitle(source);
+      cy.get("[data-testid=hub-dashboard]").should("not.exist");
+      cy.get("[data-testid=hub-dashboard-new]").should("contain", "New Dashboard").click();
+      cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", source).and("have.focus");
+      card().should("have.length", 1).and("have.attr", "data-kind", "list");
+      cy.get("[data-testid=list-card-item]").should("have.length.greaterThan", 0);
+      cy.query<{ id: string; path: string; title: string }[]>({ kind: "list", docType: "dashboard" }).then((all) => {
+        const made = all.filter((d) => d.title === source);
+        expect(made).to.have.length(1);
+        cardsSaved(made[0].path, "one List card of the Source", (f) => f.cards.length === 1).then((f) => {
+          expect(f.cards[0].kind).to.equal("list");
+          expect(f.cards[0].choices).to.deep.include({ source: s.id, kinds: ["note", "clipping"] });
+        });
+      });
+    });
+    cy.tutorialCommand("nav.back");
+    cy.hubTitle(source);
+    cy.get("[data-testid=hub-dashboard]").should("have.length", 1).and("contain", source);
+    cy.tutorialNext();
+
+    // 7. Try it once: work on yours again, leave the page, open the list
+    // again from the sidebar, and find it at the top, since it was used
+    // last, with its cards.
+    cy.tutorialStep(6);
+    cy.get("[data-testid=nav-dashboards]").click();
+    cy.contains("[data-testid=dashboards-row]", "The life of Moses").click();
+    cy.get("[data-testid=dashboard-page] [data-testid=doc-title]").should("have.value", "The life of Moses");
     cy.tutorialCommand("nav.home");
     cy.get("[data-testid=dashboard-page]").should("not.exist");
     cy.get("[data-testid=nav-dashboards]").click();
@@ -139,7 +194,8 @@ describe("Tutorial: Dashboards", () => {
     cy.get("[data-testid=doc-title]").should("have.value", "The life of Moses");
     cy.get("[data-testid=dashboard-intro]").should("contain", "From Egypt to Mount Nebo");
     cy.get("[data-testid=dashboard-card][data-kind=document] [data-testid=card-title]").should("contain", "Gethsemane and prayer");
-    cy.get("[data-testid=dashboard-card][data-kind=list] [data-testid=list-card-item]").should("have.length.greaterThan", 1);
+    cy.get("[data-testid=dashboard-card][data-kind=list]").first().find("[data-testid=list-card-item]").should("have.length.greaterThan", 1);
+    cy.get("[data-testid=dashboard-card][data-kind=list]").last().find("[data-testid=list-card-item]").should("contain", "Joy that lasts");
     cy.docByTitle("The life of Moses").then((d) => {
       expect(d.path).to.match(/^Dashboards\/.+\.md$/);
       until(
@@ -148,12 +204,14 @@ describe("Tutorial: Dashboards", () => {
         (got) => !!got?.includes("From Egypt to Mount Nebo"),
       );
       cy.docByTitle("Gethsemane and prayer").then((note) =>
-        cardsSaved(d.path, "a Document card and a List card", (f) => f.cards.length === 2).then((f) => {
+        cardsSaved(d.path, "a Document card and two List cards", (f) => f.cards.length === 3).then((f) => {
           expect(f.page).to.equal(d.id);
           const doc = f.cards.find((c) => c.kind === "document");
           expect(doc).to.include({ x: 1, y: 0, w: 2, h: 3 });
           expect(doc?.choices).to.include({ page: note.id });
-          expect(f.cards.find((c) => c.kind === "list")?.choices).to.deep.include({ tags: ["prayer"], kinds: ["note"] });
+          const lists = f.cards.filter((c) => c.kind === "list").map((c) => c.choices);
+          expect(lists[0]).to.deep.include({ tags: ["prayer"], kinds: ["note"] });
+          expect(lists[1]).to.include({ sourceTitle: "Keep Enduring with Joy" });
         }),
       );
     });

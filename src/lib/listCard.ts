@@ -54,6 +54,18 @@ export function listChoices(choices: Record<string, unknown> | undefined): ListC
 export const listIsSetUp = (c: ListCardChoices): boolean =>
   c.source !== "" || c.subject !== "" || c.tags.length > 0 || c.kinds.length > 0;
 
+/**
+ * Whether the card has the Source page's quick box (spec #635): it is set to
+ * one Source, and nothing else chosen could leave out a Note or a Clipping
+ * written there (a Subject or Tags the new page would not carry, kinds without
+ * Notes or Clippings).
+ */
+export const listHasQuickBox = (c: ListCardChoices): boolean =>
+  c.source !== "" &&
+  c.subject === "" &&
+  c.tags.length === 0 &&
+  (c.kinds.length === 0 || (c.kinds.includes("note") && c.kinds.includes("clipping")));
+
 export type ListCardState =
   | { kind: "not-set-up" }
   | { kind: "loading" }

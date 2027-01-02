@@ -117,6 +117,22 @@ impl Dashboard {
         Ok(d)
     }
 
+    /// Whether a card, of any kind, is set to the page `id` (spec #634): a
+    /// List's Source or Subject, a Document's page, a Place or Character a
+    /// later kind chooses. Any choice holding `id`, alone or in a list,
+    /// counts, so a kind added later needs nothing here; titles kept beside
+    /// an id (`sourceTitle`) and Tags are never ids. A link in the page's
+    /// text is not a choice and never counts.
+    pub fn is_about(&self, id: &str) -> bool {
+        let is_id = |s: &str| s.trim() == id;
+        let holds = |v: &Value| match v {
+            Value::String(s) => is_id(s),
+            Value::Array(items) => items.iter().any(|i| i.as_str().is_some_and(is_id)),
+            _ => false,
+        };
+        !id.is_empty() && self.cards.iter().any(|c| c.choices.values().any(holds))
+    }
+
     /// The file's text: pretty-printed with a trailing newline, as Obsidian
     /// writes its own JSON, so diffs and outside edits stay readable.
     pub fn to_json(&self) -> String {

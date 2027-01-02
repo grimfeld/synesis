@@ -9,7 +9,7 @@ import { useStore } from "@/lib/store";
 import type { DocSummary } from "@/lib/api";
 import { useT } from "@/i18n";
 import { TypeDot } from "@/components/DocLink";
-import { focusOpenedTitle } from "@/components/KnownPlaceNotice";
+import { openDashboard } from "@/lib/openDashboard";
 import { ViewHeader } from "@/components/ViewHeader";
 import { Button } from "@/components/ui/button";
 
@@ -35,14 +35,9 @@ export function DashboardsView() {
   // Closed without making one, the window hands the focus back to the button.
   const newDashboard = (e: MouseEvent<HTMLButtonElement>) =>
     s.setDialog({ kind: "new", type: "dashboard", returnFocus: e.currentTarget });
-  // Opened in this Pane, the row goes with the list: the focus goes to the
-  // opened page's title rather than to `<body>`.
+  // Opened in this Pane, the row goes with the list (`openDashboard`).
   // A wheel click opens it in a new tab behind (spec #643): the focus stays.
-  const open = (d: DocSummary) =>
-    s.clicks((where) => {
-      s.openDoc(d.id, where);
-      if (where === "here") focusOpenedTitle(d.title, "[data-testid=dashboard-page]");
-    });
+  const open = (d: DocSummary) => s.clicks((where) => openDashboard(s, d.id, where));
   const newButton = (
     <Button
       size="sm"
