@@ -1,0 +1,481 @@
+// An Artifact's page (spec #667): its kind under the title, and its facts,
+// each empty one offering Add. Made at and Found at are links to Places, with
+// the Place picker (`TieSection`); Holds shows its Passages as links to their
+// pages and keeps any other text as typed, marked not read (ADR 0038). Every
+// value is written as the user typed it: nothing here rewrites their text.
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { ExternalLink, Pencil, Plus } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api, fmString, type ArtifactKind, type DocumentPayload } from "@/lib/api";
+import { setField } from "@/lib/frontmatter";
+import { HUB_TIES } from "@/lib/tieList";
+import { useQuery } from "@/lib/useQuery";
+import { useStore } from "@/lib/store";
+import { propertyLabel, useT } from "@/i18n";
+import { DatePicker } from "@/components/DatePicker";
+import { DatePreview } from "@/components/DatePreview";
+import { PanelTitle } from "@/components/Field";
+import { IconButton } from "@/components/IconButton";
+import { PlacePicker, TieSection } from "@/components/TieSection";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+/** The five kinds, in the order the picker offers them (`ArtifactKind::ALL`). */
+export const ARTIFACT_KINDS: readonly ArtifactKind[] = ["manuscript", "inscription", "seal", "coin", "object"];
+
+/**
+ * The Properties an Artifact's page edits with controls of its own, so the
+ * Properties section does not offer them again. Made at and Found at are left
+ * out by `tiesLeftOut` while they can be read back.
+ */
+export const ARTIFACT_OWNED = ["kind", "made", "found", "kept_at", "holds", "url"];
+
+/** The Select's value for "no kind": never a word a file holds. */
+const NONE = "\u0000none";
+
+interface Props {
+  doc: DocumentPayload;
+  /** The page's live front matter: what is written to. */
+  fm: string;
+  onFmChange: (fm: string) => void;
+}
+
+/**
+ * The kind, as a picker of the five and none. A word that is not one of them
+ * is kept and shown as typed, until another is picked.
+ *
+ * Test ids: `hub-artifact-kind` the picker, `artifact-kind-<kind>` each
+ * choice, `artifact-kind-none` none.
+ */
+export function ArtifactKindLine({ doc, fm, onFmChange }: Props) {
+  const t = useT();
+  const raw = fmString(doc.frontmatter.kind).trim();
+  const lower = raw.toLowerCase();
+  const known = (ARTIFACT_KINDS as readonly string[]).includes(lower);
+  const value = !raw ? NONE : known ? lower : raw;
+  return (
+    <div className="mt-2 flex min-w-0 items-center gap-2" data-testid="hub-artifact-kind-line">
+      <span className="w-14 shrink-0 text-xs text-muted-foreground">{t.kind}</span>
+      <Select value={value} onValueChange={(k) => onFmChange(setField(fm, "kind", k === NONE ? "" : k))}>
+        <SelectTrigger
+          size="sm"
+          data-testid="hub-artifact-kind"
+          aria-label={t.kind}
+          className="h-auto min-h-7 max-w-full min-w-0 text-xs whitespace-normal"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NONE} data-testid="artifact-kind-none">
+            {t.artifact.kind_none}
+          </SelectItem>
+          {ARTIFACT_KINDS.map((k) => (
+            <SelectItem key={k} value={k} data-testid={`artifact-kind-${k}`}>
+              {t.artifact.kinds[k]}
+            </SelectItem>
+          ))}
+          {raw && !known && (
+            <SelectItem value={raw} data-testid="artifact-kind-other">
+              {raw}
+            </SelectItem>
+          )}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/**
+ * Made, Made at, Found, Found at, Kept at, Holds and the web address, in that
+ * order: each pair says when, then where. One column at phone width.
+ *
+ * Test ids: `hub-artifact-facts` the section; per fact `hub-artifact-<name>`
+ * (its Property's name), and in it `-add`, `-value`, `-edit`, `-input`;
+ * `-row` / `-remove` for a Place (`TieSection`); `hub-artifact-url-open`;
+ * `hub-artifact-holds-item` (`data-read`), `-passage`, `-unread`, `-done`.
+ */
+export function ArtifactFacts({ doc, fm, onFmChange }: Props) {
+  const t = useT();
+  const write = (name: string) => (value: string) => onFmChange(setField(fm, name, value));
+  const url = fmString(doc.frontmatter.url).trim();
+  const place = (key: "made_at" | "found_at") => (
+    <TieSection
+      doc={doc}
+      fm={fm}
+      tie={HUB_TIES.artifact!.find((x) => x.key === key)!}
+      testId={`hub-artifact-${key}`}
+      words={{ add: t.ties_edit.add_place, change: t.ties_edit.change_place, wrongType: t.ties_edit.not_a_place }}
+      picker={(p) => <PlacePicker {...p} />}
+    />
+  );
+  return (
+    <section data-testid="hub-artifact-facts" className="grid min-w-0 gap-6 sm:grid-cols-2">
+      <TextFact
+        key={`${doc.summary.id}-made`}
+        name="made"
+        label={propertyLabel("made", t)}
+        value={fmString(doc.frontmatter.made)}
+        placeholder={t.date_placeholder}
+        date
+        onCommit={write("made")}
+      />
+      {place("made_at")}
+      <TextFact
+        key={`${doc.summary.id}-found`}
+        name="found"
+        label={propertyLabel("found", t)}
+        value={fmString(doc.frontmatter.found)}
+        placeholder={t.artifact.found_placeholder}
+        onCommit={write("found")}
+      />
+      {place("found_at")}
+      <TextFact
+        key={`${doc.summary.id}-kept_at`}
+        name="kept_at"
+        label={propertyLabel("kept_at", t)}
+        value={fmString(doc.frontmatter.kept_at)}
+        placeholder={t.artifact.kept_at_placeholder}
+        onCommit={write("kept_at")}
+      />
+      <TextFact
+        key={`${doc.summary.id}-url`}
+        name="url"
+        label={t.artifact.url}
+        value={fmString(doc.frontmatter.url)}
+        placeholder={t.artifact.url_placeholder}
+        breakAll
+        onCommit={write("url")}
+        extra={
+          url && (
+            <IconButton
+              label={t.artifact.open_url}
+              size="icon-xs"
+              data-testid="hub-artifact-url-open"
+              onClick={() => openUrl(url).catch(console.error)}
+            >
+              <ExternalLink />
+            </IconButton>
+          )
+        }
+      />
+      <HoldsFact key={`${doc.summary.id}-holds`} doc={doc} fm={fm} onFmChange={onFmChange} />
+    </section>
+  );
+}
+
+/** Which of a fact's buttons takes the focus once its field closes. */
+type FocusNext = "edit" | "add" | null;
+
+/**
+ * The focus, moved on purpose when a fact's field closes: to its Edit button
+ * when it holds a value, else to its Add. Tried after each render, since the
+ * button only exists once the page shows what was written.
+ */
+function useFocusAfter() {
+  const next = useRef<FocusNext>(null);
+  const edit = useRef<HTMLButtonElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const el = next.current === "edit" ? edit.current : next.current === "add" ? add.current : null;
+    if (el) {
+      el.focus();
+      next.current = null;
+    }
+  });
+  return { next, edit, add };
+}
+
+/** What an empty fact offers: Add, opening its field. */
+function AddButton({
+  name,
+  label,
+  button,
+  onClick,
+}: {
+  name: string;
+  label: string;
+  button: Ref<HTMLButtonElement>;
+  onClick: () => void;
+}) {
+  const t = useT();
+  return (
+    <Button
+      ref={button}
+      type="button"
+      variant="outline"
+      size="sm"
+      data-testid={`hub-artifact-${name}-add`}
+      aria-label={t.artifact.add_fact(label)}
+      className="h-auto min-h-7 max-w-full text-left whitespace-normal"
+      onClick={onClick}
+    >
+      <Plus />
+      {t.artifact.add}
+    </Button>
+  );
+}
+
+/**
+ * One fact written as one line of text: shown as written with its Edit
+ * button, or Add when empty; the field writes on Enter or when left, and
+ * Escape closes it unwritten. A Date shows the picker and the line reading it.
+ */
+function TextFact({
+  name,
+  label,
+  value,
+  placeholder,
+  date,
+  breakAll,
+  extra,
+  onCommit,
+}: {
+  name: string;
+  label: string;
+  value: string;
+  placeholder?: string;
+  date?: boolean;
+  /** A web address has no spaces to wrap at. */
+  breakAll?: boolean;
+  extra?: ReactNode;
+  onCommit: (value: string) => void;
+}) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const [typed, setTyped] = useState(value);
+  const field = useRef<HTMLInputElement>(null);
+  const closing = useRef(false);
+  const focus = useFocusAfter();
+  const open = () => {
+    setTyped(value);
+    closing.current = false;
+    setEditing(true);
+  };
+  const close = (text: string | null, moveFocus: boolean) => {
+    if (closing.current) return;
+    closing.current = true;
+    const next = text === null ? value : text.trim();
+    if (text !== null && next !== value.trim()) onCommit(next);
+    if (moveFocus) focus.next.current = next ? "edit" : "add";
+    setEditing(false);
+  };
+  const shown = value.trim();
+  return (
+    <div data-testid={`hub-artifact-${name}`} className="min-w-0">
+      <PanelTitle className="mb-3">{label}</PanelTitle>
+      {editing ? (
+        <div className="min-w-0 space-y-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <Input
+              ref={field}
+              autoFocus
+              data-testid={`hub-artifact-${name}-input`}
+              className="h-8 min-w-0 flex-1 text-sm"
+              aria-label={label}
+              placeholder={placeholder}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  close(e.currentTarget.value, true);
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  close(null, true);
+                }
+              }}
+              onBlur={(e) => {
+                // Into the Date picker beside it: the field is still being edited.
+                if (e.relatedTarget && e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) return;
+                close(e.currentTarget.value, false);
+              }}
+            />
+            {date && (
+              <DatePicker
+                text={typed}
+                testId={`date-picker-${name}`}
+                onPick={(text) => {
+                  setTyped(text);
+                  close(text, true);
+                }}
+              />
+            )}
+          </div>
+          {date && <DatePreview text={typed} testId={`date-preview-${name}`} />}
+        </div>
+      ) : shown ? (
+        <div className="flex min-w-0 items-start gap-1.5">
+          <span
+            data-testid={`hub-artifact-${name}-value`}
+            className={breakAll ? "min-w-0 text-sm break-all" : "min-w-0 text-sm break-words"}
+          >
+            {value}
+          </span>
+          <IconButton
+            ref={focus.edit}
+            label={t.artifact.edit_fact(label)}
+            size="icon-xs"
+            data-testid={`hub-artifact-${name}-edit`}
+            className="shrink-0"
+            onClick={open}
+          >
+            <Pencil />
+          </IconButton>
+          {extra}
+        </div>
+      ) : (
+        <AddButton name={name} label={label} button={focus.add} onClick={open} />
+      )}
+    </div>
+  );
+}
+
+/** Holds' items as written: a list, or one plain value as a list of one. */
+function heldItems(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(fmString).filter((x) => x.trim());
+  const one = fmString(v);
+  return one.trim() ? [one] : [];
+}
+
+/**
+ * Holds (ADR 0038): each thing held, its Passages as links to their pages, or
+ * as typed and marked not read when it is not all Passages. Edited one thing
+ * per line; Done or leaving the box writes it, Escape closes it unwritten.
+ */
+function HoldsFact({ doc, fm, onFmChange }: Props) {
+  const t = useT();
+  const s = useStore();
+  const label = propertyLabel("holds", t);
+  const items = heldItems(doc.frontmatter.holds);
+  const { data } = useQuery({
+    key: [fm],
+    // Nothing but the front matter it is given: no other document matters.
+    deps: { none: true },
+    fetch: () => api.artifactFacts(fm),
+    enabled: items.length > 0,
+  });
+  const held = data?.holds ?? [];
+  const [editing, setEditing] = useState(false);
+  const done = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const closing = useRef(false);
+  const focus = useFocusAfter();
+  const hint = useId();
+  const open = () => {
+    closing.current = false;
+    setEditing(true);
+  };
+  const close = (text: string | null, moveFocus: boolean) => {
+    if (closing.current) return;
+    closing.current = true;
+    const next = text === null ? items : text.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (text !== null && next.join("\n") !== items.join("\n"))
+      onFmChange(setField(fm, "holds", next, { block: true }));
+    if (moveFocus) focus.next.current = next.length ? "edit" : "add";
+    setEditing(false);
+  };
+  return (
+    <div data-testid="hub-artifact-holds" className="min-w-0 sm:col-span-2">
+      <PanelTitle className="mb-3">{label}</PanelTitle>
+      {editing ? (
+        <div className="grid min-w-0 gap-2">
+          <Textarea
+            ref={box}
+            autoFocus
+            data-testid="hub-artifact-holds-input"
+            className="min-w-0 text-sm"
+            rows={Math.max(3, items.length + 1)}
+            aria-label={label}
+            aria-describedby={hint}
+            defaultValue={items.join("\n")}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                close(null, true);
+              }
+            }}
+            onBlur={(e) => {
+              if (e.relatedTarget === done.current) return;
+              close(e.currentTarget.value, false);
+            }}
+          />
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+            <p id={hint} className="min-w-0 flex-1 text-xs break-words text-muted-foreground">
+              {t.artifact.holds_hint}
+            </p>
+            <Button
+              ref={done}
+              type="button"
+              size="sm"
+              data-testid="hub-artifact-holds-done"
+              className="h-auto min-h-7 max-w-full whitespace-normal"
+              onClick={() => close(box.current?.value ?? "", true)}
+            >
+              {t.artifact.done}
+            </Button>
+          </div>
+        </div>
+      ) : items.length > 0 ? (
+        <div className="flex min-w-0 items-start gap-1.5">
+          <ul className="flex min-w-0 flex-1 flex-wrap items-start gap-1.5">
+            {held.map((h, i) => (
+              <li
+                key={`${i}-${h.text}`}
+                data-testid="hub-artifact-holds-item"
+                data-read={h.read}
+                className={
+                  h.read
+                    ? "inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 rounded-full border bg-background px-2.5 py-0.5 text-sm"
+                    : "inline-flex max-w-full min-w-0 flex-col rounded-2xl border border-dashed px-2.5 py-0.5 text-sm"
+                }
+              >
+                {h.read ? (
+                  h.passages.map((p, j) => (
+                    <button
+                      key={j}
+                      type="button"
+                      data-testid="hub-artifact-holds-passage"
+                      className="min-w-0 text-left break-words text-link underline-offset-4 hover:underline"
+                      onClick={() => void s.openPassage(p)}
+                    >
+                      {p.display}
+                    </button>
+                  ))
+                ) : (
+                  <>
+                    <span className="min-w-0 break-words">{h.text}</span>
+                    <span data-testid="hub-artifact-holds-unread" className="min-w-0 text-xs break-words text-muted-foreground">
+                      {t.artifact.holds_unread}
+                    </span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+          <IconButton
+            ref={focus.edit}
+            label={t.artifact.edit_fact(label)}
+            size="icon-xs"
+            data-testid="hub-artifact-holds-edit"
+            className="shrink-0"
+            onClick={open}
+          >
+            <Pencil />
+          </IconButton>
+        </div>
+      ) : (
+        <AddButton name="holds" label={label} button={focus.add} onClick={open} />
+      )}
+    </div>
+  );
+}

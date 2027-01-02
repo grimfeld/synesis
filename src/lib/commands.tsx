@@ -13,6 +13,7 @@ import {
   ArrowRightToLine,
   BookOpenText,
   BookPlus,
+  Amphora,
   CircleHelp,
   Code,
   Download,
@@ -98,6 +99,7 @@ export interface Command {
 }
 
 const TYPE_ICON: Partial<Record<DocType, LucideIcon>> = {
+  artifact: Amphora,
   composition: PenLine,
   dashboard: LayoutDashboard,
 };
