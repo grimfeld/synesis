@@ -796,11 +796,14 @@ export function TimelineBody({ source }: { source: TimelineSource }) {
   // filters, or only what the filters match (a card, where everything is
   // what it shows). The pick is a view of one thing, not a filter: its Lane
   // is built with no filter, so it shows whatever the filters leave out.
+  // Every Lane is built apart from `matched`, so narrowing the filters
+  // neither builds them again nor moves the extent.
   const lanesOf = source.lanesOf;
-  const allLanes = useMemo(
-    () => (lanesOf === "matched" ? matched : drawableLanes(matchedLanes(input(rows), NO_FILTERS))),
-    [lanesOf, matched, input, rows],
+  const everyLane = useMemo(
+    () => (lanesOf === "all" ? drawableLanes(matchedLanes(input(rows), NO_FILTERS)) : []),
+    [lanesOf, input, rows],
   );
+  const allLanes = lanesOf === "all" ? everyLane : matched;
   const anyLanes = allLanes.length > 0;
   const onLanes = source.onLanes;
   useEffect(() => onLanes?.(anyLanes), [onLanes, anyLanes]);
