@@ -2,7 +2,7 @@
 // on the demo vault, so a change to the Map that outdates the Tutorial fails
 // here (PLAN §25.13). The walk asserts on pins, names, routes and the map type, never on what
 // the map draws under them.
-import { clusterSelector, drawnIds, drawnSelector, mapFitted, mapSettled, placeCorners, revealPin, showAll } from "../../support/map";
+import { clusterSelector, drawnIds, drawnSelector, mapFitted, mapSettled, mapSettledAt, placeCorners, revealPin, showAll } from "../../support/map";
 import { emptyLand, lngLatAt, rightClickMap } from "../../support/mapPoint";
 import { until } from "../../support/until";
 import { vaultFile } from "../../support/vault";
@@ -66,6 +66,16 @@ describe("Tutorial: Map & Journeys", () => {
     cy.tutorialCommand("nav.map");
     cy.get("[data-testid=map]").should("exist");
     pin("Corinth").find(".map-pin").dblclick({ force: true });
+    cy.hubTitle("Corinth");
+    // Cmd/Ctrl-click on Show on map: the Map beside the page, which stays in its Pane.
+    cy.get("[data-testid=hub-map]").click({ ctrlKey: true });
+    mapSettledAt("[data-testid=pane][data-pane=1] [data-testid=map]");
+    cy.docByTitle("Corinth").then((p) =>
+      cy.get("[data-testid=pane][data-pane=1] [data-testid=map-pin-card]").should("have.attr", "data-id", p.id),
+    );
+    cy.get("[data-testid=pane][data-pane=0] [data-testid=hub-map]").should("exist");
+    cy.runCommand("Close Pane");
+    cy.get("[data-testid=pane]").should("have.length", 1);
     cy.hubTitle("Corinth");
     // Show on map, from a Place's Hub and an Event's: the Map at the Place, its card open.
     cy.get("[data-testid=hub-map]").click();

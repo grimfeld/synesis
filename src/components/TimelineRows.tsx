@@ -1,25 +1,33 @@
 // The dated Subjects of the Timeline in packed rows (spec #384, ADR 0031):
 // sections by kind, each with its title, over rows several Subjects share.
-// Each Subject shows one mark (`subjectBar`), its name above it from its
-// start, kept in sight at the plot's left edge (`nameX`), shortened to the
-// room it has there. The view packs and lays them out (`packRows`,
-// `rowsLayout`); this only draws them. A click on a Subject's mark or name
-// picks it, Enter on its mark too; its other Dates and its Events are drawn in
-// its Lane once picked (`TimelinePickedLane`).
-import { useEffect, useState } from "react";
+// Each Subject draws its marks (`rowMarks`: its own bar, and for a Character
+// its other Dates and the Events shown only on its Lane, ADR 0034), its name
+// above them from its earliest mark, kept in sight at the plot's left edge
+// (`nameX`), shortened to the room it has there. An Event's bar over a longer
+// bar is drawn thinner, so the own bar shows under every mark, and a thin line
+// joins marks apart (`placeRow`). The view packs and lays them
+// out (`packRows`, `rowsLayout`); this only draws them. A click on the name,
+// the Subject's bar or one of its Dates picks the Subject; on an Event's mark,
+// the Event (`LaneMark`); Enter on a mark does what a click does. A Character
+// known only by Events has its name as a Tab stop, which picks it. A Place's,
+// Journey's or Concept's other Dates and Events are drawn in its Lane once
+// picked (`TimelinePickedLane`).
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Emphasis, Placed } from "@/lib/timeline";
-import { placeMarks } from "@/lib/timeline";
 import { laneName, type TimelinePick } from "@/lib/timelinePick";
 import {
-  footprintPx,
+  NAME_STOP,
   nameAtRight,
   nameX,
-  POINT_R_PX,
+  placeSubject,
+  type RowPlaced,
+  startOf,
   type RowSubject,
   type RowsLayout,
 } from "@/lib/timelineRows";
 import { useT } from "@/i18n";
 import {
+  activates,
   DIMMED_OPACITY,
   LaneMark,
   type ClusterAt,
@@ -29,21 +37,26 @@ import {
 export const ROW_H = 32;
 /** A section's title's height, in pixels. */
 export const SECTION_H = 24;
-/** Where a name's baseline sits in its row, and its bar's middle. */
-const NAME_Y = 12;
+/**
+ * Where a name's baseline sits in its row, and its bar's middle. The name sits
+ * high, so a point riding above a bar (7px) mostly clears its letters.
+ */
+const NAME_Y = 10;
 const BAR_MID = 22;
 /** The least room the focus ring around a name takes, when no letter of it fits. */
 const NAME_RING_MIN_PX = 8;
 /** How long a Subject takes to slide to its new row after a repack (`duration-200`). */
 export const SLIDE_MS = 200;
 
-/** One Subject in its row: its mark and its name. */
+/** One Subject in its row: its marks and its name. */
 function RowSubjectMark({
   it,
-  p,
+  placed,
+  joins,
   nx,
   name,
   ringW,
+  ringOn,
   top,
   fadeId,
   row,
@@ -56,16 +69,21 @@ function RowSubjectMark({
   onLeave,
 }: {
   it: RowSubject;
-  /** Its mark, placed in plot space. */
-  p: Placed;
+  /** Its marks, placed in plot space, its own bar first (`placeRow`). */
+  placed: RowPlaced[];
+  /** The plot x spans of the thin line joining its separate marks. */
+  joins: [number, number][];
   /** Where its name starts, and the name as it fits there. */
   nx: number;
   name: string;
   /**
-   * The width of the focus ring its name shows, when kept in sight at the
-   * left edge: its mark, and the ring around it, may be left of the plot.
+   * The width of the focus ring its name shows, and when: `edge` while any of
+   * its marks holds the focus, its name kept in sight at the left edge (the
+   * mark, and the ring around it, may be left of the plot); `name` while the
+   * name itself does (a Character known only by Events); else none.
    */
-  ringW: number | null;
+  ringW: number;
+  ringOn: "edge" | "name" | null;
   top: number;
   fadeId: string;
   row: number;
@@ -82,6 +100,9 @@ function RowSubjectMark({
     <g
       data-testid="tl-subject"
       data-subject={it.id}
+      // Whose row an Event's mark is on, for a screen reader.
+      role="group"
+      aria-label={it.lane.title}
       data-type={it.type}
       data-row={row}
       data-top={top}
@@ -92,27 +113,69 @@ function RowSubjectMark({
       style={{ transform: `translateY(${top}px)` }}
       className={`group/subject${sliding ? " motion-safe:transition-transform motion-safe:duration-200" : ""}`}
     >
-      <LaneMark
-        p={p}
-        laneId={it.id}
-        mid={BAR_MID}
-        fadeId={fadeId}
-        // Its title and all its own Dates: the row shows one of them.
-        name={laneName(it.lane)}
-        onCluster={onCluster}
-        onPick={onPick}
-        onEnter={onEnter}
-        onLeave={onLeave}
-      />
+      {/* Under its marks: the line that makes them read as one person. */}
+      {joins.map(([x1, x2], i) => (
+        <line
+          key={i}
+          data-testid="tl-join"
+          x1={x1}
+          x2={x2}
+          y1={BAR_MID}
+          y2={BAR_MID}
+          stroke={`var(--c-${it.type})`}
+          strokeOpacity={0.45}
+          strokeWidth={1}
+          aria-hidden="true"
+          className="pointer-events-none"
+        />
+      ))}
+      {placed.map((p, j) => {
+        const own = p.marks.length === 1 && p.marks[0] === it.bar;
+        return (
+          <LaneMark
+            // By its first member, as `data-mark`: a zoom that merges or
+            // splits a Cluster keeps the element holding the focus.
+            key={p.marks[0].key}
+            p={p}
+            laneId={it.id}
+            mid={BAR_MID}
+            fadeId={`${fadeId}-${j}`}
+            // Its own bar says its title and all its own Dates; every other
+            // mark its own title and Date (`markName`).
+            name={own ? laneName(it.lane) : undefined}
+            own={own}
+            barH={p.barH}
+            onCluster={onCluster}
+            onPick={onPick}
+            onEnter={onEnter}
+            onLeave={onLeave}
+          />
+        );
+      })}
       <text
         data-testid="tl-subject-name"
         // It picks its Subject: no empty spot to add an Event on.
         data-nospot
-        // The mark names the Subject to a screen reader (`laneName`) already.
-        aria-hidden="true"
+        // Known only by Events, every mark picks an Event: the name is the
+        // Subject's stop, first in its Tab order (`NAME_STOP`). Otherwise its
+        // own mark names it to a screen reader (`laneName`) already.
+        {...(it.bar == null
+          ? {
+              "data-mark": NAME_STOP,
+              tabIndex: 0,
+              role: "button",
+              "aria-label": laneName(it.lane),
+              onKeyDown: (e: ReactKeyboardEvent) => {
+                if (!activates(e)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onPick({ kind: "subject", id: it.id }, true);
+              },
+            }
+          : { "aria-hidden": true })}
         x={nx}
         y={NAME_Y}
-        className={`cursor-pointer fill-foreground text-[11px] hover:underline${picked ? " font-semibold" : ""}`}
+        className={`peer/name cursor-pointer fill-foreground text-[11px] outline-none hover:underline${picked ? " font-semibold" : ""}`}
         onClick={(e) => {
           e.stopPropagation();
           onPick({ kind: "subject", id: it.id });
@@ -122,16 +185,16 @@ function RowSubjectMark({
         <title>{it.lane.title}</title>
         {name}
       </text>
-      {ringW != null && (
+      {ringOn != null && (
         <rect
           data-testid="tl-name-focus-ring"
           x={nx - 1}
-          y={1}
+          y={0}
           width={ringW}
-          height={15}
+          height={14}
           rx={3}
           strokeWidth={2}
-          className="pointer-events-none hidden fill-none stroke-ring group-has-[:focus-visible]/subject:inline"
+          className={`pointer-events-none hidden fill-none stroke-ring ${ringOn === "edge" ? "group-has-[:focus-visible]/subject:inline" : "peer-focus-visible/name:inline"}`}
         />
       )}
     </g>
@@ -141,32 +204,15 @@ function RowSubjectMark({
 type LaidRow = RowsLayout<RowSubject>["sections"][number]["rows"][number];
 
 /**
- * A Subject's mark placed at the view's `x`, where its footprint (bar or
- * name) starts and ends, and whether any of it reaches the plot `[left,
- * right]`: one that does not is not drawn unless kept.
- */
-export function placeSubject(
-  it: RowSubject,
-  x: (year: number) => number,
-  [left, right]: readonly [number, number],
-  ypp: number,
-) {
-  const [p] = placeMarks([it.bar], x, right);
-  const start = p.x2 == null ? p.x - POINT_R_PX : p.x;
-  const end = start + footprintPx(it, ypp);
-  return { p, start, end, reaches: end >= left && start <= right };
-}
-
-/**
  * A section's Subjects, each with its row, in an order no packing changes:
- * by where its bar starts, then by id. Drawn in the rows' order instead, a
- * repack would move their elements in the page, and a moved element jumps
- * to its new row rather than sliding there.
+ * by where its earliest mark starts, then by id. Drawn in the rows' order
+ * instead, a repack would move their elements in the page, and a moved
+ * element jumps to its new row rather than sliding there.
  */
 function bySpot(rows: LaidRow[]): { it: RowSubject; r: LaidRow }[] {
   return rows
     .flatMap((r) => r.items.map((it) => ({ it, r })))
-    .sort((a, b) => a.it.bar.from - b.it.bar.from || (a.it.id < b.it.id ? -1 : a.it.id > b.it.id ? 1 : 0));
+    .sort((a, b) => startOf(a.it) - startOf(b.it) || (a.it.id < b.it.id ? -1 : a.it.id > b.it.id ? 1 : 0));
 }
 
 export function TimelineRows({
@@ -245,18 +291,19 @@ export function TimelineRows({
   }, [sliding, packed]);
   const [left, right] = plot;
   /**
-   * One Subject placed: its mark, and its name in sight at the left edge, cut
+   * One Subject placed: its marks, and its name in sight at the left edge, cut
    * to its own room and at the plot's right edge. Null when nothing of it
    * reaches the plot, unless it is kept (`keep`, drawn clipped): a row stays
    * whole, only what is off screen is not drawn.
    */
   const place = (it: RowSubject) => {
-    const { p, start, end, reaches } = placeSubject(it, x, plot, ypp);
+    const { placed, joins, start, end, reaches } = placeSubject(it, x, plot, ypp);
     if (!reaches && !keep.has(it.id)) return null;
     const { x: nx, room } = nameX(start, end, left + 2);
     const name = nameAtRight(it.name, nx, Math.min(nx + room, right), widthOf);
-    const ringW = reaches && nx > start ? Math.max(widthOf(name), NAME_RING_MIN_PX) + 4 : null;
-    return { p, nx, name, ringW };
+    const ringW = Math.max(widthOf(name), NAME_RING_MIN_PX) + 4;
+    const ringOn: "edge" | "name" | null = reaches && nx > start ? "edge" : it.bar == null ? "name" : null;
+    return { placed, joins, nx, name, ringW, ringOn };
   };
   return (
     <>

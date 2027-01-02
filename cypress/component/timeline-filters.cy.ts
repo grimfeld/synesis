@@ -27,7 +27,7 @@ describe("Timeline search", () => {
     cy.get(subjects()).then(($s) => {
       cy.get(list).should("not.exist");
       cy.get(search).type("PÀUL");
-      cy.get(option).first().should("contain", "Paul").and("contain", "Character").and("contain", "c. 65 CE");
+      cy.get(option).first().should("contain", "Paul").and("contain", "Person").and("contain", "c. 65 CE");
       cy.get(option).then(($o) => {
         const titles = [...$o].map((o) => o.querySelector("[data-testid=tl-search-title]")!.textContent!);
         const starts = titles.map((t) => t.startsWith("Paul"));
@@ -55,9 +55,9 @@ describe("Timeline search", () => {
           expect(view($v).to).to.be.at.least(-1036);
           expect(view($v).span).to.be.below(200);
         });
-        cy.get("[data-testid=tl-back]").click();
+        cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($v) => expect(view($v)).to.deep.equal(all));
-        cy.get("[data-testid=tl-back]").should("be.disabled");
+        cy.get("[data-testid=tl-undo]").should("be.disabled");
         // Chosen again while picked, it still goes there.
         cy.get(pickLane).should("have.attr", "data-lane", david.id);
         cy.get(search).type("david{enter}");
@@ -77,6 +77,12 @@ describe("Timeline search", () => {
         expect(view($v).from).to.be.below(34);
         expect(view($v).to).to.be.above(34);
         expect(view($v).span).to.be.below(50);
+      });
+      // With "Only what's on screen", Paul's row stays for the Event on it,
+      // though his only Date, his death about 65 CE, is off screen.
+      cy.docByTitle("Paul").then((paul) => {
+        cy.get(`${laneOf(paul.id)} [data-testid=tl-mark][data-doc="${ev.id}"]`).should("exist");
+        cy.get(`${laneOf(paul.id)} [data-own=true]`).should("exist");
       });
     });
   });
@@ -395,6 +401,45 @@ describe("Timeline filter row", () => {
     cy.get(search).should("have.focus");
   });
 
+  it("shows each Character's reign on its row with the Places filter, nobody picked; a Date filter leaves it out", () => {
+    // The kings of a Place, each known by one Date and a reign recorded as
+    // an Event naming only him: added to the test's own Vault copy.
+    cy.bridge("create_document", { docType: "place", title: "Cy Samaria", fields: {} });
+    cy.bridge("create_document", { docType: "character", title: "Cy Omri", fields: { died: "c. 874 BCE" } });
+    cy.bridge("create_document", { docType: "character", title: "Cy Ahab", fields: { died: "853 BCE" } });
+    const reign = (title: string, king: string, start: string, end: string) =>
+      cy.bridge("create_document", {
+        docType: "event",
+        title,
+        fields: { start, end, place: "[[Cy Samaria]]", characters: [`[[${king}]]`] },
+      });
+    reign("Cy Reign of Omri", "Cy Omri", "885 BCE", "874 BCE");
+    reign("Cy Reign of Ahab", "Cy Ahab", "874 BCE", "853 BCE");
+    open();
+    choosePlace("Cy Samaria");
+    const kings = [
+      ["Cy Omri", "Cy Reign of Omri"],
+      ["Cy Ahab", "Cy Reign of Ahab"],
+    ];
+    for (const [king, title] of kings)
+      cy.docByTitle(king).then((k) =>
+        cy.docByTitle(title).then((r) => {
+          // A bar over its years, beside the point of his death.
+          cy.get(`${laneOf(k.id)} [data-testid=tl-mark][data-doc="${r.id}"] rect`).should("exist");
+          cy.get(`${laneOf(k.id)} [data-own=true]`).should("exist");
+          cy.get(`${eventsLane} [data-testid=tl-mark][data-doc="${r.id}"]`).should("not.exist");
+        }),
+      );
+    cy.get(pickLane).should("not.exist");
+    // The Dates filter on Died: the reigns' Dates are left out, and so are
+    // the reigns on the rows.
+    choose("tl-dates", "[data-value=died]");
+    cy.docByTitle("Cy Omri").then((k) => {
+      cy.get(`${laneOf(k.id)} [data-own=true]`).should("exist");
+      cy.get(`${laneOf(k.id)} [data-testid=tl-mark]`).should("have.length", 1);
+    });
+  });
+
   it("counts the undated only while a Period is set", () => {
     cy.bridge("create_document", { docType: "character", title: "Jael", fields: {} });
     open();
@@ -446,7 +491,7 @@ describe("Timeline filter row", () => {
     cy.get(tid("period")).click();
     cy.get(tid("period-use-view")).should("be.disabled");
     cy.get(tid("period-from")).type("1100{enter}");
-    cy.get(tid("tl-back")).should("be.disabled");
+    cy.get(tid("tl-undo")).should("be.disabled");
   });
 
   it("offers Clear filters, and Show for hidden matches, when nothing matches", () => {
@@ -648,9 +693,9 @@ describe("The Timeline's view and the Period", () => {
   const ends = (then: (from: number, to: number) => void) =>
     cy.get(strip).then(($s) => then(Number($s.attr("data-from")), Number($s.attr("data-to"))));
   const backOnce = (v: { from: number; to: number }) => {
-    cy.get(tid("tl-back")).click();
+    cy.get(tid("tl-undo")).click();
     shows(v);
-    cy.get(tid("tl-back")).should("be.disabled");
+    cy.get(tid("tl-undo")).should("be.disabled");
   };
   /** Set the Period on the Map, which moves nothing by itself. */
   const setOnMap = (from: string, to: string) => {
@@ -711,7 +756,7 @@ describe("The Timeline's view and the Period", () => {
       cy.get(tid("period-from")).clear().type("1200");
       closeFrom("period");
       shows({ from: -1209, to: -989 });
-      cy.get(tid("tl-back")).click();
+      cy.get(tid("tl-undo")).click();
       shows(V1100);
       cy.get(tid("period")).click();
       closeFrom("period");
@@ -785,7 +830,7 @@ describe("The Timeline's view and the Period", () => {
       // The Period counts as shown: it does not come back for it later.
       toTimeline();
       cy.get(pickLane).should("exist");
-      cy.get(tid("tl-back")).should("be.disabled");
+      cy.get(tid("tl-undo")).should("be.disabled");
     });
   });
 
@@ -814,7 +859,7 @@ describe("The Timeline's view and the Period", () => {
           // Already shown: coming back is no move.
           toTimeline();
           cy.get(subjects()).should("exist");
-          cy.get(tid("tl-back")).should("be.disabled");
+          cy.get(tid("tl-undo")).should("be.disabled");
         });
       });
     });
@@ -896,14 +941,14 @@ describe("The Timeline's view and the Period", () => {
       cy.get(tid("period-text")).should("have.text", "1100–1000 BCE");
       closeSheet();
       shows(V1100);
-      cy.get(tid("tl-back")).click();
+      cy.get(tid("tl-undo")).click();
       shows(all);
       cy.get(tid("tl-filter")).click();
       cy.get(tid("period-use-view")).click();
       cy.get(tid("period-from")).should("have.value", String(1 - all.from));
       closeSheet();
       shows(all);
-      cy.get(tid("tl-back")).should("be.disabled");
+      cy.get(tid("tl-undo")).should("be.disabled");
       // A tap with a year still being typed takes the years on screen too.
       cy.get(tid("tl-filter")).click();
       cy.get(tid("period-from")).clear().type("1100");

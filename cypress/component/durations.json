@@ -1,4 +1,5 @@
 {
+  "add-property.cy.ts": 9,
   "dashboard.cy.ts": 13,
   "dashboards.cy.ts": 12,
   "link-places.cy.ts": 31,
@@ -24,6 +25,7 @@
   "namedPlaces.cy.ts": 67,
   "new-event-place.cy.ts": 19,
   "pane-scroll.cy.ts": 11,
+  "people.cy.ts": 9,
   "place-duplicates.cy.ts": 20,
   "placeVerses.cy.ts": 22,
   "places.cy.ts": 18,

@@ -22,6 +22,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 import { markTitle, runsOnAttr, type Emphasis, type Lane, type Mark, type Placed } from "@/lib/timeline";
 import { TITLE_W, type TitleGroup } from "@/lib/timelineEventTitles";
 import { markName, type TimelinePick } from "@/lib/timelinePick";
+import { ROW_BAR_H } from "@/lib/timelineRows";
 import { useT } from "@/i18n";
 import { certaintyAttrs, pointLook, spanFill } from "@/components/CertaintyShapes";
 
@@ -62,7 +63,7 @@ export interface ClusterAt {
 }
 
 /** Enter or Space on a focused mark or name: what a click there does. */
-const activates = (e: ReactKeyboardEvent) => e.key === "Enter" || e.key === " ";
+export const activates = (e: ReactKeyboardEvent) => e.key === "Enter" || e.key === " ";
 
 /**
  * One placed mark: a bar for a span, a point, or a Cluster's count, centred
@@ -76,6 +77,8 @@ export function LaneMark({
   fadeId,
   ids = LANE_IDS,
   name,
+  own,
+  barH,
   onCluster,
   onPick,
   onEnter,
@@ -90,6 +93,10 @@ export function LaneMark({
   ids?: MarkTestIds;
   /** What a screen reader hears, when not the mark's own title and Date (`markName`). */
   name?: string;
+  /** A Subject's own bar or point on its packed row, among its other marks (`data-own`). */
+  own?: boolean;
+  /** A bar's height when drawn thinner over a longer one on a packed row (`placeRow`). */
+  barH?: number;
   onCluster: (p: Placed, at: ClusterAt) => void;
   /** A mark clicked: pick its Subject or Event; `keyboard` when with Enter. */
   onPick: (pick: TimelinePick, keyboard?: boolean) => void;
@@ -107,6 +114,8 @@ export function LaneMark({
   // here; one shown only on these Lanes reads like
   // the Lane's own Dates (ADR 0028).
   const onLane = m.echo === true;
+  // A bar's height: an echo's small, or thinner over a longer bar on a row.
+  const h = barH ?? (onLane ? 8 : ROW_BAR_H[0]);
   // A point over a span rides above the bar rather than on it.
   const cy = mid - (p.overSpan ? 7 : 0);
   const act = (el: Element, x: number, y: number, pointer: string, keyboard: boolean) => {
@@ -131,9 +140,9 @@ export function LaneMark({
       <rect
         data-testid="tl-focus-ring"
         x={p.x - 3}
-        y={mid - (onLane ? 4 : 7) - 3}
+        y={mid - h / 2 - 3}
         width={p.x2 - p.x + 6}
-        height={(onLane ? 8 : 14) + 6}
+        height={h + 6}
         rx={6}
         strokeWidth={2}
         className={ringClass}
@@ -157,6 +166,7 @@ export function LaneMark({
       data-docs={cluster ? p.marks.map((x) => x.doc.id).join(" ") : undefined}
       // Its first member, which keeps the focus when a zoom splits a Cluster.
       data-mark={m.key}
+      data-own={own ? "true" : undefined}
       {...(cluster ? {} : certaintyAttrs(m, p.x2 != null))}
       data-runs-on={runsOnAttr(p)}
       // An Event echoed small is reached on the Events Lane instead.
@@ -182,10 +192,10 @@ export function LaneMark({
       {p.x2 != null ? (
         <rect
           x={p.x}
-          y={mid - (onLane ? 4 : 7)}
+          y={mid - h / 2}
           width={p.x2 - p.x}
-          height={onLane ? 8 : 14}
-          rx={4}
+          height={h}
+          rx={Math.min(4, h / 2)}
           fill={bar?.fill}
         />
       ) : cluster ? (

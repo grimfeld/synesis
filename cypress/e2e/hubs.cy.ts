@@ -663,7 +663,7 @@ describe("Adding an Event from a Character's Hub", () => {
     cy.openApp();
     cy.openDoc("Jeremiah");
     cy.contains(row, "Cy commented").find("[data-testid=hub-event-remove]").click();
-    cy.contains("[data-sonner-toast]", "cannot change Characters in Cy commented").should("be.visible");
+    cy.contains("[data-sonner-toast]", "cannot change People in Cy commented").should("be.visible");
     cy.contains(row, "Cy commented").should("exist");
     fileSays("Cy commented", "the comment kept", (text) => text.includes("# who was there") && text.includes("[[Jeremiah]]"));
   });
@@ -891,7 +891,7 @@ describe("Places on a Character's Hub, Characters here on a Place's (spec #363)"
 
   it("adds a Character here from Jerusalem's Hub, in that Character's `places`, and takes Jeremiah out", () => {
     cy.openDoc("Jerusalem");
-    cy.get(add).should("contain", "Add Character").click();
+    cy.get(add).should("contain", "Add Person").click();
     cy.get(search).type("Timoth");
     cy.get(`${picker} [data-testid=picker-option]`).contains("Timothy").click();
     rowOf("Timothy").should("have.attr", "data-lifelong", "true");
@@ -906,7 +906,7 @@ describe("Places on a Character's Hub, Characters here on a Place's (spec #363)"
     cy.openDoc("Jerusalem");
     cy.get(add).click();
     cy.get(search).type("Baruch son of Neriah");
-    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "Create Character").click();
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "Create Person").click();
     rowOf("Baruch son of Neriah").should("exist");
     cy.docByTitle("Baruch son of Neriah").its("type").should("equal", "character");
     fileSays("Baruch son of Neriah", "Jerusalem written", (text) => text.includes('places: ["[[Jerusalem]]"]'));

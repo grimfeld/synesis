@@ -95,8 +95,7 @@ export const fr: Dict = {
   zoom_out: "Zoom arrière",
   zoom_fit: "Tout afficher",
   zoom_to_these: "Zoomer dessus",
-  tl_back: "Retour",
-  tl_back_title: "Revenir à la vue précédente",
+  tl_undo: "Annuler le zoom ou le déplacement",
   tl_range_years: (n: string, count: number) => `${n} an${count > 1 ? "s" : ""}`,
   tl_strip_label:
     "Bande d’ensemble : faites glisser la fenêtre pour parcourir les années, ses bords pour zoomer, cliquez ailleurs pour y centrer la vue",

@@ -243,10 +243,10 @@ describe("Events listed elsewhere carry their Date", () => {
     // The complaint this exists for: a Character with nothing dated showed no
     // Dates section, so the way to record a lifespan was to know that a
     // Property called `born` existed and to add it in the Properties panel.
-    cy.runCommand("New Character");
+    cy.runCommand("New Person");
     cy.get("[data-testid=new-doc-form] input").first().type("Jael");
     cy.get("[data-testid=new-doc-form]").contains("button", "Create").click();
-    cy.get("[data-testid=hub-header]").should("contain", "Character");
+    cy.get("[data-testid=hub-header]").should("contain", "Person");
     // Nothing is written until asked for: Add lifespan adds the pair.
     cy.get("[data-testid=date-input-born]").should("not.exist");
     cy.get("[data-testid=hub-dates] [data-testid=add-date]").click();
@@ -294,7 +294,7 @@ describe("Events listed elsewhere carry their Date", () => {
   });
 
   it("writes a Character's Span from the New dialog", () => {
-    cy.runCommand("New Character");
+    cy.runCommand("New Person");
     cy.get("[data-testid=new-doc-form] input").first().type("Deborah");
     cy.get("[data-testid=new-born]").type("c. 1280 BCE");
     cy.get("[data-testid=new-died]").type("c. 1200 BCE");
@@ -619,7 +619,7 @@ describe("An Event's Characters on its Hub", () => {
     cy.openDoc("Paul in Ephesus");
     cy.get(row).should("have.length", 2);
     // A list only adds: the button never says Change.
-    cy.get(add).should("contain", "Add Character").click();
+    cy.get(add).should("contain", "Add Person").click();
     cy.get(picker).should("have.attr", "data-shell", "popover");
     // Those already tied are not offered again.
     cy.get(search).type("Pau");
@@ -647,7 +647,7 @@ describe("An Event's Characters on its Hub", () => {
     cy.get(row).should("not.exist");
     cy.get(add).click();
     cy.get(search).type("Zerubbabel");
-    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "Create Character").click();
+    cy.get(`${picker} [data-testid=picker-create]`).should("contain", "Create Person").click();
     cy.get(row).should("have.length", 1).and("contain", "Zerubbabel").and("have.attr", "data-id");
     cy.docByTitle("Zerubbabel").its("type").should("equal", "character");
     fileSays("Return from exile", "Zerubbabel written", (text) => text.includes('characters: ["[[Zerubbabel]]"]'));
@@ -698,7 +698,7 @@ describe("An Event's Characters on its Hub", () => {
     cy.openDoc("Council at Troas");
     cy.get(row).should("have.length", 4);
     cy.get(`${row}[data-problem=no_page]`).should("contain", "[[Nobody Known]]").and("contain", "No page by this name");
-    cy.get(`${row}[data-problem=wrong_type]`).should("contain", "[[Ephesus]]").and("contain", "Not a Character");
+    cy.get(`${row}[data-problem=wrong_type]`).should("contain", "[[Ephesus]]").and("contain", "Not a Person");
     cy.get(`${row}[data-problem=not_a_link]`).should("contain", "Eutychus").and("contain", "Not a link to a page");
     cy.get(remove).should("have.length", 4);
     cy.get(`${row}[data-problem=no_page] ${remove}`).click();

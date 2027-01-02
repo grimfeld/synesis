@@ -1457,7 +1457,7 @@ export function MapView() {
   return (
     <div ref={view} className="flex h-full flex-col">
       <ViewHeader title={t.views.map} icon={<MapPin />} tutorials={{ kind: "map" }}>
-        <span className="hidden truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
+        <span className="hidden min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground md:inline">{places.length === 0 ? t.no_places : t.map_hint}</span>
         <div className="ml-auto flex items-center gap-1">
           {/* On a phone the row's search button opens it instead. */}
           {narrow === false && <MapSearch {...search} />}
