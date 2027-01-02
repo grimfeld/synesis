@@ -316,6 +316,25 @@ describe("Map cards on a page", () => {
     });
   });
 
+  it("opens a pin's card as a sheet inside a default-size card on a phone, its close button within reach", () => {
+    cy.viewport(390, 844);
+    idsOf("Rome").then((id) => {
+      openWithCards("Small map", [wideCard("c1", 0, { places: [id.Rome] }, 2)]);
+      wake("c1");
+      cy.get(`${cardSel("c1")} [data-testid=map] [data-testid=map-pin] .map-pin`).click({ force: true });
+      cardEl("c1").find("[data-testid=map-pin-card]").should("have.attr", "data-layout", "sheet");
+      cardEl("c1").then(($c) => {
+        const card = $c[0].getBoundingClientRect();
+        const map = $c[0].querySelector("[data-testid=map-card-map]")!.getBoundingClientRect();
+        const sheet = $c[0].querySelector("[data-testid=map-pin-card]")!.getBoundingClientRect();
+        const close = $c[0].querySelector("[data-testid=map-pin-card-close]")!.getBoundingClientRect();
+        expect(sheet.top, "the sheet starts inside the card's map").to.be.at.least(map.top - 1);
+        expect(close.top, "the close button below the card's top").to.be.at.least(card.top);
+        expect(close.bottom, "the close button above the card's bottom").to.be.at.most(card.bottom);
+      });
+    });
+  });
+
   it("lets the page scroll over a card on a phone; it moves only after a tap, and says a tap makes it move", () => {
     cy.viewport(390, 844);
     idsOf("Rome").then((id) => {
