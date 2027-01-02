@@ -3269,6 +3269,7 @@ impl Vault {
             Query::Regions => Answer::Regions(self.index.regions()?),
             Query::RoughBorders => Answer::Ids(self.rough_border_offers()?),
             Query::ListCard { choices } => Answer::ListCard(self.index.list_card(&choices)?),
+            Query::DashboardsAbout { id } => Answer::Docs(self.dashboards_about(&id)?),
         })
     }
 

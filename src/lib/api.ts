@@ -1379,7 +1379,8 @@ export type Query =
   | { kind: "borders" }
   | { kind: "regions" }
   | { kind: "roughBorders" }
-  | { kind: "listCard"; choices: ListChoices };
+  | { kind: "listCard"; choices: ListChoices }
+  | { kind: "dashboardsAbout"; id: string };
 
 /** What the index answered: a tag and the value under it. */
 interface Answer {
@@ -1756,6 +1757,13 @@ export const api = {
   /** What a Dashboard's List card shows for its choices (spec #616). */
   listCard: (choices: ListChoices) =>
     query<ListCard>({ kind: "listCard", choices }),
+  /**
+   * The Dashboards with a card, of any kind, set to the page `id` (a List's
+   * Source or Subject, a Document's page), by title (spec #634). A plain link
+   * to the page doesn't count.
+   */
+  dashboardsAbout: (id: string) =>
+    query<DocSummary[]>({ kind: "dashboardsAbout", id }),
   /**
    * Every Clipping with the Citation it names, newest first (ADR 0013).
    * `sourceId` narrows to one Source, for its Hub's Clippings section.
