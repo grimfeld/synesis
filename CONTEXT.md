@@ -75,7 +75,7 @@ _Avoid_: Reference (overloaded with Source), title (a Clipping has none)
 ### Things the writing points at
 
 **Subject**:
-A thing in the Bible's world or in its history since that Notes, Clippings and Compositions refer to. Every Subject has its own page with backlinks and a place in the graph. Subjects are either Scripture (Book, Chapter, Verse) or Topical (Place, Person, Concept, Event, Journey).
+A thing in the Bible's world or in its history since that Notes, Clippings and Compositions refer to. Every Subject has its own page with backlinks and a place in the graph. Subjects are either Scripture (Book, Chapter, Verse) or Topical (Place, Person, Concept, Event, Journey, Artifact).
 _Avoid_: Entity, topic page, node
 
 **Alias**:
@@ -150,6 +150,14 @@ _Avoid_: Relation (that joins two People), link, association
 **Concept**:
 An idea or theme the user studies across Scripture, such as grace or covenant. Created manually by the user.
 _Avoid_: Topic, theme, idea
+
+**Artifact** ("Artefact" in French):
+A physical thing that survives from the past and can be pointed to: a scroll, a codex, an inscription, a seal, a coin. Has a kind, one of five: manuscript, inscription, seal, coin, object. May have a main picture, a Date it was made, the Places where it was made and found, where it is kept, and the Passages it holds. Created manually by the user.
+_Avoid_: Find, discovery (the event of finding it), evidence and proof (what someone concludes from it), Source (someone's work about it)
+
+**Holds**:
+The Passages an Artifact physically contains, as the user lists them. Not a Mention, and not counted in Coverage: a scroll that holds all of Isaiah does not mean that the user studied all of Isaiah.
+_Avoid_: Contents, mentions
 
 **Event**:
 Something that happened in the Bible's world at a point or a Span in time, such as the Flood or Paul's stay in Ephesus. Has a Date, or a Span as `start` and `end`; may name a Place and People. Naming exactly one Person, it shows on that Person's Timeline only; naming none or several, on everyone's; the user may overrule either. Created manually by the user.
