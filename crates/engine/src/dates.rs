@@ -174,15 +174,17 @@ fn parse_range(text: &str) -> Option<Result<Parsed, DateError>> {
     use std::sync::LazyLock;
     static SEPARATOR: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)\s*[-–—]\s*|\s+(?:to|à)\s+").unwrap());
-    // Each separator tried reads the whole text again: past the length of
-    // any range people write, there is none to find.
-    if text.chars().count() > MAX_RANGE_CHARS {
+    // Each candidate reads the whole text again: past the length of any
+    // range people write, there is none to find.
+    if collapsed_chars(text) > MAX_RANGE_CHARS {
         return None;
     }
     let mut of_days = false;
-    // Every dash is a candidate: the one in "J.-C." makes no range, the one
-    // between the years does.
-    for sep in SEPARATOR.find_iter(text) {
+    // Each dash is a candidate: the one in "J.-C." makes no range, the one
+    // between the years does. Only the first few are tried: a range people
+    // write has at most one dash inside "J.-C." on each side and the one
+    // joining them.
+    for sep in SEPARATOR.find_iter(text).take(MAX_SEPARATORS) {
         let (left, right) = (&text[..sep.start()], &text[sep.end()..]);
         match range_of(left, right) {
             Ok(parsed) => return Some(parsed),
@@ -193,9 +195,18 @@ fn parse_range(text: &str) -> Option<Result<Parsed, DateError>> {
     of_days.then_some(Err(DateError::RangeOfDays))
 }
 
-/// The longest text read as a range, notes removed: "c. 1513 av. J.-C. ? –
-/// c. 1473 av. J.-C. ?" is 41.
-const MAX_RANGE_CHARS: usize = 64;
+/// How many separators a range's text is tried at, from its start.
+const MAX_SEPARATORS: usize = 8;
+
+/// The longest text read as a range, notes removed and runs of spaces
+/// counted as one: well above the longest spelling people write, "environ
+/// IIIe siècle avant notre ère – environ IIe siècle avant notre ère" (72).
+const MAX_RANGE_CHARS: usize = 256;
+
+/// The length of `text` with each run of whitespace counted as one space.
+fn collapsed_chars(text: &str) -> usize {
+    text.split_whitespace().map(|w| w.chars().count() + 1).sum()
+}
 
 /// Why two halves of a text make no range.
 enum Refusal {
@@ -1352,6 +1363,17 @@ mod tests {
         use DateError::*;
         assert_eq!(read("Nisan 14-33"), Err(NoEra));
         assert_eq!(read("April 1–30"), Err(NoEra));
+    }
+
+    #[test]
+    fn a_long_french_range_with_c_on_each_side_is_read() {
+        use Certainty::*;
+        for s in [
+            "c. IIIe siècle avant Jésus-Christ à c. IIe siècle avant Jésus-Christ",
+            "environ IIIe siècle avant notre ère – environ IIe siècle avant notre ère",
+        ] {
+            assert_eq!(range(s), (-299, -100, Approximate), "{s}");
+        }
     }
 
     #[test]
