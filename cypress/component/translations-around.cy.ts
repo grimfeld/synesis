@@ -50,8 +50,12 @@ describe("The Timeline's Translations section", () => {
     cy.resetTimelineFilters();
   });
 
-  it("sits below every other section, titled Translations, holding each dated Translation and no undated one", () => {
-    cy.get("[data-testid=tl-section]").last().should("have.attr", "data-kind", "translation");
+  it("sits below every other section but the Artifacts, titled Translations, holding each dated Translation and no undated one", () => {
+    // Only the Artifacts' section comes after it (spec #669).
+    cy.get("[data-testid=tl-section]").then(($s) => {
+      const kinds = [...$s].map((s) => s.getAttribute("data-kind"));
+      expect(kinds.slice(kinds.indexOf("translation") + 1)).to.deep.equal(["artifact"]);
+    });
     cy.get(title).should("have.text", "Translations");
     // Every Subject its rows hold, drawn or off screen.
     const held = () =>

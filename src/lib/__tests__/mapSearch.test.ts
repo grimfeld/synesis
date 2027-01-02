@@ -20,6 +20,7 @@ const doc = (title: string, type: DocType = "place", at: [number, number] | null
   first_verse: null,
   start: null,
   end: null,
+  artifact_kind: null,
 });
 
 const alias = (d: DocSummary, name: string): NameEntry => ({ name, id: d.id, type: d.type, alias: true });
