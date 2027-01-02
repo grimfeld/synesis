@@ -414,6 +414,12 @@ fn dispatch(app: &AppHandle, cmd: &str, a: Value) -> Result<Value, String> {
         "history" => ok(history(state, arg(&a, "id")?)?),
         "get_board" => ok(get_board(state, arg(&a, "id")?)?),
         "save_board" => ok(save_board(state, arg(&a, "id")?, arg(&a, "board")?)?),
+        "get_dashboard" => ok(get_dashboard(state, arg(&a, "id")?)?),
+        "save_dashboard" => ok(save_dashboard(
+            state,
+            arg(&a, "id")?,
+            arg(&a, "dashboard")?,
+        )?),
         "export_board" => ok(export_board(
             arg(&a, "path")?,
             arg(&a, "data")?,

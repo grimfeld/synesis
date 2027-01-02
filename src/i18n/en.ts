@@ -29,6 +29,7 @@ export const en = {
     concept: "New Concept",
     event: "New Event",
     journey: "New Journey",
+    dashboard: "New Dashboard",
     other: "New document",
   },
   types: {
@@ -44,6 +45,7 @@ export const en = {
     concept: "Concept",
     event: "Event",
     journey: "Journey",
+    dashboard: "Dashboard",
     other: "Other",
   },
   types_plural: {
@@ -59,6 +61,7 @@ export const en = {
     concept: "Concepts",
     event: "Events",
     journey: "Journeys",
+    dashboard: "Dashboards",
     other: "Other",
   },
   scripture: "Scripture",
@@ -74,6 +77,7 @@ export const en = {
     timeline: "Timeline",
     coverage: "Coverage",
     "family-tree": "Family tree",
+    dashboards: "Dashboards",
     settings: "Settings",
   },
   /** `mod` is the platform's zoom key: "⌘" on a Mac, "Ctrl" elsewhere. */
@@ -739,6 +743,18 @@ export const en = {
     "The Diagram could not be saved. Your change is kept here and will be saved with your next edit.",
   board_load_failed: "The Diagram could not be read from the Vault.",
   board_load_retry: "Try again",
+  /** A Dashboard's own page (spec #614): its Edit toggle, introduction and cards. */
+  dashboard: {
+    edit: "Edit",
+    intro: "Introduction",
+    intro_placeholder: "Write an introduction: what this study is about and what it gathers.",
+    cards: "Cards",
+    cards_unreadable: "This Dashboard's cards file could not be read. It is left as it is.",
+    cards_retry: "Try again",
+    save_failed: "This change could not be saved.",
+    list_empty: "No Dashboards yet. A Dashboard gathers what you chose for one study, to open again later.",
+    list_label: "Dashboards, the last used on this Device first",
+  },
   reading_trail: "Reading trail",
   no_trail: "Nothing cited from this Source yet.",
   child_sources: "Contains",

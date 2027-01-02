@@ -94,6 +94,8 @@ export type Dialog =
       open?: boolean;
       /** Told the new document's id once it is made: the Map's New Place here shows its pin whatever the filters say. */
       onCreated?: (id: string) => void;
+      /** Where the focus goes when the dialog closes without making anything: the button that opened it. */
+      returnFocus?: HTMLElement | null;
     }
   | { kind: "quick" }
   /**

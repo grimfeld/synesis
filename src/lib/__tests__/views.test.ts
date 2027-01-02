@@ -16,7 +16,7 @@ describe("the view registry", () => {
   });
 
   it("keeps the sidebar's order, with Settings out of it", () => {
-    expect(SIDEBAR_VIEWS).toEqual(["home", "timeline", "coverage", "graph", "library", "clippings", "map", "family-tree"]);
+    expect(SIDEBAR_VIEWS).toEqual(["home", "timeline", "coverage", "graph", "library", "clippings", "map", "family-tree", "dashboards"]);
     expect(VIEW_KINDS.at(-1)).toBe("settings");
   });
 

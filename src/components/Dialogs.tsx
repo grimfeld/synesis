@@ -145,6 +145,7 @@ export function Dialogs() {
           folder={d.folder}
           open={d.open}
           onCreated={d.onCreated}
+          returnFocus={d.returnFocus}
           onClose={close}
         />
       );
@@ -1487,6 +1488,7 @@ const TYPE_FIELDS: Record<
   book: null,
   chapter: null,
   verse: null,
+  dashboard: null,
   other: null,
 };
 
@@ -1558,6 +1560,7 @@ function NewDocument({
   folder,
   open = true,
   onCreated,
+  returnFocus,
   onClose,
 }: {
   type?: DocType;
@@ -1570,6 +1573,8 @@ function NewDocument({
   open?: boolean;
   /** Told the new document's id once it is made. */
   onCreated?: (id: string) => void;
+  /** Focused when the dialog closes without opening a page (Cancel, Escape). */
+  returnFocus?: HTMLElement | null;
   onClose: () => void;
 }) {
   const s = useStore();
@@ -1779,7 +1784,7 @@ function NewDocument({
       focusOnOpen={titleRef}
       onClose={onClose}
       onCloseAutoFocus={(e) => {
-        const land = afterClose.current;
+        const land = afterClose.current ?? (returnFocus?.isConnected ? () => returnFocus.focus() : null);
         if (!land) return;
         e.preventDefault();
         land();
