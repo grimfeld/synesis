@@ -14,5 +14,5 @@ Looking at something else no longer means losing the pages you had open. On a co
 - Tabs need the room for two Panes. A phone has none. In a window too narrow for two Panes, only the tab in use shows; widen the window, or close the sidebar or the side panel, and the row comes back with every tab.
 - The same page can be open in several tabs. Every copy shows the same text, and what you type is saved before you leave its tab.
 - With many tabs or long titles, the titles are cut short and the row scrolls.
-- Tabs are for what is open now, and stay on this Device. The app opens again on the Panes of the tab that was shown.
+- Tabs are for what is open now, and stay on this Device. When the app opens again, every tab comes back with its Panes, and the tab that was shown is shown. Only the main window’s tabs are kept.
 - A window opened with [Open in new Window](command:window.open) has tabs of its own.
