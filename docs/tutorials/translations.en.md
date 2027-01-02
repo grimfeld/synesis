@@ -6,7 +6,7 @@ A Translation is a text of the Bible in one language, followed as a step in its 
 2. Under **Language** on its page, write the language in your own words, such as "Latin" or "Hebrew and Aramaic", and press Enter. Under **Dates**, give it a **Start** and an **End** with their era, such as "382 CE" and "c. 405 CE". Either may be a range or a century, such as "250–150 BCE" or "3rd century BCE". The Dates and the Language then show under the title; an empty Language shows nothing there.
 3. For a text in the languages the Bible was written in, such as the Masoretic Text, tick **Original-language text**. The page then says **Original-language text** instead of **Translation**. Untick it to say **Translation** again.
 4. Find your Translations again: the sidebar has a **Translations** group, and [Go to Timeline](command:nav.timeline) shows every dated one in a **Translations** section, below all the others but the **Artifacts**. Click the section's title to fold it to one line, such as "Translations · 3"; **Kinds** hides it. On [Go to Graph](command:nav.graph), Translations have their own colour.
-5. Try it once: make a page for a Translation you are studying, with its Language and a Start, then open [Go to Timeline](command:nav.timeline) and find it in the **Translations** section.
+5. Try it once: make a page for a Translation you are studying, with its Language and a Start, then open [Go to Timeline](command:nav.timeline) and find it in the **Translations** section. The Timeline opens on the years up to about 100 CE, so press **Fit all** to see a later one, such as the Vulgate.
 
 ## Good to know
 

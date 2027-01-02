@@ -287,6 +287,11 @@ describe("Timeline", () => {
 
   it("moves, scrolls, zooms and fits with the keys on the focused Timeline, never in a field", () => {
     cy.get("[data-testid=nav-timeline]").click();
+    // From Fit all, which 0 shows: the Timeline opens short of it (#680).
+    cy.get("[data-testid=tl-fit]").click();
+    cy.get("[data-testid=tl-strip]").then(($s) =>
+      cy.get(plot).should("have.attr", "data-to", $s.attr("data-to")),
+    );
     cy.get(plot).then(($svg) => {
       const all = view($svg);
       cy.get("[data-testid=timeline]").focus().type("+");
@@ -374,6 +379,11 @@ describe("Timeline", () => {
 
   it("moves and zooms the view from the Overview strip, whatever the filters", () => {
     cy.get("[data-testid=nav-timeline]").click();
+    // From Fit all: the Timeline opens short of it, about 100 CE (#680).
+    cy.get("[data-testid=tl-fit]").click();
+    cy.get("[data-testid=tl-strip]").then(($s) =>
+      cy.get(plot).should("have.attr", "data-to", $s.attr("data-to")),
+    );
     cy.get(plot).then(($svg) => {
       const all = view($svg);
       // The strip runs over the years Fit all shows, its window the whole of it.
@@ -480,7 +490,8 @@ describe("Timeline", () => {
     cy.get("[data-testid=nav-timeline]").click();
     cy.get("[data-testid=tl-undo]").should("be.disabled");
     cy.get(plot).then(($svg) => {
-      const all = view($svg);
+      // The opening view, where the last Back returns, not Fit all (#680).
+      const opening = view($svg);
       cy.get("[data-testid=tl-zoom-in]").click();
       cy.get("[data-testid=tl-undo]").should("not.be.disabled");
       cy.get(plot).then(($z) => {
@@ -496,7 +507,7 @@ describe("Timeline", () => {
         cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
         cy.get("[data-testid=tl-undo]").click();
-        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(opening));
         cy.get("[data-testid=tl-undo]").should("be.disabled");
         cy.get("h1").should("contain", "Timeline");
       });
@@ -518,14 +529,26 @@ describe("Timeline", () => {
         // The bridge's writes do not reach the open page: reload it.
         cy.openApp();
         cy.get("[data-testid=nav-timeline]").click();
-        cy.get(plot).should(($z) => {
-          expect(view($z).from).to.equal(-4999);
-          expect(view($z).to).to.equal(2500);
+        // It opens short of 2490 CE (#680): Fit all is one step from there.
+        cy.get(plot).should(($o) => {
+          expect(view($o).from).to.equal(-4999);
+          expect(view($o).to).to.be.lessThan(2490);
         });
-        // From Fit all, Zoom out at the limits and Fit all again change nothing.
-        cy.get("[data-testid=tl-zoom-out]").click();
-        cy.get("[data-testid=tl-fit]").click();
-        cy.get("[data-testid=tl-undo]").should("be.disabled");
+        cy.get(plot).then(($o) => {
+          const opening = view($o);
+          cy.get("[data-testid=tl-fit]").click();
+          cy.get(plot).should(($z) => {
+            expect(view($z).from).to.equal(-4999);
+            expect(view($z).to).to.equal(2500);
+          });
+          // From Fit all, Zoom out at the limits and Fit all again change
+          // nothing: one Back returns to the opening view, and that is all.
+          cy.get("[data-testid=tl-zoom-out]").click();
+          cy.get("[data-testid=tl-fit]").click();
+          cy.get("[data-testid=tl-undo]").click();
+          cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(opening));
+          cy.get("[data-testid=tl-undo]").should("be.disabled");
+        });
         cy.bridge("delete_document", { id: late.id });
         cy.bridge("delete_document", { id: early.id });
       });

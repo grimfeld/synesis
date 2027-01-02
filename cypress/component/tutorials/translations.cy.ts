@@ -124,9 +124,12 @@ describe("Tutorial: Translations", () => {
     cy.get("[data-testid=graph-type-translation]").should("contain", "Translations").and("have.attr", "data-state", "on");
     cy.tutorialNext();
 
-    // 5. Try it once: the new Translation is in the Timeline's section.
+    // 5. Try it once: the new Translation is in the Timeline's section, once
+    // Fit all shows the years after about 100 CE it opens on (#680).
     cy.tutorialStep(4);
     cy.tutorialCommand("nav.timeline");
+    cy.docByTitle<Doc>("Peshitta").then((peshitta) => held().should("not.include", peshitta.id));
+    cy.get("[data-testid=tl-fit]").click();
     cy.docByTitle<Doc>("Peshitta").then((peshitta) => {
       cy.docByTitle<Doc>("Vulgate").then((vulgate) => {
         held().should("include.members", [peshitta.id, vulgate.id]);

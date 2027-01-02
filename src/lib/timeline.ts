@@ -596,14 +596,44 @@ function drawable(m: Mark): boolean {
  * end outside counts up to the limit, where it is drawn to.
  */
 export function vaultExtent(lanes: Lane[], fallback: View = [-2000, 100]): View {
+  const ys = drawnYears(lanes);
+  if (ys.length === 0) return fallback;
+  return paddedInLimits(Math.min(...ys), Math.max(...ys));
+}
+
+/** The years the drawable marks start and end on, each kept inside the limits. */
+function drawnYears(lanes: Lane[]): number[] {
   const [lo, hi] = TIMELINE_LIMITS;
   const clamp = (y: number) => Math.min(Math.max(y, lo), hi);
-  const ys = lanes.flatMap((l) =>
+  return lanes.flatMap((l) =>
     l.marks.filter(drawable).flatMap((m) => [clamp(m.from), clamp(markEnd(m))]),
   );
+}
+
+/** `padded`, never past a limit. */
+function paddedInLimits(a: number, b: number): View {
+  const [lo, hi] = TIMELINE_LIMITS;
+  const [pa, pb] = padded(a, b);
+  return [Math.max(pa, lo), Math.min(pb, hi)];
+}
+
+/** Where the opening view ends when the Vault has later Dates: the Bible's years. */
+export const OPENING_END = 100;
+
+/**
+ * The years the Timeline opens on (PLAN §16): from the earliest Date to about
+ * 100 CE, whatever the kinds of Subject, padded as the Vault extent is. A
+ * Vault with nothing after 100 CE, or whose first Date is after 1 CE, opens
+ * on all its Dates: the Vault extent, which Fit all shows. Build it from the
+ * Lanes before any filter, as `vaultExtent`.
+ */
+export function openingView(lanes: Lane[], fallback: View = [-2000, 100]): View {
+  const ys = drawnYears(lanes);
   if (ys.length === 0) return fallback;
-  const [a, b] = padded(Math.min(...ys), Math.max(...ys));
-  return [Math.max(a, lo), Math.min(b, hi)];
+  const first = Math.min(...ys);
+  const last = Math.max(...ys);
+  if (first > 1 || last <= OPENING_END) return paddedInLimits(first, last);
+  return paddedInLimits(first, OPENING_END);
 }
 
 /**

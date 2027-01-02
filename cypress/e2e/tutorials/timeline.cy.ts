@@ -194,7 +194,13 @@ describe("Tutorial: Timeline", () => {
       cy.get("[data-testid=nav-coverage]").click();
       cy.get("[data-testid=nav-timeline]").click();
       cy.get("[data-testid=tl-undo]").should("be.disabled");
-      cy.get(plot).should(($z) => expect(view($z)).to.deep.equal(all));
+      // It opens again on the Bible's years, short of Fit all (#680).
+      cy.get(plot).should(($z) => {
+        expect(view($z).from).to.be.within(all.from, all.from + 0.1 * all.span);
+        expect(view($z).to).to.be.lessThan(all.to);
+      });
+      cy.get(plot).then(($o) => {
+      const opening = view($o);
       cy.get("[data-testid=tl-zoom-in]").click();
       cy.get(plot).then(($z) => {
         const zoomed = view($z);
@@ -209,7 +215,7 @@ describe("Tutorial: Timeline", () => {
         cy.get("[data-testid=tl-undo]").click();
         cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(zoomed));
         cy.get("[data-testid=tl-undo]").click();
-        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(all));
+        cy.get(plot).should(($b) => expect(view($b)).to.deep.equal(opening));
         cy.get("[data-testid=tl-undo]").should("be.disabled");
         cy.get("h1").should("contain", "Timeline");
         // Back, the straight arrow in the header as the step's Command link,
@@ -219,6 +225,7 @@ describe("Tutorial: Timeline", () => {
         cy.get("h1").should("contain", "Coverage");
         cy.get("[data-testid=view-forward]").click();
         cy.get("h1").should("contain", "Timeline");
+      });
       });
     });
     cy.tutorialNext();
