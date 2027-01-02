@@ -180,6 +180,9 @@ export interface TieProperty {
   shape: TieShape;
 }
 
+/** A Translation's Made from (spec #686): its own section, `DescentSection`. */
+export const MADE_FROM: TieProperty = { key: "made_from", type: "translation", shape: { list: true } };
+
 /**
  * The tie sections each type's Hub shows, in order: an Event's Place, then
  * its Characters; a Translation's Made from. Every other type keeps these in
@@ -190,8 +193,7 @@ export const HUB_TIES: Partial<Record<DocType, TieProperty[]>> = {
     { key: "place", type: "place", shape: {} },
     { key: "characters", type: "character", shape: { list: true } },
   ],
-  // A Translation's Made from (spec #686): its own section, `DescentSection`.
-  translation: [{ key: "made_from", type: "translation", shape: { list: true } }],
+  translation: [MADE_FROM],
 };
 
 /**

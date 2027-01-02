@@ -12,7 +12,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api, type Descent, type DocSummary, type DocumentPayload } from "@/lib/api";
 import { madeFromLeftOut } from "@/lib/descent";
-import { HUB_TIES, addTie, tieEntry, type TieRow } from "@/lib/tieList";
+import { MADE_FROM, addTie, tieEntry, type TieRow } from "@/lib/tieList";
 import { useStore } from "@/lib/store";
 import { useTieWrite } from "@/lib/useTieWrite";
 import { useT } from "@/i18n";
@@ -21,8 +21,6 @@ import { PanelTitle } from "@/components/Field";
 import { PickerShell } from "@/components/PickerShell";
 import { TIE_CHIP, TieSection, TypePicker, type LeftOutTie, type TiePickerProps } from "@/components/TieSection";
 import { Button } from "@/components/ui/button";
-
-const MADE_FROM = HUB_TIES.translation![0];
 
 /** The Translation picker: search by title or Alias, or "Create Translation “X”". */
 function TranslationPicker(p: TiePickerProps) {
