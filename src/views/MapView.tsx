@@ -67,7 +67,6 @@ import { filterKeyOf, useMapFollow } from "./useMapFollow";
 import { useClearMapFilters } from "@/lib/useClearMapFilters";
 import { useTagsByDoc } from "@/lib/useTagsByDoc";
 import { sliderExtent } from "@/lib/periodSlider";
-import { timelineRows } from "@/lib/timelineFilters";
 import { lastYearOf, yearOf } from "@/lib/timeline";
 import { canDrawMap, createMap, LngLatBounds, MAX_ZOOM, mapWords, placeHeight, type AtlasMap, type MapWords, type MlMap } from "@/lib/maplibre";
 import { cardContents, heightLine, pinCard } from "@/lib/mapCard";
@@ -412,8 +411,9 @@ export function MapView({ card: cardMode }: { card?: MapCardMode } = {}) {
         api.regions(),
         api.docTags(),
       ]);
-      // The Timeline's rows, so the Period slider spans the same years.
-      return { rows: timelineRows(rows), links, ties, members, docTags };
+      // Every Date row, as the Timeline draws them, so the Period slider
+      // spans the same years (an Artifact's Made too, spec #669).
+      return { rows, links, ties, members, docTags };
     },
   });
   // A card's, as the main Map keeps them; the shared Tags' choices are the main Map's alone.

@@ -26,6 +26,7 @@ import {
   NO_HISTORY,
   panView,
   recordView,
+  sameView,
   type View,
   type ViewHistory,
   zoomAround,
@@ -45,6 +46,8 @@ import {
 import { yearsPerPx } from "@/lib/timelineRows";
 import { capture } from "@/lib/usePanZoom";
 
+/** The `range` that shows the opening view. */
+const OPENING = "opening";
 /** ← → move this share of the years on screen. */
 const KEY_PAN = 0.1;
 /** ↑ ↓ scroll this many Lanes. */
@@ -57,6 +60,8 @@ export interface TimelineViewInput {
   host: RefObject<HTMLDivElement | null>;
   /** The Vault extent, which Fit all shows. */
   extent: View;
+  /** The years the Timeline opens on (`openingView`), until the first move. */
+  opening: View;
   /** Whether there is anything to move through; with no Lanes, input does nothing. */
   enabled: boolean;
   /** The room left of the plot (the plot has no margin of names), and the plot's width, in pixels. */
@@ -79,6 +84,7 @@ export interface TimelineViewInput {
 export function useTimelineView({
   host,
   extent,
+  opening,
   enabled,
   gutter,
   plotW,
@@ -87,8 +93,10 @@ export function useTimelineView({
   onHintShown,
   onHold,
 }: TimelineViewInput) {
-  // The view, or null to show the Vault extent (Fit all). In memory only.
-  const [range, setRange] = useState<View | null>(null);
+  // The view, null to show the Vault extent (Fit all), or OPENING for the
+  // opening view, which follows the Dates as they load until the first move.
+  // In memory only.
+  const [range, setRange] = useState<View | null | typeof OPENING>(OPENING);
   // The views Undo zoom or move returns to; its button reads it (`goBack`, `canGoBack`).
   const [history, setHistory] = useState<ViewHistory>(NO_HISTORY);
   // Each press, pinch and wheel burst gets its own id: one gesture, one step of Undo zoom or move.
@@ -125,7 +133,11 @@ export function useTimelineView({
   }, []);
   useEffect(() => cancelHold, [cancelHold]);
 
-  const [from, to] = range ?? extent;
+  // The opening view as a view of its own, or null when it is the extent: so
+  // Back to it shows the extent as Fit all does.
+  const openingRange = sameView(opening, extent) ? null : opening;
+  const shown = range === OPENING ? openingRange : range;
+  const [from, to] = shown ?? extent;
   // The packing's zoom, held while a wheel burst or a pinch zooms: null when
   // no zoom goes on, and the rows follow the view.
   const [held, setHeld] = useState<number | null>(null);
@@ -154,10 +166,10 @@ export function useTimelineView({
   const move = useCallback(
     (next: View | null, gesture?: string) => {
       const after = next && clampView(next);
-      setHistory((h) => recordView(h, range, after, extent, gesture));
+      setHistory((h) => recordView(h, shown, after, extent, gesture));
       setRange(after);
     },
-    [range, extent],
+    [shown, extent],
   );
   /** Undo zoom or move: the view before the last move or zoom; it records nothing itself. */
   const undo = () => {

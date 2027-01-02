@@ -3,6 +3,7 @@
 // store so they can navigate and open dialogs; editor commands act on the
 // mounted editor.
 import { useMemo } from "react";
+import { flushSync } from "react-dom";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft,
@@ -127,7 +128,10 @@ export function paneCommands(
       icon: SquareSplitHorizontal,
       keywords: "pane split side by side two documents beside open other",
       run: () => {
-        s.openInOther(s.view);
+        // Run from the palette's timeout, React would render the new Pane in
+        // a task of its own, which the next frame, where the focus moves, can
+        // beat on a busy machine: the focus would stay in this Pane.
+        flushSync(() => s.openInOther(s.view));
         focusOpenedPane();
       },
     });
