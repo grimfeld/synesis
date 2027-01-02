@@ -157,6 +157,10 @@ pub enum Query {
     /// cannot be one (ADR 0024), and every Relation (PLAN §32). The other
     /// direction is derived by the UI.
     Kinship,
+    /// One Translation's Descent (CONTEXT.md): what it was made from as
+    /// written, the Translations made from it, read from the other side, and
+    /// the links left out with why. Empty for any other page.
+    Descent { id: String },
     /// Every Journey with its Stops in travel order (ADR 0010).
     Journeys,
     /// Tags, Books and mention counts per Place, for the Map's filters.
@@ -225,6 +229,7 @@ pub enum Answer {
     EventCharacters(Vec<EventCharacters>),
     PlaceTies(Vec<PlaceTie>),
     Kinship(crate::kinship::Kinship),
+    Descent(crate::descent::Descent),
     DocTags(Vec<DocTag>),
     Journeys(Vec<Journey>),
     PlaceFacts(Vec<PlaceFact>),
@@ -356,6 +361,7 @@ mod wire_tests {
             Query::ListCard {
                 choices: ListChoices::default(),
             },
+            Query::Descent { id: "x".into() },
             Query::VerseCoverage {
                 book: 1,
                 chapter: 1,
