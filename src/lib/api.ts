@@ -391,6 +391,8 @@ export interface Graph {
 export interface SearchHit {
   doc: DocSummary;
   snippet: string;
+  /** Where `snippet` comes from: the page's text, or an Artifact's Kept at when only that matched. */
+  field: "text" | "kept_at";
 }
 
 /**

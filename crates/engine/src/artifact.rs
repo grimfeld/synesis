@@ -67,6 +67,16 @@ pub fn kind(fm: &Map<String, Value>) -> Option<ArtifactKind> {
         .and_then(ArtifactKind::parse)
 }
 
+/// Where the thing is kept, as the search reads it: the `kept_at` text, or
+/// the texts of a list joined by commas.
+pub fn kept_at(fm: &Map<String, Value>) -> String {
+    string_list(fm.get("kept_at"))
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// What the `holds` list of these front-matter fields holds, in its order,
 /// blank items left out. A single text is one item.
 pub fn holds(fm: &Map<String, Value>) -> Vec<Held> {

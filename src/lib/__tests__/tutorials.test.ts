@@ -193,6 +193,13 @@ describe("tutorialsFor", () => {
     expect(FEATURE_TUTORIALS).toContain("tabs");
   });
 
+  it("offers the Artifacts Tutorial first on an Artifact's page, and on no other", () => {
+    expect(tutorialsFor({ kind: "hub", type: "artifact" })[0]).toBe("artifacts");
+    expect(tutorialsFor({ kind: "hub", type: "artifact" })).toContain("hubs");
+    expect(tutorialsFor({ kind: "hub", type: "concept" })).not.toContain("artifacts");
+    expect(FEATURE_TUTORIALS).toContain("artifacts");
+  });
+
   it("lists nothing twice", () => {
     for (const p of places) {
       const ids = tutorialsFor(p, "mac");

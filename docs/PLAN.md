@@ -110,6 +110,7 @@ Bible text, Notes copied into Compositions, resurfacing / spaced review, browser
   **Built (2026-10-13): the local graph.** `{ kind: "graph", focus }` is the Graph view cut to one document and its neighbours, either direction, at depth 1 or 2 (`src/lib/graph.ts`), from the same whole-graph query, so there is one notion of an edge. Reached by the "Open local graph" Command and a header button on Writing and Hub pages (the Command only, on a phone's Hub). A Scripture page is drawn at its own level, where it has a node, without changing the remembered level; the document is circled and never filtered away by the type buttons.
 - Search: SQLite full-text over titles and bodies, filterable by type.
   **Built (2026-10-13):** `Query::Search` takes `types`; the palette narrows by a `type:` token (`type:composition endurance`, also in the app language's names) or by the chips under the box, which only edit that token, so the query text stays the whole state as `>` already is (§12.4). Scripture is one chip for Book, Chapter and Verse pages; a chip with no words lists that kind, newest first. Logic in `src/lib/paletteQuery.ts`.
+  **Built (spec #667):** an Artifact's Kept at is searched too, in its own column of the search table (`docs_fts.kept_at`), so unlinked mentions and everything else that reads the text never see it; no other fact is searched. A hit found by Kept at alone shows its words under a Kept at label (`SearchHit.field`).
 - Mobile uses the same responsive UI, not a separate app.
 
 ## 11. Known risks
@@ -866,6 +867,7 @@ it explains.
     (editor, Hub) followed with ADR 0019, after Properties & Dates. Tidying
     Places (Map, Place Hub) followed with §50, after Map & Journeys. Dashboards
     (Dashboards, a Dashboard's page) followed with §59, after Coverage.
+    Artifacts (an Artifact's page) followed with §61, after Hubs & Backlinks.
 11. **Progress**: per Device, keyed by Tutorial id (not language): the step
     reached and whether it was finished. Kept in the webview's local storage,
     like Source mode, not in the engine's settings: it is a convenience of the
@@ -2170,3 +2172,29 @@ Engine: `crates/engine/tests/dashboards.rs` (make, reopen, rename, move, delete,
 ### Out of scope
 
 The card grid, Edit mode for cards and every kind of card (parts 2 and 3 of #583); Map and Timeline cards and the pinned card (later specs); sharing, printing or versions of a Dashboard.
+
+## 61. Artifacts (spec #667, part 1 of #595)
+
+Studying how the Bible reached us means following physical things: the Great Isaiah Scroll, the Tel Dan inscription, a seal, a codex. Nothing had a page for them: a Concept has no place for where the thing was found, where it is kept or what it contains, and mixes it with ideas such as Faith. An **Artifact** ("Artefact" in French) is a new kind of Subject, a physical thing that survives from the past and can be pointed to. Its page shows its facts and is written by the user like any other page. What others say about it stays in Sources and Clippings, what the user concludes stays in Notes: the app gives no verdict and supplies no finds of its own. Vocabulary: **Artifact** and **Holds** in [CONTEXT.md](../CONTEXT.md), where Artifact joins the Topical Subjects; the decision is [ADR 0038](adr/0038-an-artifact-is-its-own-kind-of-subject.md).
+
+This part makes the type, its page and its facts, finds it by search and shows it on the Graph. Its main picture comes in #668; the sidebar's groups by kind and the Timeline's Artifacts section in #669.
+
+### Decided
+
+1. **A document type.** `type: artifact` in `Artifacts/` (`DocType::Artifact`): a Subject, so a Hub, a link target and creatable (**New Artifact**, `create.artifact`, with the icon `Amphora` and the colour `--c-artifact`, a Skin colour name fixed from now on). The New dialog asks for the title only; the facts are filled on the page. In Obsidian it is an ordinary markdown page, its facts in front matter, with no custom syntax (ADR 0003). The parser's version went up, so existing Vaults are read again: an `Artifacts` folder or pages with `type: artifact` that were Notes become Artifacts, as for every kind the app knows, their files unchanged. Otherwise nothing changes in a Vault until its first Artifact is made.
+2. **Its kind** is Manuscript, Inscription, Seal, Coin, Object, or nothing (`kind`, `ArtifactKind` in `crates/engine/src/artifact.rs`), picked under the title (`ArtifactKindLine`). All kinds have the same facts, so a kind is enough and there is no type per sort of find (ADR 0038). A word that is not one of the five is kept and shown as typed. Kinds the user adds are out of scope: Tags do the finer sorting.
+3. **Its facts**, all optional, each offering **Add** when empty (`ArtifactFacts` in `src/components/ArtifactFacts.tsx`), one column at phone width: **Made** (`made`, a Date, which may be a range: the one dating the user goes with), **Made at** and **Found at** (`made_at`, `found_at`, links to Places, with the Place picker), **Found** (`found`, a year, as text), **Kept at** (`kept_at`, text), **Holds** (`holds`, a list) and the **web address** (`url`) with a button that opens it. `made` and `made_at`, `found` and `found_at` are pairs: when, then where. They are built-in Property types; a Vault where the user set another type for one of these names keeps it, and no page is changed. The page's own facts are not offered again under Properties. Every value is written as typed.
+4. **Found is text** and never reaches the Timeline: a find made in 1947 would stretch it to today and say nothing about the Bible's years. **Made** is not in a Dates section; it is a fact beside Made at, with the Date picker and the line that reads it.
+5. **Holds** lists what the thing physically contains, one item per line, written as a block list. An item made only of Passages (commas, semicolons and spaces between them; a Book's name alone is the whole Book) shows them as links to their pages, opening at the first verse; any other text stays as typed, marked **Not read as a Passage** (`api.artifactFacts`, `artifact_facts` command). Holds is kept apart from Mentions: front matter is never scanned for Passages, so it makes no Backlink and Coverage goes on meaning what the user studied (ADR 0038). Until a later spec, it shows only on the Artifact's own page.
+6. **Search by Kept at.** Search finds an Artifact by the words of its Kept at, and the result shows the words that matched. No other fact is searched: Made at and Found at are links with pages of their own, Holds would fill every search for a book's name, and Dates belong to the Timeline. The words are kept in the index apart from the page's text, which other features read (Unlinked mentions); every other search finds the same pages as before.
+7. **Around the app.** The sidebar lists Artifacts, as one list until #669; the Graph shows them in their own colour, with a filter; the palette's `type:` filter knows them; an Artifact has Aliases, Tags, About and backlinks like any Topical Subject. Making one never makes a pin on the Map, and until #669 the Timeline draws none and opens as before.
+8. **The demo Vault** has a few sample Artifacts, without pictures, and the web test build carries them.
+9. **Tutorial.** `artifacts` (en, fr; "Artefacts" in French), listed first on an Artifact's page. Its walk is a component spec, `cypress/component/tutorials/artifacts.cy.ts`: making an Artifact is making a page, not a new main user task.
+
+### Tests
+
+Engine: `crates/engine/tests/artifacts.rs` (make, read, rename, delete; the Properties' types; Holds read as Passages, never a Mention nor counted in Coverage) and the search by Kept at, with Unlinked mentions unchanged. Vitest: the Tutorial's places. Component: `cypress/component/artifacts.cy.ts` (the page, the New dialog, the kind, each fact, Holds, the web address, the focus), the Graph's filter and the sidebar, and the locale cases at 390 and 320 px in both languages.
+
+### Out of scope
+
+The main picture (#668); the sidebar's groups by kind and the Timeline's Artifacts section (#669); listing Artifacts on Scripture and Place pages and on the Map (a later spec); the link to the Translation an Artifact carries; kinds the user adds; fields for rival datings, who found it or whether it is genuine (About, Clippings or Tags); a built-in list of finds, and turning existing Concepts into Artifacts unasked; things that stay where they are, such as Hezekiah's tunnel, which are Places.
