@@ -202,7 +202,7 @@ describe("Map: when a filter moves the view", () => {
     });
   });
 
-  it("keeps the time slider to the Timeline's years, whatever an Artifact's Made says", () => {
+  it("widens the time slider to an Artifact's Made, as the Timeline draws it", () => {
     /** The Period slider's years, first to last, as `min..max`. */
     const extent = () => {
       cy.runCommand("Go to Map");
@@ -214,10 +214,11 @@ describe("Map: when a filter moves the view", () => {
         .then(($h) => `${$h.attr("aria-valuemin")}..${$h.attr("aria-valuemax")}`);
     };
     extent().then((before) => {
-      // An Artifact is not on the Timeline (spec #667), so its Made widens nothing.
+      // The Timeline draws an Artifact's Made (spec #669), so the slider spans it too.
       cy.bridge("create_document", { docType: "artifact", title: "Far Shard", fields: { made: "9000 BCE" } });
       cy.openApp();
-      extent().should("equal", before);
+      extent().should("not.equal", before);
+      cy.get("[data-testid=period-slider-from]").invoke("attr", "aria-valuemin").then(Number).should("be.lte", -8999);
     });
   });
 });

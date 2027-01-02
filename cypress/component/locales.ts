@@ -1825,6 +1825,47 @@ describe("Locale layout", () => {
         cy.get(title).click().should("have.attr", "aria-expanded", "true");
       });
 
+      // The Artifacts (spec #669): their Timeline section folded to
+      // "Artefacts · 5" (the demo vault's four dated ones and a long-titled
+      // one), and their chip in the Kinds filter of the phone's filter sheet.
+      for (const width of [390, 320]) {
+        it(`keeps the Artifacts' Timeline section and their Kinds chip inside a ${width}px phone`, () => {
+          cy.bridge("create_document", {
+            docType: "artifact",
+            title: "Silver amulet scrolls from the burial caves of Ketef Hinnom",
+            fields: { made: "c. 600 BCE" },
+          });
+          cy.viewport(width, 640);
+          cy.openApp();
+          cy.get("[data-sidebar=trigger]").first().click();
+          cy.get("[data-testid=nav-timeline]").click();
+          cy.get("[data-sidebar=sidebar][data-mobile=true]").should("not.exist");
+          const title = "[data-testid=tl-section][data-kind=artifact] [data-testid=tl-section-title]";
+          cy.get(title).click();
+          cy.get(title).should("have.text", `${lang === "fr" ? "Artefacts" : "Artifacts"} · 5`);
+          expectNoOverflow();
+          cy.get("[data-testid=tl-filter]").click();
+          const sheet = "[data-testid=tl-filter-sheet]";
+          const chip = `${sheet} [data-testid=tl-filter-kinds] [data-value=artifact]`;
+          cy.get(chip).scrollIntoView().should("be.visible").and("contain", lang === "fr" ? "Artefacts" : "Artifacts").click();
+          cy.get(sheet).should(($s) => {
+            const r = $s[0].getBoundingClientRect();
+            expect(r.right, "sheet right").to.be.lte(width);
+            for (const el of $s[0].querySelectorAll("[data-testid=tl-filter-kinds] [data-value]")) {
+              const b = el.getBoundingClientRect();
+              expect(b.right, `${el.textContent} inside the sheet`).to.be.lte(r.right);
+            }
+          });
+          expectNoOverflow();
+          cy.get("body").type("{esc}");
+          cy.get(sheet).should("not.exist");
+          cy.get("[data-testid=tl-section][data-kind=artifact]").should("not.exist");
+          expectNoOverflow();
+          // The kinds and the folded sections are Device settings.
+          cy.resetTimelineFilters();
+        });
+      }
+
       it("keeps the Folder menus and the name dialog inside the screen", () => {
         cy.get("[data-sidebar=trigger]").first().click();
         cy.get("[data-testid=group-menu-note]").click();

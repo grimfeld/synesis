@@ -16,7 +16,7 @@ import {
   subjects,
 } from "../support/timeline";
 
-const KINDS = ["character", "place", "journey", "concept", "translation"];
+const KINDS = ["character", "place", "journey", "concept", "translation", "artifact"];
 
 /** The rows shown, each as the ids of every Subject it holds, drawn or off screen. */
 const rowsShown = () =>
