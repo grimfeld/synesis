@@ -1,9 +1,10 @@
 // One copy of each Dashboard's cards, shared by every view of it (spec #615):
 // the same Dashboard open in two Panes, or left and opened again while an
 // Undo toast still offers its card back. Each view reads and changes this
-// copy. Reads and saves go one after the other on one chain, and a save
-// writes the cards as they are when its turn comes, so no view writes a stale
-// list over another's change. A read that lands after changes made here
+// copy. Reads and saves go one after the other on one chain, each however
+// the one before it ended (a step that throws is a fault, not a reason to
+// stop saving), and a save writes the cards as they are when its turn comes,
+// so no view writes a stale list over another's change. A read that lands after changes made here
 // meanwhile is merged with them card by card (`mergeCards`), so neither a
 // card another Device added nor the change made here is lost. Keyed by Vault
 // root and Dashboard id; `useDashboardCards` subscribes with
@@ -51,6 +52,13 @@ function entry(key: string, id: string): Entry {
   return e;
 }
 
+/** Run `step` once the reads and saves under way are done, however they ended. */
+function queue(e: Entry, step: () => Promise<void>) {
+  // A step reports its own failures (a failed read, a failed save); anything
+  // else it throws is a fault, logged here, so the chain never stays rejected.
+  e.chain = e.chain.then(step).catch((err: unknown) => console.error(err));
+}
+
 function set(e: Entry, state: CardsState) {
   e.state = state;
   for (const l of [...e.listeners]) l();
@@ -79,7 +87,7 @@ export const dashboardCards = {
     const e = entry(key, id);
     const read = ++e.reads;
     const edits = e.edits;
-    e.chain = e.chain.then(() =>
+    queue(e, () =>
       api.getDashboard(id).then(
         (d) => {
           const disk = resolveOverlaps(d.cards, GRID_COLUMNS);
@@ -113,7 +121,7 @@ export const dashboardCards = {
     if (!e || !was) return;
     e.edits++;
     set(e, { dashboard: { ...was, cards }, failed: false });
-    e.chain = e.chain.then(async () => {
+    queue(e, async () => {
       // The cards as they are now, with a read merged in since.
       const now = e.state.dashboard;
       if (!now || now.cards === e.base) return;
